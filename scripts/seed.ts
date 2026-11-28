@@ -432,6 +432,39 @@ async function main() {
       { courseId: prob.id, title: "Problem-solving session", startsAt: at(6, 15, 0), durationMinutes: 60, room: room() },
     ]);
 
+    // Completion and restrict access (4.7): SAMPLE settings to show the feature, not a
+    // university rule. Two new CS201 materials, so no existing activity changes access.
+    const [bfs, hashRevision] = await tx
+      .insert(schema.resources)
+      .values([
+        { courseId: ds.id, sectionId: sec[ds.id][5].id, title: "Graph traversal: BFS and DFS (Wikipedia)", url: "https://en.wikipedia.org/wiki/Breadth-first_search" },
+        { courseId: ds.id, sectionId: sec[ds.id][4].id, title: "Hash tables revision notes (Wikipedia)", url: "https://en.wikipedia.org/wiki/Hash_table" },
+      ])
+      .returning();
+    // Shown greyed, with its reason, until the student has submitted Lab 4; opening it completes it.
+    const [greyed] = await tx
+      .insert(schema.accessRestrictions)
+      .values({ courseId: ds.id, targetKind: "resource", targetId: bfs.id, combine: "all", display: "greyed", updatedBy: meera.id })
+      .returning();
+    await tx.insert(schema.accessConditions).values({ restrictionId: greyed.id, courseId: ds.id, kind: "completion", itemId: a2.id });
+    await tx.insert(schema.activityCompletionRules).values({ itemId: bfs.id, courseId: ds.id, itemKind: "resource", condition: "viewed", updatedBy: meera.id });
+    // Hidden completely (no title anywhere) until three days from now.
+    const [hidden] = await tx
+      .insert(schema.accessRestrictions)
+      .values({ courseId: ds.id, targetKind: "resource", targetId: hashRevision.id, combine: "all", display: "hidden", updatedBy: meera.id })
+      .returning();
+    await tx.insert(schema.accessConditions).values({ restrictionId: hidden.id, courseId: ds.id, kind: "from_date", at: at(3, 9, 0) });
+    // Quiz 1 counts as complete with a released grade of at least 60%.
+    await tx.insert(schema.activityCompletionRules).values({ itemId: q1.id, courseId: ds.id, itemKind: "quiz", condition: "min_grade", minPercent: 60, updatedBy: meera.id });
+    // Course completion: the Big-O reading, Lab 2 and Quiz 1, and a course total of at least 50%.
+    const bigO = await tx.query.resources.findFirst({ where: (r, { and, eq, like }) => and(eq(r.courseId, ds.id), like(r.title, "Big-O%")) });
+    await tx.insert(schema.courseCompletionSettings).values({ courseId: ds.id, minTotalPercent: 50, updatedBy: meera.id });
+    await tx.insert(schema.courseCompletionItems).values([
+      ...(bigO ? [{ courseId: ds.id, itemId: bigO.id, itemKind: "resource" as const }] : []),
+      { courseId: ds.id, itemId: a1.id, itemKind: "assignment" as const },
+      { courseId: ds.id, itemId: q1.id, itemKind: "quiz" as const },
+    ]);
+
     // Discussions.
     const [ann] = await tx
       .insert(schema.threads)
@@ -458,7 +491,7 @@ async function main() {
     );
   });
 
-  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released), live classes and discussions.");
+  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria), live classes and discussions.");
 }
 
 main()
