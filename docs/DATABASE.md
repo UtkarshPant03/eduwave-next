@@ -365,6 +365,8 @@ These hold even if application code has a bug, or someone edits the database by 
 | Every course has a grade scale; band letters unique per course, minimums 0–100, points ≥ 0 | Trigger on `courses` (default scale); PK; CHECK |
 | An override targets at most one item of its own course, for an enrolled student; its target can't change; values in range (item points ≤ the assignment's maximum); a course letter exists in the course's scale; a reason is given | CHECKs, composite FKs, trigger on `grade_overrides` |
 | Every override and removal is written to an append-only history; overrides with history can't be deleted; an assignment's maximum can't drop below an override | Trigger → `grade_override_events`; append-only trigger; `ON DELETE RESTRICT`; trigger on `assignments` |
+| Completion rules, views, restrictions, conditions and course-completion requirements name an activity (or section) of the same course and of the stated kind; conditions fit the activity kind and their shape matches their kind (4.7) | Triggers (`eduwave_activity_kind()`); CHECKs; composite FK condition → restriction |
+| Restrictions can't form a cycle (conditions + "activity needs its section"); a course completion is recorded once and can't change; deleting an activity or section removes what points at it (4.7) | Triggers on `access_conditions` (advisory lock), append-only trigger, cleanup triggers |
 
 ## Transactions and locking
 

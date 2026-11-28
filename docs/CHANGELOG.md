@@ -1,5 +1,40 @@
 # Changelog
 
+## 4.7.0: Phase 3 P2, completion conditions, restrict access, course completion (2026-11-28, built, in QA)
+
+Nothing changes for existing courses until their staff change something: every activity keeps the pre-4.7 completion behaviour (materials and live classes by a manual tick, assignments and quizzes on submission), nothing is restricted, every existing tick is kept, and progress numbers are unchanged.
+
+**Database (migration `0008_completion_access`, additive)**
+- New tables `activity_completion_rules`, `activity_views`, `access_restrictions`, `access_conditions`, `course_completion_settings`, `course_completion_items`, `course_completions`, and six enums. No existing column or row changes.
+- **Rules in the database:** every rule, view, restriction, condition and required activity names an activity (or section) of the same course and of the stated kind; conditions fit the activity (materials/live: manual or viewed; assignments/quizzes: submitted, graded, minimum grade); a condition's shape matches its kind (CHECK with `coalesce(..., false)`); a condition can't point at its own target; **restriction cycles are refused** (conditions plus "activity needs its section", checked under a per-course advisory lock); course completion records are append-only (`eduwave_append_only()`); deleting an activity or section removes what points at it. Plan and rollback: `DATABASE.md`.
+
+**Staff (`course.manage`)**
+- **Completion and access** page (from the course page): every section and activity with its completion condition, restriction and whether it is required for course completion.
+- Per activity: completion condition (manual tick, viewed/joined through eduWave, submitted, grade received, or minimum grade %; grade conditions use released grades only, overrides included).
+- Per activity or section: restriction with conditions **available from**, **available until**, **completion of another activity**, **grade of at least X% in another assignment or quiz**, combined with **all of** or **any of**, shown **greyed with the reason** or **hidden**. Refused on save: activities of another course, self-reference, grade conditions on ungraded activities, an "all of" window that never opens, and cycles (named in the message: "Lab 1 → Week 2 → Lab 1").
+- **Course completion**: required activities and an optional minimum course total (the total the student sees). **Completion report** (`grade.view`, so TAs too) with **CSV export**: activities complete, required complete, total, completion date.
+- The course outline shows staff each item's restriction and non-default completion condition. Deleting an activity that another restriction depends on is refused with an explanation. Changes are audited (`access_changed`).
+
+**Students**
+- Completion is computed on the server from recorded evidence, each with its time (tick, first view, first submission, released grade). Items with a non-default condition say what's missing ("Needs a grade of at least 60%"). "Viewed" items open through `/student/courses/[id]/open/[item]`, which records the first view and redirects (prefetches don't count).
+- Restricted items: **greyed** = title and reason only (no link, file, description); **hidden** = not on the course page, RSC payload, calendar, dashboard, gradebook views (course Grades tab, Grades page), notifications, or the completion card. Enforced on the server for the course page, assignment and quiz pages (hidden = 404), resource file downloads, the open/join route, starting a quiz attempt, saving answers, submitting an assignment and ticking. Finishing an attempt already open is still allowed. Staff always bypass.
+- **Course completion** card on the course page: required activities, the minimum total and the completion date (recorded once, the first time the server finds the criteria met).
+
+**Seed (CS201, sample settings)**
+- New material "Graph traversal: BFS and DFS (Wikipedia)" greyed until Lab 4 is submitted ("Available after you complete Lab 4: Binary search trees"), completes when opened; new material "Hash tables revision notes (Wikipedia)" hidden until three days after seeding; Quiz 1 completes at a released grade of at least 60%; course completion = Big-O reading + Lab 2 + Quiz 1 and a total of at least 50%. CS201's activity count goes from 11 to 13 (12 visible to students before the hidden date).
+
+**Limitations**
+- Not verified as an upgrade of a seeded 0007 database, nor on PostgreSQL (QA). No browser suite yet (QA to follow); verified by unit tests, a from-scratch migrate + seed, a scripted check of the evaluation and the database rules on the seeded data, and a manual browser check of the new pages.
+- Activity completion is derived, not stored: the "time" is the time of the evidence. A grade's time is when it was given (or the override's time), not when it was released. "Viewed" counts only visits through eduWave, from the moment the condition is chosen (earlier opens weren't recorded).
+- Course completion is recorded lazily: when the student opens the course page or staff open the report/CSV. With a minimum total the recorded time is that moment (totals have no time of their own); otherwise it is the latest required activity's time. A recorded completion is never removed, even if criteria or grades change later.
+- Moving an activity into a section later can create a cycle that the save-time check didn't see; evaluation then treats it as "Not available yet" (fails closed). Cycles are only refused when restrictions are saved.
+- Hidden items are left out of the student's own gradebook view and total, but still count in the staff gradebook, so a student's total can differ from the staff view while an item is hidden. The "grades released" notification omits items with a hidden restriction (for all students). Activity-created notifications go only to students who can see the item; a restriction added after creation can't recall a notification already sent.
+- The completion report evaluates each student's own gradebook view when a minimum total is set (one gradebook per student): fine for class sizes, slow for very large courses.
+- No group conditions (Spec 5), badges, certificates or profile-field conditions (out of scope).
+
+**Tests**
+- New `tests/unit/completion.test.ts` (19 checks: defaults equal the pre-4.7 behaviour, each condition's result, time and reason, access evaluation and reasons, all/any, dates, cycles, course completion). `test:unit` goes to 87.
+
 ## 4.6.0: Phase 3, gradebook: categories and weights, scale as data, overrides, release (2026-11-28, built, in QA)
 
 Grading policy (decision D4) is still open, so nothing here assumes Graphic Era's scheme: every course keeps exactly the old gradebook until its staff change it.

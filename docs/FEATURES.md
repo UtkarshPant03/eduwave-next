@@ -111,13 +111,13 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | CRS-02 | Manage sections | Standard | ✅ | Add, rename, reorder, delete. Deleting a section **doesn't delete** its activities (they move to "General"). |
 | CRS-03 | Materials: web links | Core | ✅ | Only `http(s)` URLs accepted (blocks `javascript:` links). |
 | CRS-04 | Materials: file uploads | Standard | ✅ | Allow-list of types, size cap, **file content checked** (magic bytes), downloads restricted to course members. |
-| CRS-05 | Completion tracking & progress | Standard | ✅ | Students tick materials done; assignments/quizzes complete on submission; progress % shown per course. |
+| CRS-05 | Completion tracking & progress | Standard | ✅ (conditions: 🟡 built, in QA 4.7) | Students tick materials done; assignments/quizzes complete on submission; progress % shown per course. 4.7: per-activity condition (manual, viewed, submitted, grade received, minimum grade % on released grades), computed on the server with a time; students see what's missing. Course completion: required activities + optional minimum total, recorded once; staff report with CSV. |
 | CRS-06 | Course catalogue | Standard | ✅ | Students browse published courses, search and filter by department. |
 | CRS-07 | Self-enrolment with key | Standard | ✅ | Wrong key rejected; attempts rate-limited; key compared in constant time; key never sent to students. |
 | CRS-08 | Instructor enrols / removes students | Core | ✅ | By email or student ID, in bulk; reports not-found entries. |
 | CRS-09 | Course settings | Standard | ✅ | Title, description, cover colour, enrolment key, visibility. |
 | CRS-10 | Participants list | Standard | ✅ | Instructor sees enrolled students with last sign-in. |
-| CRS-11 | Activity restrictions (release dates, prerequisites) | Advanced | ⬜ | e.g. "Week 3 opens after Quiz 2 ≥ 50%". |
+| CRS-11 | Activity restrictions (release dates, prerequisites) | Advanced | 🟡 built, in QA (4.7) | e.g. "Week 3 opens after Quiz 2 ≥ 50%". Activities and sections; from/until dates, completion of another activity, grade ≥ X% (released); all of / any of; greyed with the reason or hidden (no title anywhere). Enforced on the server (pages, downloads, quiz start/answers, submissions, live join, calendar, dashboard, gradebook, notifications); staff bypass; same course only and no cycles (database). |
 | CRS-12 | Course import/copy for a new term | Advanced | ⬜ | |
 | CRS-13 | Groups within a course | Advanced | ⬜ | Group assignments and group-only discussions. |
 
