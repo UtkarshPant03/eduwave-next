@@ -19,9 +19,58 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 | `0005_question_bank.sql` | Question bank, question types and points, random slots, open date, multiple attempts (Phase 3; plan below). |
 | `0006_assignment_versions.sql` | Assignments: several files per submission, submission versions, feedback files (Phase 3; plan below). |
 | `0007_gradebook.sql` | Gradebook: total method, weighted categories, grade scale as data, overrides with append-only history, grade release (Phase 3; plan below). |
+| `0008_completion_access.sql` | Completion conditions, views, restrict access (activities and sections), course completion with a once-only completion record (Phase 3 P2; plan below). |
 
 ```bash
 npm run db:migrate        # applies pending migrations; running it again is a no-op
+```
+
+### Plan for `0008_completion_access` (Phase 3 P2, written before the change)
+
+**Status.** Implemented in 4.7.0 (in QA). Verified on PGlite as a fresh install (migrate + seed). **Not yet verified as an upgrade of a seeded 0007 database, and not on PostgreSQL** (QA).
+
+**Design choices.**
+- **Default = today.** A rule row exists only where staff changed something. With no row: materials and live classes complete by a manual tick, assignments and quizzes on submission (exactly today's progress), and nothing is restricted. So after the upgrade every existing tick is kept, no item is restricted and every progress number is unchanged.
+- **Activity completion is computed on the server** from recorded evidence, each with its own time: a manual tick (`completions.completed_at`), a first view (`activity_views.viewed_at`, new), a submission (first version time), a released grade (`graded_at`, the attempt's finish time, or the override's time). Released grades only, overrides included (the gradebook's value). The completion time is the time of the evidence that satisfies the condition. Activity completion is not stored as its own row: it can change (a tick removed, a grade changed or unreleased), and deriving it avoids a second copy that could drift.
+- **Course completion is recorded once** (`course_completions`, primary key course + student, no updates or deletes): the first time the server finds that a student meets the criteria, the row is written. Later changes to the criteria or grades don't remove it.
+- **Restrictions** are rows per target (an activity or a section) with conditions (`from_date`, `until_date`, `completion` of another activity, `grade` ≥ X% in an assignment or quiz), combined with `all` or `any`, shown `greyed` (with the reason) or `hidden`. An activity in a restricted section is restricted by the section too. Evaluated on the server for students only; staff bypass.
+- **Cycles are refused when saved**, by the database: the graph "target needs item" (conditions) plus "activity needs its section" must stay acyclic.
+
+**Change.** Additive only: new enums, seven new tables, functions and triggers. No existing column or row changes.
+
+| Object | Change |
+|---|---|
+| enums | `activity_kind` (`resource`, `assignment`, `quiz`, `live`), `completion_condition` (`manual`, `viewed`, `submitted`, `graded`, `min_grade`), `access_target_kind` (activity kinds + `section`), `access_combine` (`all`, `any`), `access_display` (`greyed`, `hidden`), `access_condition_kind` (`from_date`, `until_date`, `completion`, `grade`) |
+| `activity_completion_rules` (new) | Per activity (primary key `item_id`): `course_id`, `item_kind`, `condition`, `min_percent` (1–100, only for `min_grade`), `updated_by`, `updated_at` |
+| `activity_views` (new) | First time a student opened a material or joined a live class through eduWave: `(user_id, item_id)` primary key, `course_id`, `viewed_at` |
+| `access_restrictions` (new) | One per target (`target_id` UNIQUE): `course_id`, `target_kind`, `combine`, `display`, `updated_by`, `updated_at`; `UNIQUE (id, course_id)` |
+| `access_conditions` (new) | `restriction_id` + `course_id` (composite FK to the restriction, `ON DELETE CASCADE`), `kind`, `at`, `item_id`, `min_percent`, `position` |
+| `course_completion_settings` (new) | Per course: `min_total_percent` (nullable, 1–100), `updated_by`, `updated_at` |
+| `course_completion_items` (new) | `(course_id, item_id)` primary key, `item_kind`: the activities required for course completion |
+| `course_completions` (new) | `(course_id, user_id)` primary key, `completed_at`, `recorded_at`; append-only |
+
+**Rules enforced by the database:**
+- Every rule, view, required item and restriction names a real activity (or section) **of the same course** and of the kind it says (trigger, `eduwave_activity_kind()`). Views only for materials and live classes.
+- A completion condition fits the activity: materials and live classes `manual` or `viewed`; assignments and quizzes `submitted`, `graded` or `min_grade`; `min_percent` is set exactly for `min_grade` (CHECKs).
+- A condition's shape matches its kind: dates have `at` only; `completion` has an activity; `grade` has an assignment or quiz and `min_percent` 1–100 (CHECK + trigger). A condition can't point at its own target.
+- **No cycles**: after any condition is saved, the course's dependency graph (conditions + "activity in section") must be acyclic, checked under a per-course advisory lock (trigger, `eduwave_access_cycle()`).
+- A course completion record can't be changed or deleted (`eduwave_append_only()`); the course can't be deleted while it has one (`ON DELETE RESTRICT`).
+- Deleting an activity or section (by any path) removes its rules, views, restrictions, conditions that name it, and its course-completion requirement (trigger), so nothing points at a ghost. The app refuses to delete an activity that another activity's restriction depends on (so access is never opened as a side effect).
+
+**Not enforced by the database (server):** whether a student meets a restriction or a completion condition (needs the clock, released grades and the gradebook's calculation); that an activity moved into another section later doesn't create a cycle (evaluation treats a cycle as "not available").
+
+**Rollback.** Discards every completion condition, view, restriction and course-completion record (take a backup first).
+
+```sql
+DROP TRIGGER resources_access_cleanup ON resources;  DROP TRIGGER assignments_access_cleanup ON assignments;
+DROP TRIGGER quizzes_access_cleanup ON quizzes;  DROP TRIGGER live_sessions_access_cleanup ON live_sessions;
+DROP TRIGGER sections_access_cleanup ON sections;
+DROP TABLE course_completions, course_completion_items, course_completion_settings, access_conditions, access_restrictions,
+  activity_views, activity_completion_rules;
+DROP FUNCTION eduwave_delete_access_refs(), eduwave_access_no_cycle(), eduwave_access_condition_rules(), eduwave_access_target_valid(),
+  eduwave_activity_ref_valid(), eduwave_access_cycle(uuid), eduwave_activity_kind(uuid, uuid);
+DROP TYPE access_condition_kind, access_display, access_combine, access_target_kind, completion_condition, activity_kind;
+-- then remove 0008 from drizzle.__drizzle_migrations and drizzle/meta/_journal.json
 ```
 
 ### Plan for `0007_gradebook` (Phase 3, written before the change)

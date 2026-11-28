@@ -57,6 +57,13 @@
       "when": 1795879256877,
       "tag": "0007_gradebook",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795881139460,
+      "tag": "0008_completion_access",
+      "breakpoints": true
     }
   ]
 }

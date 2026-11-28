@@ -934,6 +934,157 @@ export const completions = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.itemId] }), index().on(t.userId, t.courseId)],
 );
 
+/* ===================== completion and restrict access ===================== */
+/*
+ * Phase 3 P2 (4.7). Rows exist only where staff changed something: without a rule an
+ * activity completes as before 4.7 (materials and live classes by a manual tick,
+ * assignments and quizzes on submission) and nothing is restricted. Triggers in
+ * drizzle/0008_completion_access.sql keep every reference inside its course and refuse
+ * restriction cycles. See docs/DATABASE.md ("Plan for 0008").
+ */
+
+export const activityKindEnum = pgEnum("activity_kind", ["resource", "assignment", "quiz", "live"]);
+export const completionConditionEnum = pgEnum("completion_condition", ["manual", "viewed", "submitted", "graded", "min_grade"]);
+export const accessTargetKindEnum = pgEnum("access_target_kind", ["section", "resource", "assignment", "quiz", "live"]);
+export const accessCombineEnum = pgEnum("access_combine", ["all", "any"]);
+export const accessDisplayEnum = pgEnum("access_display", ["greyed", "hidden"]);
+export const accessConditionKindEnum = pgEnum("access_condition_kind", ["from_date", "until_date", "completion", "grade"]);
+
+/** A non-default completion condition for one activity. */
+export const activityCompletionRules = pgTable(
+  "activity_completion_rules",
+  {
+    itemId: uuid().primaryKey(),
+    courseId: courseRef(),
+    itemKind: activityKindEnum().notNull(),
+    condition: completionConditionEnum().notNull(),
+    // Minimum grade (% of points, released grades only); set exactly for `min_grade`.
+    minPercent: integer(),
+    updatedBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [
+    index().on(t.courseId),
+    check(
+      "activity_completion_rules_condition_check",
+      sql`case when ${t.itemKind} in ('resource', 'live') then ${t.condition} in ('manual', 'viewed')
+        else ${t.condition} in ('submitted', 'graded', 'min_grade') end`,
+    ),
+    check(
+      "activity_completion_rules_min_check",
+      sql`(${t.condition} = 'min_grade') = (${t.minPercent} is not null) and (${t.minPercent} is null or ${t.minPercent} between 1 and 100)`,
+    ),
+  ],
+);
+
+/** First time a student opened a material or joined a live class through eduWave. */
+export const activityViews = pgTable(
+  "activity_views",
+  {
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    itemId: uuid().notNull(),
+    courseId: courseRef(),
+    viewedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.itemId] }), index().on(t.courseId, t.userId)],
+);
+
+/** Restrict access to one activity or section (conditions in access_conditions). */
+export const accessRestrictions = pgTable(
+  "access_restrictions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: courseRef(),
+    targetKind: accessTargetKindEnum().notNull(),
+    targetId: uuid().notNull().unique(),
+    combine: accessCombineEnum().notNull().default("all"),
+    display: accessDisplayEnum().notNull().default("greyed"),
+    updatedBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [index().on(t.courseId), unique("access_restrictions_id_course_unique").on(t.id, t.courseId)],
+);
+
+export const accessConditions = pgTable(
+  "access_conditions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    restrictionId: uuid().notNull(),
+    courseId: uuid().notNull(),
+    kind: accessConditionKindEnum().notNull(),
+    // from_date / until_date
+    at: ts(),
+    // completion (any activity) / grade (an assignment or quiz) of the same course
+    itemId: uuid(),
+    minPercent: integer(),
+    position: integer().notNull().default(0),
+  },
+  (t) => [
+    index().on(t.restrictionId),
+    index().on(t.itemId),
+    foreignKey({ name: "access_conditions_restriction_same_course_fk", columns: [t.restrictionId, t.courseId], foreignColumns: [accessRestrictions.id, accessRestrictions.courseId] }).onDelete("cascade"),
+    check(
+      "access_conditions_shape_check",
+      // coalesce: a NULL result (e.g. min_percent missing) must fail, not pass.
+      sql`coalesce(case ${t.kind}
+        when 'from_date' then ${t.at} is not null and ${t.itemId} is null and ${t.minPercent} is null
+        when 'until_date' then ${t.at} is not null and ${t.itemId} is null and ${t.minPercent} is null
+        when 'completion' then ${t.at} is null and ${t.itemId} is not null and ${t.minPercent} is null
+        when 'grade' then ${t.at} is null and ${t.itemId} is not null and ${t.minPercent} between 1 and 100
+      end, false)`,
+    ),
+  ],
+);
+
+/** Course completion criteria: a minimum course total (optional) ... */
+export const courseCompletionSettings = pgTable(
+  "course_completion_settings",
+  {
+    courseId: uuid()
+      .primaryKey()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    minTotalPercent: integer(),
+    updatedBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [check("course_completion_settings_min_check", sql`${t.minTotalPercent} is null or ${t.minTotalPercent} between 1 and 100`)],
+);
+
+/** ... and the activities that must be complete. */
+export const courseCompletionItems = pgTable(
+  "course_completion_items",
+  {
+    courseId: courseRef(),
+    itemId: uuid().notNull(),
+    itemKind: activityKindEnum().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.courseId, t.itemId] })],
+);
+
+/** When a student completed a course: written once, never changed (append-only). */
+export const courseCompletions = pgTable(
+  "course_completions",
+  {
+    courseId: uuid()
+      .notNull()
+      .references(() => courses.id, { onDelete: "restrict" }),
+    userId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    completedAt: ts().notNull(),
+    recordedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.courseId, t.userId] }), index().on(t.userId)],
+);
+
 /* ============================== community ============================== */
 
 /** Discussion threads. Announcements are instructor-only threads that notify everyone. */
