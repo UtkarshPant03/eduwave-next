@@ -1,4 +1,4 @@
-import { CalendarCheck, ClipboardCheck, ClipboardList, Download, FolderPlus, LayoutList, Library, MessagesSquare, NotebookPen, PenLine, Settings2, SlidersHorizontal, Upload, Users, Video } from "lucide-react";
+import { Award, CalendarCheck, ClipboardCheck, ClipboardList, Download, FolderPlus, LayoutList, Library, ListChecks, MessagesSquare, NotebookPen, PenLine, Settings2, SlidersHorizontal, Upload, Users, Video } from "lucide-react";
 import Link from "next/link";
 import { addSection, updateCourseSettings } from "@/app/actions/instructor";
 import { ActionForm } from "@/components/action-form";
@@ -37,6 +37,7 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
   const canMarkAttendance = user.role === "admin" || staffCan(myRole, "attendance.mark");
   const canApproveAttendance = user.role === "admin" || staffCan(myRole, "attendance.approve");
   const canEditGrades = user.role === "admin" || staffCan(myRole, "grade.edit");
+  const canViewGrades = user.role === "admin" || staffCan(myRole, "grade.view");
   const now = requestTime();
   const [outline, sections, participants, book, live, staff] = await Promise.all([
     courseOutline(course.id),
@@ -74,6 +75,11 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
             <Link href={`/instructor/courses/${course.id}/bank`} className={buttonClass("secondary")}>
               <Library className="size-4" /> Question bank
             </Link>
+            {canManage && (
+              <Link href={`/instructor/courses/${course.id}/access`} className={buttonClass("secondary")}>
+                <ListChecks className="size-4" /> Completion and access
+              </Link>
+            )}
           </>
         }
       />
@@ -208,6 +214,9 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
                       <Link href={`/instructor/courses/${course.id}/gradebook/overrides`} className={buttonClass("secondary", "sm")}><PenLine className="size-3.5" /> Overrides</Link>
                     )}
                     <a href={`/instructor/courses/${course.id}/gradebook/export`} className={buttonClass("secondary", "sm")}><Download className="size-3.5" /> Export CSV</a>
+                    {canViewGrades && (
+                      <Link href={`/instructor/courses/${course.id}/completion`} className={buttonClass("secondary", "sm")}><Award className="size-3.5" /> Completion report</Link>
+                    )}
                   </span>
                 }
               >
