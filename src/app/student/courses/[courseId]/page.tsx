@@ -1,4 +1,4 @@
-import { CalendarCheck, ClipboardCheck, Info, LayoutList, Megaphone, MessagesSquare } from "lucide-react";
+import { Award, CalendarCheck, CheckCircle2, CircleDashed, ClipboardCheck, Info, LayoutList, Megaphone, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { Tabs } from "@/components/client/tabs";
 import { CourseHero } from "@/components/course/course-hero";
@@ -12,6 +12,7 @@ import { courseForStudent } from "@/lib/access";
 import { requireStudent } from "@/lib/auth/dal";
 import { recentAnnouncements } from "@/lib/data/community";
 import { courseOutline } from "@/lib/data/courses";
+import { studentCourseCompletion } from "@/lib/data/course-completion";
 import { gradebook } from "@/lib/data/gradebook";
 import { formatDateTime, formatPercent, formatRelative, requestTime } from "@/lib/format";
 import { jitsiLink } from "@/lib/live";
@@ -22,14 +23,17 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
   const user = await requireStudent();
   const course = await courseForStudent(user, courseId);
   const now = requestTime();
-  const [outline, book, instructor, live, [announcement]] = await Promise.all([
+  const [outline, book, instructor, live, [announcement], completion] = await Promise.all([
     courseOutline(course.id, user.id),
     // Student view: unreleased items carry no value (see lib/data/gradebook.ts).
     gradebook(course.id, { audience: "student", studentId: user.id }),
     db.query.users.findFirst({ where: (u, { eq }) => eq(u.id, course.instructorId), columns: { name: true } }),
     db.query.liveSessions.findMany({ where: (l, { eq }) => eq(l.courseId, course.id) }),
     recentAnnouncements([course.id], 1),
+    studentCourseCompletion(course.id, user.id),
   ]);
+  // Required activities the student can't see are never named (restrict access, 4.7).
+  const visibleIds = new Set(outline.flatMap((s) => s.items.map((i) => i.id)));
   const items = outline.flatMap((s) => s.items);
   const progress = items.length ? (items.filter((i) => i.done).length / items.length) * 100 : 0;
   const liveLinks = Object.fromEntries(live.map((l) => [l.id, jitsiLink(l, user.name, now)]).filter(([, v]) => v)) as Record<string, string>;
@@ -48,6 +52,34 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
               <div className="grid gap-6 xl:grid-cols-[1fr_20rem] [&>*]:min-w-0">
                 <CourseOutline courseId={course.id} sections={outline} mode="student" now={now} liveLinks={liveLinks} />
                 <div className="space-y-6">
+                  {completion.configured && (
+                    <Card
+                      title="Course completion"
+                      icon={<Award />}
+                      description={completion.completedAt ? `Completed on ${formatDateTime(completion.completedAt)}.` : "What this course requires to be complete."}
+                    >
+                      <ul className="space-y-2 text-sm">
+                        {completion.items.map((it) => (
+                          <li key={it.id} className="flex items-start gap-2">
+                            {it.complete ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> : <CircleDashed className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />}
+                            <span className="min-w-0">
+                              <span className="block">{visibleIds.has(it.id) ? it.title : "An activity that isn't available yet"}</span>
+                              <span className="block text-xs text-muted">{it.complete ? "Complete" : visibleIds.has(it.id) ? it.reason : "Not complete"}</span>
+                            </span>
+                          </li>
+                        ))}
+                        {completion.minTotalPercent != null && (
+                          <li className="flex items-start gap-2">
+                            {completion.totalMet ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> : <CircleDashed className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />}
+                            <span>
+                              <span className="block">Course total of at least {completion.minTotalPercent}%</span>
+                              <span className="block text-xs text-muted">Your total now: {formatPercent(completion.totalPercent)} (released grades)</span>
+                            </span>
+                          </li>
+                        )}
+                      </ul>
+                    </Card>
+                  )}
                   {announcement && (
                     <Link href={`/student/courses/${course.id}/discussions/${announcement.id}`} className="card-hover block rounded-2xl border border-accent/30 bg-accent/5 p-4 text-sm">
                       <p className="flex items-center gap-2 text-xs font-medium text-accent"><Megaphone className="size-3.5" /> Latest announcement · {formatRelative(announcement.createdAt, now)}</p>

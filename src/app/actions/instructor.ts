@@ -7,6 +7,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { courseForInstructor } from "@/lib/access";
+import { findActivity, studentsWhoSee } from "@/lib/data/availability";
 import type { CourseCapability } from "@/lib/auth/capabilities";
 import { aiEnabled, generateQuestions, type GeneratedQuestion } from "@/lib/ai";
 import { requireInstructor } from "@/lib/auth/dal";
@@ -65,6 +66,17 @@ async function resolveGradeCategory(courseId: string, requested: string | null |
   const course = await db.query.courses.findFirst({ where: (c, { eq }) => eq(c.id, courseId), columns: { gradeTotalMethod: true } });
   if (course?.gradeTotalMethod === "weighted") return { error: "This course uses weighted categories: choose a gradebook category." };
   return { id: null };
+}
+
+/**
+ * Notification filter (4.7): only the students who can see the activity (its own or its
+ * section's restriction may hide it). Pass the activity, or its id to look it up after a change.
+ */
+function seeing(courseId: string, item: { id: string; sectionId: string | null } | string) {
+  return async (studentIds: string[]) => {
+    const target = typeof item === "string" ? await findActivity(item) : item;
+    return target ? studentsWhoSee(courseId, target, studentIds) : [];
+  };
 }
 
 /* ------------------------------ course settings ------------------------------ */
@@ -236,24 +248,27 @@ export async function addResource(_: FormState, formData: FormData): Promise<For
   const { title, description, kind } = parsed.data;
   const sectionId = await checkSection(course.id, parsed.data.sectionId);
 
+  let resourceId: string;
   if (kind === "link") {
     const url = httpUrl.safeParse(formData.get("url"));
     if (!url.success) return { error: firstIssue(url.error) };
-    await db.insert(schema.resources).values({ courseId: course.id, sectionId, title, description: description || null, url: url.data });
+    const [r] = await db.insert(schema.resources).values({ courseId: course.id, sectionId, title, description: description || null, url: url.data }).returning({ id: schema.resources.id });
+    resourceId = r.id;
   } else {
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) return { error: "Choose a file to upload." };
     const checked = await checkUpload(file);
     if ("error" in checked) return { error: checked.error };
-    await db.transaction(async (tx) => {
+    resourceId = await db.transaction(async (tx) => {
       const [f] = await tx
         .insert(schema.files)
         .values({ courseId: course.id, uploaderId: user.id, size: checked.data.length, ...checked })
         .returning({ id: schema.files.id });
-      await tx.insert(schema.resources).values({ courseId: course.id, sectionId, title, description: description || null, fileId: f.id });
+      const [r] = await tx.insert(schema.resources).values({ courseId: course.id, sectionId, title, description: description || null, fileId: f.id }).returning({ id: schema.resources.id });
+      return r.id;
     });
   }
-  await notifyCourse(course.id, { title: `${course.code}: new material`, body: title, link: `/student/courses/${course.id}` });
+  await notifyCourse(course.id, { title: `${course.code}: new material`, body: title, link: `/student/courses/${course.id}` }, undefined, seeing(course.id, { id: resourceId, sectionId }));
   refresh();
   return { success: "Material added to the course." };
 }
@@ -304,6 +319,12 @@ export async function deleteActivity(courseId: string, kind: keyof typeof DELETA
         return `${studentWork} student${studentWork === 1 ? " has" : "s have"} ${what}, so it can't be deleted: that would erase their grades. You can still edit it, for example to change its deadline.`;
       }
 
+      // 3. Another activity's or section's access restriction depends on it (4.7): deleting
+      //    it would silently drop that condition and open the restricted item.
+      const dependents = await tx.$count(schema.accessConditions, eq(schema.accessConditions.itemId, activityId));
+      if (dependents > 0)
+        return `Other activities or sections are restricted until this one is completed or graded (${dependents} condition${dependents === 1 ? "" : "s"}). Remove those conditions on the "Completion and access" page first.`;
+
       const [row] = await tx.delete(table).where(eq(table.id, activityId)).returning();
       // Completion ticks have no foreign key (they can point at resources or live classes).
       await tx.delete(schema.completions).where(eq(schema.completions.itemId, activityId));
@@ -347,8 +368,8 @@ export async function createAssignment(input: z.input<typeof assignmentInput>): 
   const [row] = await db
     .insert(schema.assignments)
     .values({ ...a, courseId: course.id, sectionId: await checkSection(course.id, a.sectionId), gradeCategoryId: category.id })
-    .returning({ id: schema.assignments.id });
-  await notifyCourse(course.id, { title: `${course.code}: new assignment`, body: `${a.title} · due ${formatDateTime(a.dueAt)}`, link: `/student/assignments/${row.id}` });
+    .returning({ id: schema.assignments.id, sectionId: schema.assignments.sectionId });
+  await notifyCourse(course.id, { title: `${course.code}: new assignment`, body: `${a.title} · due ${formatDateTime(a.dueAt)}`, link: `/student/assignments/${row.id}` }, undefined, seeing(course.id, row));
   redirect(`/instructor/assignments/${row.id}`);
 }
 
@@ -401,7 +422,7 @@ export async function updateAssignment(input: z.input<typeof assignmentUpdate>):
 
   if (existing.dueAt.getTime() !== a.dueAt.getTime() || existing.lateDays !== a.lateDays) {
     const late = a.lateDays ? ` (late submissions accepted for ${a.lateDays} day${a.lateDays === 1 ? "" : "s"})` : "";
-    await notifyCourse(course.id, { title: `${course.code}: deadline changed`, body: `${a.title} · now due ${formatDateTime(a.dueAt)}${late}`, link: `/student/assignments/${existing.id}` });
+    await notifyCourse(course.id, { title: `${course.code}: deadline changed`, body: `${a.title} · now due ${formatDateTime(a.dueAt)}${late}`, link: `/student/assignments/${existing.id}` }, undefined, seeing(course.id, existing.id));
   }
   redirect(`/instructor/assignments/${existing.id}`);
 }
@@ -717,7 +738,7 @@ export async function createQuiz(draft: QuizDraft): Promise<FormState> {
     title: `${course.code}: new quiz`,
     body: `${quiz.title} · ${quiz.timeLimitMinutes} min${opens} · due ${formatDateTime(quiz.deadline)}`,
     link: `/student/quizzes/${quizId}`,
-  });
+  }, undefined, seeing(course.id, { id: quizId, sectionId }));
   redirect(`/instructor/quizzes/${quizId}`);
 }
 
@@ -803,7 +824,7 @@ export async function updateQuiz(draft: z.input<typeof quizUpdate>): Promise<For
   if (result) return result;
 
   if (deadlineChanged)
-    await notifyCourse(course.id, { title: `${course.code}: quiz deadline changed`, body: `${q.title} · now due ${formatDateTime(q.deadline)}`, link: `/student/quizzes/${existing.id}` });
+    await notifyCourse(course.id, { title: `${course.code}: quiz deadline changed`, body: `${q.title} · now due ${formatDateTime(q.deadline)}`, link: `/student/quizzes/${existing.id}` }, undefined, seeing(course.id, existing.id));
   redirect(`/instructor/quizzes/${existing.id}`);
 }
 
@@ -841,8 +862,11 @@ export async function scheduleLive(input: z.input<typeof liveInput>): Promise<Fo
   if (live.startsAt.getTime() < Date.now() - 5 * 60_000) return { error: "The start time is in the past." };
   // Long random room name: Jitsi rooms are public to anyone who knows the name.
   const room = `eduWave-${randomBytes(12).toString("base64url").replace(/[-_]/g, "x")}`;
-  await db.insert(schema.liveSessions).values({ ...live, courseId: course.id, sectionId: await checkSection(course.id, live.sectionId), room });
-  await notifyCourse(course.id, { title: `${course.code}: live class scheduled`, body: `${live.title} · ${formatDateTime(live.startsAt)}`, link: `/student/courses/${course.id}` });
+  const [session] = await db
+    .insert(schema.liveSessions)
+    .values({ ...live, courseId: course.id, sectionId: await checkSection(course.id, live.sectionId), room })
+    .returning({ id: schema.liveSessions.id, sectionId: schema.liveSessions.sectionId });
+  await notifyCourse(course.id, { title: `${course.code}: live class scheduled`, body: `${live.title} · ${formatDateTime(live.startsAt)}`, link: `/student/courses/${course.id}` }, undefined, seeing(course.id, session));
   refresh();
   return { success: "Live class scheduled. Students have been notified." };
 }

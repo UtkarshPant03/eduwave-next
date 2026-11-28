@@ -7,6 +7,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "
 import { db, schema } from "@/db";
 import type { CurrentUser } from "@/lib/auth/dal";
 import { canAccessCourse } from "@/lib/access";
+import { studentItemAccess } from "./availability";
 
 const { tasks, notifications, boards, users, auditLog, files, enrollments } = schema;
 
@@ -96,8 +97,12 @@ export async function getFileForUser(user: CurrentUser, fileId: string) {
   if (user.role === "student" && meta.uploaderId !== user.id) {
     // Students may only read files that instructors attached to resources, and the
     // feedback files of their own graded submissions.
-    const isResource = await db.query.resources.findFirst({ where: (r, { eq }) => eq(r.fileId, fileId), columns: { id: true } });
-    if (!isResource) {
+    const asResource = await db.query.resources.findMany({ where: (r, { eq }) => eq(r.fileId, fileId), columns: { id: true, courseId: true, sectionId: true } });
+    if (asResource.length) {
+      // A material restricted for this student (4.7) can't be downloaded either.
+      const access = await Promise.all(asResource.map((r) => studentItemAccess(r.courseId, user.id, r)));
+      if (!access.some((a) => a.open)) return null;
+    } else {
       const [ownFeedback] = await db
         .select({ id: schema.feedbackFiles.id })
         .from(schema.feedbackFiles)

@@ -3,7 +3,9 @@ import { SubmissionForm } from "@/components/client/submission-form";
 import { FileLinks, VersionHistory } from "@/components/course/submission-files";
 import { Markdown } from "@/components/markdown";
 import { Badge, Card, IconChip, PageHeader, ProgressRing } from "@/components/ui";
+import { RestrictedActivity } from "@/components/course/restricted-activity";
 import { requireStudent } from "@/lib/auth/dal";
+import { studentActivityGate } from "@/lib/data/activity-gate";
 import { getAssignmentForStudent } from "@/lib/data/assessments";
 import { formatDateTime, formatRelative, requestTime } from "@/lib/format";
 import { assignmentWindow } from "@/lib/grading";
@@ -13,6 +15,9 @@ import { routeIds } from "@/lib/route-ids";
 export default async function StudentAssignmentPage({ params }: PageProps<"/student/assignments/[assignmentId]">) {
   const { assignmentId } = routeIds(await params);
   const user = await requireStudent();
+  // Restrict access (4.7): hidden = 404; greyed = title and reason only.
+  const gate = await studentActivityGate(user, "assignment", assignmentId);
+  if (!gate.access.open) return <RestrictedActivity course={gate.course} title={gate.activity.title} eyebrow="Assignment" reason={gate.access.reason} />;
   const { course, assignment, submission, versions, feedbackFiles, released, locked } = await getAssignmentForStudent(user, assignmentId);
   const latest = versions.at(-1) ?? null;
   const now = requestTime();

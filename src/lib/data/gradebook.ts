@@ -24,6 +24,7 @@ import {
 } from "@/lib/grading";
 import { gradedResult, type FinishedAttempt } from "@/lib/questions";
 import { finalizeExpiredAttempts, quizPossible } from "@/lib/quiz-engine";
+import { hiddenItemIds } from "./availability";
 import { courseParticipants } from "./courses";
 
 const { assignments, quizzes, submissions, attempts, gradeOverrides, gradeOverrideEvents, users } = schema;
@@ -109,6 +110,9 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
   const questionCount = await quizPossible(qz.map((q) => q.id));
   const methodOf = new Map(qz.map((q) => [q.id, q.gradingMethod]));
 
+  // Activities hidden from this student by a restriction (4.7) aren't in their view at all:
+  // no title, no value, and they don't count towards the total they see.
+  const hidden = forStudent ? await hiddenItemIds(courseId, onlyStudentId!) : new Set<string>();
   const items: GradeItem[] = [
     ...asg.map((a) => ({
       id: a.id,
@@ -130,7 +134,9 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
       categoryId: q.categoryId,
       released: q.released,
     })),
-  ].sort((a, b) => a.due.getTime() - b.due.getTime());
+  ]
+    .filter((it) => !hidden.has(it.id))
+    .sort((a, b) => a.due.getTime() - b.due.getTime());
 
   const ids = students.map((s) => s.id);
   const [subs, atts, overrides] = await Promise.all([

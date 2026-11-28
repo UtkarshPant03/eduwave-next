@@ -3,7 +3,9 @@ import { CalendarClock, CheckCircle2, Clock, Info, Lock, RotateCcw, Shuffle, XCi
 import { startAttempt } from "@/app/actions/student";
 import { QuizRunner } from "@/components/client/quiz-runner";
 import { Badge, Button, Card, PageHeader, ProgressRing, Table } from "@/components/ui";
+import { RestrictedActivity } from "@/components/course/restricted-activity";
 import { requireStudent } from "@/lib/auth/dal";
+import { studentActivityGate } from "@/lib/data/activity-gate";
 import { getStudentQuiz, type StudentQuizQuestion } from "@/lib/data/assessments";
 import { formatDateTime, requestTime } from "@/lib/format";
 import { GRADING_METHOD_LABEL } from "@/lib/questions";
@@ -15,6 +17,9 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
   const sp = await searchParams;
   const requested = typeof sp.attempt === "string" && /^\d{1,2}$/.test(sp.attempt) ? Number(sp.attempt) : undefined;
   const user = await requireStudent();
+  // Restrict access (4.7): hidden = 404; greyed = title and reason only.
+  const gate = await studentActivityGate(user, "quiz", quizId);
+  if (!gate.access.open) return <RestrictedActivity course={gate.course} title={gate.activity.title} eyebrow="Quiz" reason={gate.access.reason} />;
   const { course, quiz, attempt, attempts, graded, released, canStart, notOpenYet, questionCount, questions, revealAnswers } = await getStudentQuiz(user, quizId, requested);
   const now = requestTime();
   const multi = quiz.maxAttempts > 1;

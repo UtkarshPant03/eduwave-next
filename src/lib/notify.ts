@@ -53,8 +53,12 @@ async function sendMail(recipients: string[], msg: Message) {
   });
 }
 
-/** Notifies every student enrolled in a course (optionally excluding one user, e.g. the author). */
-export async function notifyCourse(courseId: string, msg: Message, excludeUserId?: string) {
+/**
+ * Notifies every student enrolled in a course (optionally excluding one user, e.g. the
+ * author). `onlyFor` narrows the recipients further, e.g. to the students who can see an
+ * activity that is hidden from others by a restriction (4.7).
+ */
+export async function notifyCourse(courseId: string, msg: Message, excludeUserId?: string, onlyFor?: (userIds: string[]) => Promise<string[]>) {
   // Draft (unpublished) courses stay private, even from students already enrolled in them.
   const course = await db.query.courses.findFirst({ where: (c, { eq }) => eq(c.id, courseId), columns: { published: true } });
   if (!course?.published) return;
@@ -63,7 +67,11 @@ export async function notifyCourse(courseId: string, msg: Message, excludeUserId
     .from(schema.enrollments)
     .innerJoin(schema.users, eq(schema.users.id, schema.enrollments.userId))
     .where(and(eq(schema.enrollments.courseId, courseId), eq(schema.users.active, true)));
-  const targets = members.filter((m) => m.id !== excludeUserId);
+  let targets = members.filter((m) => m.id !== excludeUserId);
+  if (onlyFor && targets.length) {
+    const allowed = new Set(await onlyFor(targets.map((m) => m.id)));
+    targets = targets.filter((m) => allowed.has(m.id));
+  }
   if (targets.length === 0) return;
   await db.insert(schema.notifications).values(targets.map((m) => ({ userId: m.id, ...msg })));
   await sendMail(targets.map((m) => m.email), msg);

@@ -4,6 +4,7 @@
 import "server-only";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { hiddenItemIds } from "./availability";
 
 const { assignments, quizzes, liveSessions, courses, submissions, attempts } = schema;
 
@@ -41,7 +42,12 @@ export async function calendarEvents(courseIds: string[], from: Date, to: Date, 
   ]);
 
   let done = new Set<string>();
+  let hidden = new Set<string>();
   if (studentId) {
+    // Restrict access (4.7): activities hidden from this student never appear in lists.
+    const courseIdsWithEvents = [...new Set([...a, ...q, ...l].map((e) => e.courseId))];
+    const perCourse = await Promise.all(courseIdsWithEvents.map((id) => hiddenItemIds(id, studentId)));
+    hidden = new Set(perCourse.flatMap((set) => [...set]));
     const [subs, atts] = await Promise.all([
       a.length ? db.select({ id: submissions.assignmentId }).from(submissions).where(and(eq(submissions.studentId, studentId), inArray(submissions.assignmentId, a.map((x) => x.id)))) : [],
       q.length ? db.select({ id: attempts.quizId }).from(attempts).where(and(eq(attempts.studentId, studentId), inArray(attempts.quizId, q.map((x) => x.id)))) : [],
@@ -53,6 +59,8 @@ export async function calendarEvents(courseIds: string[], from: Date, to: Date, 
     ...a.map((e) => ({ ...e, kind: "assignment" as const, done: done.has(e.id) })),
     ...q.map((e) => ({ ...e, kind: "quiz" as const, done: done.has(e.id) })),
     ...l.map((e) => ({ ...e, kind: "live" as const })),
-  ].sort((x, y) => x.at.getTime() - y.at.getTime());
+  ]
+    .filter((e) => !hidden.has(e.id))
+    .sort((x, y) => x.at.getTime() - y.at.getTime());
 }
 

@@ -1,4 +1,4 @@
-import { CheckCircle2, ChevronDown, ClipboardList, ExternalLink, FileText, FolderOpen, Link2, NotebookPen, Video } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleDashed, ClipboardList, ExternalLink, FileText, FolderOpen, Link2, Lock, NotebookPen, Video } from "lucide-react";
 import Link from "next/link";
 import { CompletionToggle } from "@/components/client/completion-toggle";
 import { DeleteActivityButton, SectionControls } from "@/components/client/section-controls";
@@ -28,10 +28,14 @@ function status(item: OutlineItem, now: number, mode: "student" | "instructor") 
   return <Badge tone={soon ? "warning" : "neutral"}>Due {formatRelative(item.date!, now)}</Badge>;
 }
 
-function hrefFor(item: OutlineItem, mode: "student" | "instructor") {
+function hrefFor(item: OutlineItem, mode: "student" | "instructor", courseId: string, liveLinks?: Record<string, string>) {
+  if (item.locked) return null;
   if (item.kind === "assignment") return `/${mode}/assignments/${item.id}`;
   if (item.kind === "quiz") return `/${mode}/quizzes/${item.id}`;
-  return item.href ?? null;
+  const direct = item.kind === "live" ? (liveLinks?.[item.id] ?? null) : (item.href ?? null);
+  // "Viewed" completion: open through eduWave so the view is recorded (4.7).
+  if (mode === "student" && item.track && direct) return `/student/courses/${courseId}/open/${item.id}`;
+  return direct;
 }
 
 export function CourseOutline({
@@ -73,6 +77,10 @@ export function CourseOutline({
                 <div className="min-w-0 flex-1">
                   <h3 className="font-semibold">{s.title}</h3>
                   {s.summary && <p className="truncate text-sm text-muted">{s.summary}</p>}
+                  {s.locked && <p className="flex items-center gap-1.5 text-xs text-muted"><Lock className="size-3.5 shrink-0" aria-hidden /> {s.locked}</p>}
+                  {mode === "instructor" && s.restriction && (
+                    <p className="flex items-center gap-1.5 text-xs text-muted"><Lock className="size-3.5 shrink-0" aria-hidden /> Restricted: {s.restriction}</p>
+                  )}
                 </div>
                 {mode === "student" && s.items.length > 0 && (
                   <span className="text-xs tabular-nums text-muted">{done}/{s.items.length}</span>
@@ -83,13 +91,13 @@ export function CourseOutline({
                 {s.items.length === 0 && <li className="px-5 py-4 text-sm text-muted">No activities in this section yet.</li>}
                 {s.items.map((item) => {
                   const k = KIND[item.kind];
-                  const href = item.kind === "live" ? liveLinks?.[item.id] ?? null : hrefFor(item, mode);
+                  const href = hrefFor(item, mode, courseId, liveLinks);
                   const external = item.kind === "resource" || item.kind === "live";
                   const body = (
                     <>
-                      <IconChip tone={k.tone}><k.icon /></IconChip>
+                      <IconChip tone={item.locked ? "neutral" : k.tone}>{item.locked ? <Lock /> : <k.icon />}</IconChip>
                       <span className="min-w-0 flex-1">
-                        <span className={cx("flex items-center gap-1.5 font-medium", href && "group-hover/item:text-accent")}>
+                        <span className={cx("flex items-center gap-1.5 font-medium", href && "group-hover/item:text-accent", item.locked && "text-muted")}>
                           <span className="truncate">{item.title}</span>
                           {external && href && (item.kind === "resource" && !item.file ? <Link2 className="size-3.5 shrink-0 text-muted" /> : <ExternalLink className="size-3.5 shrink-0 text-muted" />)}
                         </span>
@@ -99,20 +107,28 @@ export function CourseOutline({
                           {item.meta && ` · ${item.meta}`}
                           {item.date && ` · ${formatDateTime(item.date)}`}
                         </span>
+                        {item.locked && <span className="block text-xs text-muted">{item.locked}</span>}
+                        {item.hint && <span className="flex items-center gap-1 text-xs text-muted"><CircleDashed className="size-3 shrink-0" aria-hidden /> {item.hint}</span>}
+                        {mode === "instructor" && item.restriction && (
+                          <span className="flex items-center gap-1 text-xs text-muted"><Lock className="size-3 shrink-0" aria-hidden /> Restricted: {item.restriction}</span>
+                        )}
+                        {mode === "instructor" && item.completionRule && (
+                          <span className="flex items-center gap-1 text-xs text-muted"><CheckCircle2 className="size-3 shrink-0" aria-hidden /> Complete when: {item.completionRule}</span>
+                        )}
                       </span>
                     </>
                   );
                   return (
                     <li key={item.id} className="group/item flex items-center gap-3 px-5 py-3 text-sm transition hover:bg-surface-2/50">
                       {href ? (
-                        <Link href={href} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined} className="flex min-w-0 flex-1 items-center gap-3">
+                        <Link href={href} prefetch={item.track ? false : undefined} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined} className="flex min-w-0 flex-1 items-center gap-3">
                           {body}
                         </Link>
                       ) : (
                         <div className="flex min-w-0 flex-1 items-center gap-3">{body}</div>
                       )}
-                      {status(item, now, mode)}
-                      {mode === "student" && (item.kind === "resource" || item.kind === "live") && (
+                      {item.locked ? <Badge><Lock /> Not available yet</Badge> : status(item, now, mode)}
+                      {mode === "student" && item.manual && (item.kind === "resource" || item.kind === "live") && (
                         <CompletionToggle courseId={courseId} itemId={item.id} done={Boolean(item.done)} />
                       )}
                       {mode === "instructor" && canManage && <DeleteActivityButton courseId={courseId} kind={item.kind} id={item.id} title={item.title} />}

@@ -12,6 +12,7 @@ import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-or
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { courseForInstructor } from "@/lib/access";
+import { itemsWithHiddenRestriction } from "@/lib/data/availability";
 import { audit } from "@/lib/audit";
 import type { CourseCapability } from "@/lib/auth/capabilities";
 import { requireInstructor } from "@/lib/auth/dal";
@@ -144,6 +145,8 @@ export async function saveGradeItems(_: FormState, formData: FormData): Promise<
   }
   if (parsedItems.length === 0) return { error: "Nothing to save." };
 
+  // Items with a hidden restriction (4.7) are never named in this course-wide message.
+  const hiddenIds = await itemsWithHiddenRestriction(course.id);
   let newlyReleased: string[];
   try {
     newlyReleased = await db.transaction(async (tx) => {
@@ -164,7 +167,7 @@ export async function saveGradeItems(_: FormState, formData: FormData): Promise<
           .for("update");
         if (!before) continue;
         await tx.update(table).set({ gradeCategoryId: it.categoryId, gradesReleased: it.released }).where(eq(table.id, it.id));
-        if (!before.released && it.released) released.push(before.title);
+        if (!before.released && it.released && !hiddenIds.has(it.id)) released.push(before.title);
       }
       if (courseRow?.method === "weighted") {
         const missing = await uncategorisedTitles(tx, course.id);

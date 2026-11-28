@@ -9,6 +9,7 @@ import { courseForStudent } from "@/lib/access";
 import { requireStudent } from "@/lib/auth/dal";
 import { rateLimit } from "@/lib/auth/throttle";
 import { firstIssue, type FormState } from "@/lib/form";
+import { studentItemAccess } from "@/lib/data/availability";
 import { assignmentWindow } from "@/lib/grading";
 import { notifyUser } from "@/lib/notify";
 import { attemptEndsAt, buildLayout, chooseQuestions, finalizeAttempt, finalizeExpiredAttempts, isAttemptOpen } from "@/lib/quiz-engine";
@@ -52,7 +53,13 @@ export async function setCompletion(courseId: string, itemId: string, done: bool
     db.query.resources.findFirst({ where: (x, { and, eq }) => and(eq(x.id, id), eq(x.courseId, course.id)) }),
     db.query.liveSessions.findFirst({ where: (x, { and, eq }) => and(eq(x.id, id), eq(x.courseId, course.id)) }),
   ]);
-  if (!r && !l) return;
+  const item = r ?? l;
+  if (!item) return;
+  // Only items the student may use (4.7), and only when completion is a manual tick: a
+  // tick on an item completed by viewing would count for nothing.
+  if (!(await studentItemAccess(course.id, user.id, item)).open) return;
+  const rule = await db.query.activityCompletionRules.findFirst({ where: (x, { eq }) => eq(x.itemId, item.id), columns: { condition: true } });
+  if (rule && rule.condition !== "manual") return;
   if (done) await db.insert(schema.completions).values({ userId: user.id, itemId: id, courseId: course.id }).onConflictDoNothing();
   else await db.delete(schema.completions).where(and(eq(schema.completions.userId, user.id), eq(schema.completions.itemId, id)));
   refresh();
@@ -82,6 +89,10 @@ export async function submitAssignment(_: FormState, formData: FormData): Promis
   const assignment = await db.query.assignments.findFirst({ where: (a, { eq }) => eq(a.id, parsed.data.assignmentId) });
   if (!assignment) return { error: "Assignment not found." };
   const course = await courseForStudent(user, assignment.courseId);
+  // Restricted (4.7): refused as if it didn't exist when hidden, with the reason when greyed.
+  const access = await studentItemAccess(course.id, user.id, assignment);
+  if (access.hidden) return { error: "Assignment not found." };
+  if (!access.open) return { error: `This assignment isn't available yet. ${access.reason ?? ""}`.trim() };
 
   const window = assignmentWindow(assignment, Date.now());
   if (!window.open) return { error: "Submissions for this assignment are closed." };
@@ -192,12 +203,17 @@ export async function submitAssignment(_: FormState, formData: FormData): Promis
 
 /* ---------------------------------- quizzes ---------------------------------- */
 
-/** Loads a quiz only if the student is enrolled in its course. */
-async function quizForStudent(quizId: string) {
+/**
+ * Loads a quiz only if the student is enrolled in its course and, for starting and
+ * answering, may use it now (restrict access, 4.7). Finishing an open attempt is always
+ * allowed, so a restriction that starts mid-attempt can't trap saved answers.
+ */
+async function quizForStudent(quizId: string, opts: { checkAccess?: boolean } = { checkAccess: true }) {
   const user = await requireStudent();
   const quiz = await db.query.quizzes.findFirst({ where: (q, { eq }) => eq(q.id, quizId) });
   if (!quiz) return null;
   await courseForStudent(user, quiz.courseId);
+  if (opts.checkAccess && !(await studentItemAccess(quiz.courseId, user.id, quiz)).open) return null;
   return { user, quiz };
 }
 
@@ -345,7 +361,7 @@ export async function saveAnswer(input: z.input<typeof answerInput>): Promise<Sa
 
 /** Submit early, or called by the client timer at zero. Grading happens server-side. */
 export async function submitAttempt(quizId: string) {
-  const found = await quizForStudent(uuid.parse(quizId));
+  const found = await quizForStudent(uuid.parse(quizId), { checkAccess: false });
   if (!found) return;
   const attempt = await db.query.attempts.findFirst({
     where: (a, { and, eq, isNull }) => and(eq(a.quizId, found.quiz.id), eq(a.studentId, found.user.id), isNull(a.submittedAt)),

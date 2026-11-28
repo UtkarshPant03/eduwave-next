@@ -4,11 +4,13 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { describeRestriction, isDefaultRule, ruleLabel } from "@/lib/completion";
+import { formatDateTime } from "@/lib/format";
 import { finalizeExpiredAttempts } from "@/lib/quiz-engine";
+import { accessRules, completionRules, studentCourseState } from "./availability";
 import { countOf, outer, staffOf } from "./sql";
 
-const { courses, enrollments, users, sections, resources, files, assignments, quizzes, liveSessions, completions, attempts, submissions } =
-  schema;
+const { courses, enrollments, users, sections, resources, files, assignments, quizzes, liveSessions } = schema;
 
 const enrolledCount = countOf(sql`select count(*) from enrollments e where e.course_id = ${outer("courses", "id")}`);
 
@@ -57,14 +59,36 @@ export function listInstructorCourses(instructorId: string) {
     .orderBy(desc(courses.term), asc(courses.code));
 }
 
-export function listStudentCourses(userId: string) {
-  return db
+/**
+ * A student's courses with progress. Courses without completion rules or restrictions use
+ * the SQL counts (the pre-4.7 numbers); courses with any (4.7) are evaluated on the server,
+ * counting only the activities the student can see.
+ */
+export async function listStudentCourses(userId: string) {
+  const rows = await db
     .select({ ...courseCard, instructor: users.name, activities: activityCount, done: doneCount(userId) })
     .from(courses)
     .innerJoin(enrollments, and(eq(enrollments.courseId, courses.id), eq(enrollments.userId, userId)))
     .innerJoin(users, eq(users.id, courses.instructorId))
     .where(eq(courses.published, true))
     .orderBy(asc(courses.code));
+  if (rows.length === 0) return rows;
+  const ids = rows.map((r) => r.id);
+  const [withRules, withRestrictions] = await Promise.all([
+    db.selectDistinct({ id: schema.activityCompletionRules.courseId }).from(schema.activityCompletionRules).where(inArray(schema.activityCompletionRules.courseId, ids)),
+    db.selectDistinct({ id: schema.accessRestrictions.courseId }).from(schema.accessRestrictions).where(inArray(schema.accessRestrictions.courseId, ids)),
+  ]);
+  const custom = new Set([...withRules, ...withRestrictions].map((r) => r.id));
+  if (custom.size === 0) return rows;
+  await finalizeExpiredAttempts({ studentId: userId });
+  return Promise.all(
+    rows.map(async (r) => {
+      if (!custom.has(r.id)) return r;
+      const state = await studentCourseState(r.id, userId);
+      const visible = [...state.items.values()].filter((i) => !i.access.hidden);
+      return { ...r, activities: visible.length, done: visible.filter((i) => i.completion.complete).length };
+    }),
+  );
 }
 
 /** Published courses with whether the student is already enrolled. Keys are never returned. */
@@ -113,10 +137,35 @@ export type OutlineItem = {
   meta?: string | null;
   file?: { name: string; size: number; mimeType: string } | null;
   done?: boolean;
+  /** Student view (4.7): why the item can't be used yet (shown greyed, no link). */
+  locked?: string | null;
+  /** Student view: what is still needed to complete it (non-default conditions only). */
+  hint?: string | null;
+  /** Student view: completion is a manual tick (the "Mark as done" checkbox is shown). */
+  manual?: boolean;
+  /** Student view: completion needs a view, so the link goes through eduWave to record it. */
+  track?: boolean;
+  /** Staff view: the restriction and a non-default completion condition, summarised. */
+  restriction?: string | null;
+  completionRule?: string | null;
 };
-export type OutlineSection = { id: string | null; title: string; summary: string | null; position: number; items: OutlineItem[] };
+export type OutlineSection = {
+  id: string | null;
+  title: string;
+  summary: string | null;
+  position: number;
+  items: OutlineItem[];
+  /** Student view: why the section isn't available yet. */
+  locked?: string | null;
+  /** Staff view: the section's restriction, summarised. */
+  restriction?: string | null;
+};
 
-/** Course page structure. Pass `studentId` to include that student's completion state. */
+/**
+ * Course page structure. Pass `studentId` for a student's view: their completion state,
+ * and restrictions applied (4.7): hidden items and sections are left out entirely, and
+ * greyed ones carry only their title and the reason (no link, file or description).
+ */
 export async function courseOutline(courseId: string, studentId?: string): Promise<OutlineSection[]> {
   if (studentId) await finalizeExpiredAttempts({ studentId });
   const [secs, res, asg, qz, live] = await Promise.all([
@@ -132,27 +181,7 @@ export async function courseOutline(courseId: string, studentId?: string): Promi
     db.select().from(liveSessions).where(eq(liveSessions.courseId, courseId)).orderBy(asc(liveSessions.startsAt)),
   ]);
 
-  let done = new Set<string>();
-  if (studentId) {
-    const [c, a, s] = await Promise.all([
-      db.select({ id: completions.itemId }).from(completions).where(and(eq(completions.userId, studentId), eq(completions.courseId, courseId))),
-      qz.length
-        ? db
-            .select({ id: attempts.quizId })
-            .from(attempts)
-            .where(and(eq(attempts.studentId, studentId), inArray(attempts.quizId, qz.map((q) => q.id)), sql`${attempts.submittedAt} is not null`))
-        : [],
-      asg.length
-        ? db
-            .select({ id: submissions.assignmentId })
-            .from(submissions)
-            .where(and(eq(submissions.studentId, studentId), inArray(submissions.assignmentId, asg.map((x) => x.id))))
-        : [],
-    ]);
-    done = new Set([...c, ...a, ...s].map((x) => x.id));
-  }
-
-  const items: (OutlineItem & { sectionId: string | null })[] = [
+  const all: (OutlineItem & { sectionId: string | null })[] = [
     ...res.map(({ r, fileName, fileSize, mimeType }) => ({
       kind: "resource" as const,
       id: r.id,
@@ -166,10 +195,50 @@ export async function courseOutline(courseId: string, studentId?: string): Promi
     ...asg.map((a) => ({ kind: "assignment" as const, id: a.id, sectionId: a.sectionId, title: a.title, date: a.dueAt, meta: `${a.maxPoints} pts` })),
     ...qz.map((q) => ({ kind: "quiz" as const, id: q.id, sectionId: q.sectionId, title: q.title, date: q.deadline, meta: `${q.timeLimitMinutes} min` })),
     ...live.map((l) => ({ kind: "live" as const, id: l.id, sectionId: l.sectionId, title: l.title, date: l.startsAt, meta: `${l.durationMinutes} min` })),
-  ].map((i) => ({ ...i, done: studentId ? done.has(i.id) : undefined }));
+  ];
+
+  let items = all;
+  let sectionLock = new Map<string, string | null>();
+  let hiddenSections = new Set<string>();
+  const staffNotes = new Map<string, { restriction: string | null; completionRule: string | null }>();
+  if (studentId) {
+    const state = await studentCourseState(courseId, studentId);
+    hiddenSections = new Set([...state.sections].filter(([, a]) => a.hidden).map(([id]) => id));
+    sectionLock = new Map([...state.sections].filter(([, a]) => !a.open && !a.hidden).map(([id, a]) => [id, a.reason]));
+    items = all.flatMap((i): (OutlineItem & { sectionId: string | null })[] => {
+      const s = state.items.get(i.id);
+      if (!s || s.access.hidden) return [];
+      const base = { ...i, done: s.completion.complete, manual: s.rule.condition === "manual" };
+      if (!s.access.open) {
+        // Greyed: the title and the reason only.
+        return [{ ...base, locked: s.access.reason ?? "Not available yet", href: null, file: null, description: null, meta: null, manual: false }];
+      }
+      const custom = !isDefaultRule(i.kind, s.rule);
+      return [{ ...base, track: s.rule.condition === "viewed", hint: custom && !s.completion.complete ? s.completion.reason : null }];
+    });
+  } else {
+    const [rules, restrictions] = await Promise.all([completionRules(courseId), accessRules(courseId)]);
+    const title = (id: string) => all.find((i) => i.id === id)?.title ?? "a deleted activity";
+    for (const [targetId, r] of restrictions) staffNotes.set(targetId, { restriction: describeRestriction(r, title, formatDateTime), completionRule: null });
+    for (const i of all) {
+      const rule = rules.get(i.id);
+      if (rule && !isDefaultRule(i.kind, rule)) staffNotes.set(i.id, { restriction: staffNotes.get(i.id)?.restriction ?? null, completionRule: ruleLabel(i.kind, rule) });
+    }
+    items = all.map((i) => ({ ...i, restriction: staffNotes.get(i.id)?.restriction ?? null, completionRule: staffNotes.get(i.id)?.completionRule ?? null }));
+  }
 
   const general: OutlineSection = { id: null, title: "General", summary: null, position: -1, items: items.filter((i) => !i.sectionId) };
-  const result = secs.map((s) => ({ id: s.id, title: s.title, summary: s.summary, position: s.position, items: items.filter((i) => i.sectionId === s.id) }));
+  const result = secs
+    .filter((s) => !hiddenSections.has(s.id))
+    .map((s) => ({
+      id: s.id,
+      title: s.title,
+      summary: s.summary,
+      position: s.position,
+      items: items.filter((i) => i.sectionId === s.id),
+      locked: sectionLock.get(s.id) ?? null,
+      restriction: staffNotes.get(s.id)?.restriction ?? null,
+    }));
   return general.items.length ? [general, ...result] : result;
 }
 
