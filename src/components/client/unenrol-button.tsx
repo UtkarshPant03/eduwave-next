@@ -19,7 +19,7 @@ export function UnenrolButton({ courseId, userId, name }: { courseId: string; us
             toast.success(`${name} removed.`);
           });
       }}
-      className="grid size-8 place-items-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger"
+      className="grid size-8 place-items-center rounded-control text-muted hover:bg-danger-tint hover:text-danger-ink"
     >
       <UserMinus className="size-4" />
     </button>

@@ -59,7 +59,7 @@ export function AssignmentBuilder({
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-sm font-medium">Instructions</span>
-              <div className="inline-flex rounded-lg border border-border bg-surface-2 p-0.5 text-xs">
+              <div className="inline-flex rounded-control border border-border bg-surface-2 p-0.5 text-xs">
                 <button type="button" onClick={() => setTab("write")} className={`flex items-center gap-1 rounded-md px-2 py-1 ${tab === "write" ? "bg-surface shadow-sm" : "text-muted"}`}><PencilLine className="size-3" /> Write</button>
                 <button type="button" onClick={() => setTab("preview")} className={`flex items-center gap-1 rounded-md px-2 py-1 ${tab === "preview" ? "bg-surface shadow-sm" : "text-muted"}`}><Eye className="size-3" /> Preview</button>
               </div>
@@ -67,7 +67,7 @@ export function AssignmentBuilder({
             {tab === "write" ? (
               <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={14} required maxLength={20000} placeholder={"### Objective\nImplement…\n\n### Deliverables\n- Source code (.zip)\n- A short report (PDF)"} className="font-mono text-xs" />
             ) : (
-              <div className="min-h-64 rounded-xl border border-border p-4 text-sm">{text.trim() ? <Markdown text={text} /> : <p className="text-muted">Nothing to preview.</p>}</div>
+              <div className="min-h-64 rounded-card border border-border p-4 text-sm">{text.trim() ? <Markdown text={text} /> : <p className="text-muted">Nothing to preview.</p>}</div>
             )}
             <p className="mt-1 text-xs text-muted">Markdown: ### headings, **bold**, *italic*, `code`, lists and [links](https://…).</p>
           </div>

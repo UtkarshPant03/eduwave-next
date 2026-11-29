@@ -24,7 +24,7 @@ const axis = { stroke: "var(--muted)", fontSize: 12, tickLine: false, axisLine: 
 function TooltipBox({ active, payload, label, unit = "" }: { active?: boolean; payload?: { name: string; value: number; color: string; dataKey: string }[]; label?: string; unit?: string }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-md">
+    <div className="rounded-control border border-border bg-surface px-3 py-2 text-xs shadow-md">
       {label && <p className="mb-1 font-medium text-foreground">{label}</p>}
       {payload.map((p) => (
         <p key={p.dataKey} className="flex items-center gap-2 text-muted">

@@ -80,7 +80,7 @@ export function SubmissionForm({
           <span className="text-xs text-muted">Unticked files are left out of the new version. Earlier versions always keep their files.</span>
         </fieldset>
       )}
-      <label className="relative grid cursor-pointer place-items-center gap-1 rounded-2xl border-2 border-dashed border-border px-4 py-6 text-center text-sm transition hover:border-accent/60">
+      <label className="relative grid cursor-pointer place-items-center gap-1 rounded-card border-2 border-dashed border-border px-4 py-6 text-center text-sm transition hover:border-primary">
         <FileUp className="size-6 text-accent" />
         <span className="font-medium">
           {chosen.length ? chosen.join(", ") : slots <= 0 ? "File limit reached: untick a file to replace it" : maxFiles === 1 ? (currentFiles.length ? "Replace attached file (optional)" : "Attach a file (optional)") : `Attach files (optional, ${slots} more allowed)`}

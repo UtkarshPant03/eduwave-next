@@ -86,20 +86,20 @@ export function NotificationBell() {
           if (!open) load(); // fresh list whenever the panel opens
           setOpen((o) => !o);
         }}
-        className="relative grid size-9 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
+        className="relative grid size-9 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-foreground"
         aria-label={`Notifications${data.unread ? `, ${data.unread} unread` : ""}`}
         aria-expanded={open}
       >
         <Bell className="size-4" />
         {data.unread > 0 && (
           // Count badge in the primary, not red: red is kept for overdue and incorrect (DESIGN_PLAN.md §5.10).
-          <span className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full border border-transparent bg-primary px-1 text-[0.75rem] font-bold leading-none text-on-primary animate-pop">
+          <span className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full border border-transparent bg-primary px-1 text-floor font-bold leading-none text-on-primary animate-pop">
             {data.unread > 9 ? "9+" : data.unread}
           </span>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] animate-pop rounded-xl border border-border bg-surface shadow-lg">
+        <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] animate-pop rounded-card border border-border bg-surface shadow-lg">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <p className="text-sm font-semibold">Notifications</p>
             {data.unread > 0 && (

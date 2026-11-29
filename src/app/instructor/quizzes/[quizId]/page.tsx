@@ -55,7 +55,7 @@ export default async function QuizAnalyticsPage({ params }: PageProps<"/instruct
       </div>
 
       {slots.length > 0 && (
-        <p className="mb-6 flex items-start gap-2 rounded-xl bg-surface-2 p-3 text-sm text-muted">
+        <p className="mb-6 flex items-start gap-2 rounded-control bg-surface-2 p-3 text-sm text-muted">
           <Shuffle className="mt-0.5 size-4 shrink-0" />
           <span>
             Random questions: {slots.map((s) => `${s.pickCount} from “${s.categoryName}” (${s.points} pt${s.points === 1 ? "" : "s"} each)`).join(", ")}. Each attempt draws
@@ -97,7 +97,7 @@ export default async function QuizAnalyticsPage({ params }: PageProps<"/instruct
               const rate = q.answered > 0 ? (q.correct / q.answered) * 100 : null;
               const max = Math.max(1, ...q.optionCounts);
               return (
-                <li key={q.id} className="rounded-xl border border-border p-4 text-sm">
+                <li key={q.id} className="rounded-card border border-border p-4 text-sm">
                   <div className="mb-3 flex items-start justify-between gap-3">
                     <div>
                       <p className="font-medium">{i + 1}. {q.prompt}</p>
@@ -139,7 +139,7 @@ export default async function QuizAnalyticsPage({ params }: PageProps<"/instruct
                       {q.topTyped.length > 0 && (
                         <ul className="space-y-1">
                           {q.topTyped.map(([value, n]) => (
-                            <li key={value} className="flex justify-between gap-3 rounded-lg bg-surface-2 px-2 py-1"><span className="truncate">{value}</span><span className="tabular-nums text-muted">{n}</span></li>
+                            <li key={value} className="flex justify-between gap-3 rounded-control bg-surface-2 px-2 py-1"><span className="truncate">{value}</span><span className="tabular-nums text-muted">{n}</span></li>
                           ))}
                         </ul>
                       )}

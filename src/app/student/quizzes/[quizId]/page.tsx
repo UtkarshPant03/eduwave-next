@@ -50,7 +50,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
           ) : notOpenYet && quiz.opensAt ? (
             <div className="space-y-5">
               {quiz.description && <p className="text-sm">{quiz.description}</p>}
-              <p className="flex items-center gap-2 rounded-xl bg-surface-2 p-3 text-sm"><CalendarClock className="size-4 shrink-0 text-accent" /> This quiz opens {formatDateTime(quiz.opensAt)}. Come back then to start it.</p>
+              <p className="flex items-center gap-2 rounded-control bg-surface-2 p-3 text-sm"><CalendarClock className="size-4 shrink-0 text-accent" /> This quiz opens {formatDateTime(quiz.opensAt)}. Come back then to start it.</p>
               {rules}
             </div>
           ) : (
@@ -113,7 +113,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
           )}
         </div>
         {!revealAnswers && (
-          <p className="mt-4 flex items-center gap-2 rounded-xl bg-surface-2 p-3 text-sm text-muted">
+          <p className="mt-4 flex items-center gap-2 rounded-control bg-surface-2 p-3 text-sm text-muted">
             <Info className="size-4 shrink-0" /> Correct answers and explanations appear after the deadline ({formatDateTime(quiz.deadline)}), once everyone has finished.
           </p>
         )}
@@ -165,7 +165,7 @@ function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; rev
             const picked = q.type === "multiple" ? (r.selectedIndexes ?? []).includes(k) : r.selectedIndex === k;
             const correct = q.type === "multiple" ? (key?.correctIndexes ?? []).includes(k) : key?.correctIndex === k;
             return (
-              <li key={k} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border px-3 py-2 ${correct ? "border-success/50 bg-success/10" : picked && revealed ? "border-danger/50 bg-danger/10" : picked ? "border-accent" : "border-border"}`}>
+              <li key={k} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-control border px-3 py-2 ${correct ? "border-success bg-success-tint" : picked && revealed ? "border-danger bg-danger-tint" : picked ? "border-accent" : "border-border"}`}>
                 {opt}
                 <span className="flex flex-wrap gap-1">
                   {picked && <Badge tone={revealed ? (correct ? "success" : "danger") : "accent"}>Your answer</Badge>}
@@ -178,12 +178,12 @@ function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; rev
       ) : (
         <div className="mt-2 grid gap-1.5">
           {(r.text != null || r.number != null) && (
-            <p className={`rounded-xl border px-3 py-2 ${revealed ? (right ? "border-success/50 bg-success/10" : "border-danger/50 bg-danger/10") : "border-accent"}`}>
+            <p className={`rounded-control border px-3 py-2 ${revealed ? (right ? "border-success bg-success-tint" : "border-danger bg-danger-tint") : "border-accent"}`}>
               Your answer: <strong>{r.text ?? r.number}</strong>
             </p>
           )}
           {key && (
-            <p className="rounded-xl border border-success/50 bg-success/10 px-3 py-2">
+            <p className="rounded-control border border-success bg-success-tint px-3 py-2">
               {q.type === "numerical"
                 ? <>Correct answer: <strong>{key.numericAnswer}</strong>{key.tolerance ? <> (± {key.tolerance} accepted)</> : null}</>
                 : <>Accepted answer{(key.acceptedAnswers?.length ?? 0) > 1 ? "s" : ""}: <strong>{key.acceptedAnswers?.join(" | ")}</strong></>}
@@ -193,7 +193,7 @@ function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; rev
       )}
       {q.type === "multiple" && <p className="mt-1 text-xs text-muted">Multiple answer: all-or-nothing.</p>}
       {noAnswer && <p className="mt-1 text-muted">Not answered.</p>}
-      {key?.explanation && <p className="mt-2 rounded-xl bg-surface-2 p-3 text-muted"><strong className="text-foreground">Why:</strong> {key.explanation}</p>}
+      {key?.explanation && <p className="mt-2 rounded-control bg-surface-2 p-3 text-muted"><strong className="text-foreground">Why:</strong> {key.explanation}</p>}
     </li>
   );
 }

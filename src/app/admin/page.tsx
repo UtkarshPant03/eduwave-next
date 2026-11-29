@@ -46,8 +46,8 @@ export default async function AdminHome() {
             { href: "/admin/users", icon: Users, title: "Manage users", body: "Create accounts, import CSVs, reset passwords." },
             { href: "/admin/courses", icon: BookOpen, title: "Manage courses", body: "Create courses and assign instructors." },
           ].map((l) => (
-            <Link key={l.href} href={l.href} className="card-hover group flex items-start gap-3 rounded-2xl border border-border bg-surface p-4 shadow-card">
-              <span className="grid size-10 place-items-center rounded-xl bg-primary text-on-primary"><l.icon className="size-5" aria-hidden /></span>
+            <Link key={l.href} href={l.href} className="card-hover group flex items-start gap-3 rounded-card border border-border bg-surface p-4 shadow-card">
+              <span className="grid size-10 place-items-center rounded-control bg-primary text-on-primary"><l.icon className="size-5" aria-hidden /></span>
               <span>
                 <span className="flex items-center gap-1 font-medium group-hover:text-accent">{l.title} <ArrowRight className="size-3.5 transition group-hover:translate-x-0.5" /></span>
                 <span className="text-sm text-muted">{l.body}</span>

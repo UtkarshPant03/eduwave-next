@@ -10,7 +10,7 @@ import type { Scene } from "./excalidraw-canvas";
 // Excalidraw touches `window`, so it must only load in the browser.
 const ExcalidrawCanvas = dynamic(() => import("./excalidraw-canvas"), {
   ssr: false,
-  loading: () => <div className="grid flex-1 place-items-center rounded-xl border border-border text-sm text-muted">Loading whiteboard…</div>,
+  loading: () => <div className="grid flex-1 place-items-center rounded-card border border-border text-sm text-muted">Loading whiteboard…</div>,
 });
 
 const SAVE_DELAY_MS = 1500;
@@ -67,7 +67,7 @@ export function BoardEditor({
             const v = e.target.value.trim();
             if (v && v !== title) startTransition(() => renameBoard(boardId, v));
           }}
-          className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xl font-semibold hover:border-border focus:border-border focus:outline-none disabled:hover:border-transparent"
+          className="min-w-0 flex-1 rounded-control border border-transparent bg-transparent px-2 py-1 text-xl font-semibold hover:border-border focus:border-border focus:outline-none disabled:hover:border-transparent"
         />
         {!readOnly && classes.length > 0 && (
           <label className="flex items-center gap-2 text-sm text-muted">
@@ -81,7 +81,7 @@ export function BoardEditor({
                   toast.success(e.target.value ? "Board shared (view only) with the class." : "Board is now private.");
                 });
               }}
-              className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-foreground"
+              className="rounded-control border border-border bg-surface px-2 py-1.5 text-sm text-foreground"
             >
               <option value="">Nobody (private)</option>
               {classes.map((c) => (
@@ -99,7 +99,7 @@ export function BoardEditor({
           </span>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border">
+      <div className="min-h-0 flex-1 overflow-hidden rounded-card border border-border">
         <ExcalidrawCanvas initialScene={initialScene} readOnly={readOnly} onSceneChange={onSceneChange} />
       </div>
     </>

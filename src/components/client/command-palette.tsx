@@ -64,7 +64,7 @@ export function CommandPalette({ links }: { links: NavItem[] }) {
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-start justify-center p-4 pt-[12vh]" role="dialog" aria-modal="true" aria-label="Command palette">
       <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
-      <div className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-surface shadow-card-lg animate-pop">
+      <div className="relative w-full max-w-lg overflow-hidden rounded-card border border-border bg-surface shadow-card-lg animate-pop">
         <div className="flex items-center gap-3 border-b border-border px-4">
           <Search className="size-4 text-muted" />
           <input
@@ -91,7 +91,7 @@ export function CommandPalette({ links }: { links: NavItem[] }) {
             aria-controls="palette-list"
             className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
           />
-          <kbd className="rounded-md border border-border px-1.5 py-0.5 text-[10px] text-muted">Esc</kbd>
+          <kbd className="rounded-md border border-border px-1.5 py-0.5 text-floor text-muted">Esc</kbd>
         </div>
         <ul id="palette-list" role="listbox" className="max-h-80 overflow-y-auto p-2">
           {entries.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted">No matches.</li>}
@@ -100,7 +100,7 @@ export function CommandPalette({ links }: { links: NavItem[] }) {
               <button
                 onMouseEnter={() => setActive(i)}
                 onClick={() => go(e)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm ${i === active ? "bg-accent/10 text-accent" : ""}`}
+                className={`flex w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm ${i === active ? "bg-primary-tint text-primary-ink" : ""}`}
               >
                 {e.kind === "course" ? <BookOpen className="size-4" /> : <ArrowRight className="size-4" />}
                 <span className="flex-1 truncate">{e.label}</span>
@@ -121,14 +121,14 @@ export function PaletteButton() {
   return (
     <button
       onClick={() => window.dispatchEvent(new Event("open-palette"))}
-      className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-1.5 text-sm text-muted transition hover:border-accent/40 hover:text-foreground"
+      className="flex items-center gap-2 rounded-control border border-border-input bg-surface px-3 py-1.5 text-sm text-muted transition hover:border-primary hover:text-foreground"
       // The accessible name comes from the visible text ("Search…"), so voice-control users can
       // say what they see. On phones the text is visually hidden but still read out.
       aria-keyshortcuts="Control+K"
     >
       <Search className="size-4" aria-hidden />
       <span className="sr-only sm:not-sr-only">Search…</span>
-      <kbd aria-hidden className="hidden rounded-md border border-border px-1.5 text-[10px] sm:inline">Ctrl K</kbd>
+      <kbd aria-hidden className="hidden rounded-md border border-border px-1.5 text-floor sm:inline">Ctrl K</kbd>
     </button>
   );
 }

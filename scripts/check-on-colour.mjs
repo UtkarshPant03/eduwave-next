@@ -8,6 +8,8 @@
  *  2. No inline course colours (`coverFor(` or `style={{ background: ... }}` with a course
  *     helper). Course colour comes from `data-course` so it follows the theme.
  *  3. Shape rule: a CourseChip is square; it never gets `rounded-full` (pills mean status).
+ *  4. Phase 1b: semantic radius only, no text under 12.5 px, no negative tracking, no
+ *     alpha status fills (tint/ink pairs instead).
  *
  * Exit code 1 with file:line for every violation.
  */
@@ -30,6 +32,11 @@ const rules = [
   { id: "white-text-hex", test: (l) => /\b(color|text)-\[#fff(fff)?\]/i.test(l), why: "use an on-* token instead of a literal white text colour" },
   { id: "inline-course-colour", test: (l, f) => !f.endsWith("course-colors.ts") && /\bcoverFor\(/.test(l), why: "set data-course={courseKey(color)} and use bg-course / bg-course-tint instead" },
   { id: "chip-shape", test: (l) => /<CourseChip\b[^>]*rounded-full/.test(l), why: "course chips are square (rounded-chip); pills are for status" },
+  // Phase 1b migrations: keep them from coming back.
+  { id: "radius", test: (l) => /(?<![\w-])(?:[a-z-]+:)*rounded(?:-[trbl]{1,2})?-(?:lg|xl|2xl|3xl)\b/.test(l), why: "use the semantic radius: rounded-chip, rounded-control, rounded-card or rounded-sheet" },
+  { id: "tiny-text", test: (l) => /\btext-\[(?:[0-9]|1[0-2])(?:\.\d+)?px\]/.test(l), why: "text under 12.5 px: use text-floor (badges, chips, counts) or text-xs (13 px meta)" },
+  { id: "tracking", test: (l) => /\btracking-(?:tight|tighter)\b/.test(l), why: "no negative letter-spacing (DESIGN_PLAN.md §4.4)" },
+  { id: "alpha-tint", test: (l) => /\b(?:bg|border|ring)-(?:success|warning|danger|accent|primary|brand)\/\d+\b/.test(l), why: "use the tint/ink pairs (bg-success-tint text-success-ink, ...) instead of alpha fills" },
 ];
 
 const problems = [];

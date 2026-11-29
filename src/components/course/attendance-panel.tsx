@@ -83,7 +83,7 @@ export async function InstructorAttendancePanel({
                   <li key={c.id} className="space-y-1.5">
                     <p className="font-medium">{c.student} <span className="font-normal text-muted">{c.universityId}</span></p>
                     <p className="text-muted">{formatDateTime(c.heldAt)}{c.topic ? ` · ${c.topic}` : ""}: {c.currentStatus ? STATUS_LABEL[c.currentStatus] : "–"} → <strong className="text-foreground">{STATUS_LABEL[c.requestedStatus]}</strong></p>
-                    <p className="rounded-lg bg-surface-2 p-2">{c.reason}</p>
+                    <p className="rounded-control bg-surface-2 p-2">{c.reason}</p>
                     <CorrectionDecision id={c.id} student={c.student} />
                   </li>
                 ))}

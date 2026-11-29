@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { enrolLinkedSections, removeCourseStaff, removeDepartmentRole, setPrimaryInstructor, unlinkCourseSection } from "@/app/actions/institution";
 import { Button } from "@/components/ui";
 
-const iconBtn = "grid size-9 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-50";
+const iconBtn = "grid size-9 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-50";
 
 /** Make primary / remove, for one course-staff row (admin course page). */
 export function StaffActions({ courseId, userId, name, primary, canBePrimary }: { courseId: string; userId: string; name: string; primary: boolean; /** Only department managers and admins may change the primary instructor. */ canBePrimary: boolean }) {
@@ -32,7 +32,7 @@ export function StaffActions({ courseId, userId, name, primary, canBePrimary }: 
         </button>
       )}
       <button
-        className={`${iconBtn} hover:!bg-danger/10 hover:!text-danger`}
+        className={`${iconBtn} hover:!bg-danger-tint hover:!text-danger-ink`}
         disabled={pending}
         aria-label={`Remove ${name} from the course staff`}
         title="Remove from staff"
@@ -55,7 +55,7 @@ export function UnlinkSectionButton({ courseId, sectionId, label }: { courseId: 
   const [pending, start] = useTransition();
   return (
     <button
-      className={`${iconBtn} hover:!bg-danger/10 hover:!text-danger`}
+      className={`${iconBtn} hover:!bg-danger-tint hover:!text-danger-ink`}
       disabled={pending}
       aria-label={`Unlink section ${label}`}
       title="Unlink (enrolled students stay enrolled)"
@@ -93,7 +93,7 @@ export function RemoveRoleButton({ id, label }: { id: string; label: string }) {
   const [pending, start] = useTransition();
   return (
     <button
-      className={`${iconBtn} hover:!bg-danger/10 hover:!text-danger`}
+      className={`${iconBtn} hover:!bg-danger-tint hover:!text-danger-ink`}
       disabled={pending}
       aria-label={`Remove ${label}`}
       title="Remove role"

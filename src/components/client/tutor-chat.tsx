@@ -66,7 +66,7 @@ export function TutorChat() {
   }
 
   return (
-    <div className="flex h-[calc(100vh-14rem)] min-h-96 flex-col rounded-xl border border-border bg-surface shadow-sm">
+    <div className="flex h-[calc(100vh-14rem)] min-h-96 flex-col rounded-card border border-border bg-surface shadow-sm">
       <div className="flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
         {messages.length === 0 && (
           <div className="grid h-full place-items-center text-center">
@@ -88,7 +88,7 @@ export function TutorChat() {
             <span className={`grid size-8 shrink-0 place-items-center rounded-full ${m.role === "user" ? "bg-accent text-accent-foreground" : "bg-surface-2 text-accent"}`}>
               {m.role === "user" ? <User className="size-4" /> : <Bot className="size-4" />}
             </span>
-            <div className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm ${m.role === "user" ? "bg-accent text-accent-foreground" : "bg-surface-2"}`}>
+            <div className={`max-w-[80%] rounded-card px-4 py-2.5 text-sm ${m.role === "user" ? "bg-accent text-accent-foreground" : "bg-surface-2"}`}>
               {m.content ? <Markdown text={m.content} /> : <TypingDots />}
             </div>
           </div>
@@ -104,7 +104,7 @@ export function TutorChat() {
         }}
       >
         {messages.length > 0 && (
-          <button type="button" onClick={() => setMessages([])} disabled={streaming} className="grid size-10 place-items-center rounded-lg text-muted hover:bg-surface-2" aria-label="Clear conversation">
+          <button type="button" onClick={() => setMessages([])} disabled={streaming} className="grid size-10 place-items-center rounded-control text-muted hover:bg-surface-2" aria-label="Clear conversation">
             <Trash2 className="size-4" />
           </button>
         )}
@@ -121,7 +121,7 @@ export function TutorChat() {
           maxLength={4000}
           placeholder="Ask a question… (Enter to send, Shift+Enter for a new line)"
           aria-label="Message"
-          className="max-h-40 min-h-10 flex-1 resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm focus:outline-2 focus:outline-accent"
+          className="max-h-40 min-h-10 flex-1 resize-y rounded-control border border-border bg-surface px-3 py-2 text-sm focus:outline-2 focus:outline-accent"
         />
         {streaming ? (
           <Button type="button" variant="secondary" onClick={() => abort.current?.abort()} aria-label="Stop"><Square className="size-4" /></Button>

@@ -36,7 +36,7 @@ export function Tabs({ tabs }: { tabs: { id: string; label: ReactNode; content: 
     <div>
       <div
         role="tablist"
-        className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-1 rounded-xl border border-border-strong bg-surface-2 p-1 sm:flex sm:gap-1 sm:overflow-x-auto sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b sm:border-border sm:bg-transparent sm:p-0"
+        className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-1 rounded-card border border-border-strong bg-surface-2 p-1 sm:flex sm:gap-1 sm:overflow-x-auto sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b sm:border-border sm:bg-transparent sm:p-0"
       >
         {tabs.map((t, i) => (
           <button
@@ -56,7 +56,7 @@ export function Tabs({ tabs }: { tabs: { id: string; label: ReactNode; content: 
             }}
             // Inset focus ring: the tab list scrolls sideways on wide screens, which clips anything drawn outside a tab.
             // Active: surface fill + primary border + weight 700 (phone); 3 px primary underline + weight 700 (sm and up).
-            className={`flex min-h-11 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-lg border px-2 py-1.5 text-center text-[0.8125rem] leading-tight transition focus-visible:outline-offset-[-4px] sm:-mb-px sm:min-h-0 sm:flex-nowrap sm:gap-2 sm:whitespace-nowrap sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b-[3px] sm:px-3 sm:py-2 sm:text-sm ${
+            className={`flex min-h-11 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-control border px-2 py-1.5 text-center text-[0.8125rem] leading-tight transition focus-visible:outline-offset-[-4px] sm:-mb-px sm:min-h-0 sm:flex-nowrap sm:gap-2 sm:whitespace-nowrap sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b-[3px] sm:px-3 sm:py-2 sm:text-sm ${
               active === t.id
                 ? "border-primary bg-surface font-bold text-foreground shadow-e1 sm:border-primary sm:bg-transparent sm:shadow-none"
                 : "border-transparent text-muted hover:text-foreground sm:border-transparent"

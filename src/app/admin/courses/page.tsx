@@ -29,7 +29,7 @@ export default async function AdminCoursesPage() {
                 <tr key={c.id}>
                   <td className="px-2 py-2">
                     <span className="flex items-center gap-3">
-                      <CourseCover code="" color={c.color} className="size-9 shrink-0 rounded-lg" />
+                      <CourseCover code="" color={c.color} className="size-9 shrink-0 rounded-control" />
                       <span>
                         <Link href={`/admin/courses/${c.id}`} className="font-medium hover:underline">{c.code}</Link>
                         <span className="block text-xs text-muted">{c.title}</span>

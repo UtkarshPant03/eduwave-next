@@ -54,7 +54,7 @@ function NavLinks({ links, pathname, onNavigate }: { links: NavItem[]; pathname:
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               // Active: primary tint, weight 700 and a 3 px primary bar (6.78:1), not tint alone (DESIGN_PLAN.md §4.9).
-              className={`relative flex min-h-10 items-center gap-3 rounded-lg border border-transparent px-3 py-2 text-sm transition-colors ${
+              className={`relative flex min-h-10 items-center gap-3 rounded-control border border-transparent px-3 py-2 text-sm transition-colors ${
                 active ? "bg-primary-tint font-bold text-primary-ink" : "text-muted hover:bg-surface-2 hover:text-foreground"
               }`}
             >
@@ -93,7 +93,7 @@ export function MobileNav({ links, header, footer }: { links: NavItem[]; header?
 
   return (
     <>
-      <button onClick={() => setOpen(true)} className="grid size-9 place-items-center rounded-xl text-muted hover:bg-surface-2 lg:hidden" aria-label="Open menu" aria-expanded={open}>
+      <button onClick={() => setOpen(true)} className="grid size-9 place-items-center rounded-control text-muted hover:bg-surface-2 lg:hidden" aria-label="Open menu" aria-expanded={open}>
         <Menu className="size-5" />
       </button>
       {/* Portal to <body>: the sticky header uses backdrop-filter, which would otherwise
@@ -105,7 +105,7 @@ export function MobileNav({ links, header, footer }: { links: NavItem[]; header?
             <nav className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto border-r border-border bg-surface p-4 shadow-card-lg">
               <div className="flex items-center justify-between">
                 {header}
-                <button onClick={() => setOpen(false)} className="grid size-9 place-items-center rounded-xl hover:bg-surface-2" aria-label="Close menu">
+                <button onClick={() => setOpen(false)} className="grid size-9 place-items-center rounded-control hover:bg-surface-2" aria-label="Close menu">
                   <X className="size-5" />
                 </button>
               </div>

@@ -22,7 +22,7 @@ export function UserMenu({ avatar, name, role, accountHref, logout }: { avatar: 
 
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2 rounded-xl p-1 pr-2 hover:bg-surface-2" aria-expanded={open}>
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2 rounded-control p-1 pr-2 hover:bg-surface-2" aria-expanded={open}>
         {/* Named by its content (not aria-label) so the name contains everything visible,
             including the avatar's initials: voice-control users can say what they see. */}
         <span className="sr-only">Account menu: {name}</span>
@@ -30,12 +30,12 @@ export function UserMenu({ avatar, name, role, accountHref, logout }: { avatar: 
         <ChevronDown aria-hidden className={`size-3.5 text-muted transition ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-60 animate-pop rounded-2xl border border-border bg-surface p-2 shadow-card-lg">
+        <div className="absolute right-0 z-50 mt-2 w-60 animate-pop rounded-card border border-border bg-surface p-2 shadow-card-lg">
           <div className="border-b border-border px-3 pb-3 pt-1">
             <p className="truncate text-sm font-medium">{name}</p>
             <p className="text-xs capitalize text-muted">{role}</p>
           </div>
-          <Link href={accountHref} onClick={() => setOpen(false)} className="mt-1 flex items-center gap-3 rounded-xl px-3 py-2 text-sm hover:bg-surface-2">
+          <Link href={accountHref} onClick={() => setOpen(false)} className="mt-1 flex items-center gap-3 rounded-control px-3 py-2 text-sm hover:bg-surface-2">
             <UserCog className="size-4 text-muted" /> Profile & security
           </Link>
           {logout}

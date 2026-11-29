@@ -59,9 +59,9 @@ export function TaskListClient({ tasks, today }: { tasks: Task[]; today: string 
             placeholder="Add a task…"
             maxLength={200}
             aria-label="New task"
-            className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm placeholder:text-muted focus:outline-2 focus:outline-accent"
+            className="w-full rounded-control border border-border bg-surface px-3 py-2 text-sm placeholder:text-muted focus:outline-2 focus:outline-accent"
           />
-          <button className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground" aria-label="Add task">
+          <button className="grid size-9 shrink-0 place-items-center rounded-control bg-accent text-accent-foreground" aria-label="Add task">
             <Plus className="size-4" />
           </button>
         </div>

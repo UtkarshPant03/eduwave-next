@@ -9,7 +9,7 @@ import { buttonClass } from "./ui";
 export function NotFoundView({ homeHref, homeLabel }: { homeHref: string; homeLabel: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
-      <span className="grid size-14 place-items-center rounded-2xl bg-accent/10 text-accent">
+      <span className="grid size-14 place-items-center rounded-card bg-primary-tint text-primary-ink">
         <Compass className="size-7" />
       </span>
       <div className="max-w-md">

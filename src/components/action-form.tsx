@@ -54,7 +54,7 @@ export function ActionForm({
     >
       {children}
       {shown?.success && persistentSuccess ? (
-        <p role="status" className="rounded-lg border border-success/40 bg-success/10 p-3 text-sm text-success select-all">
+        <p role="status" className="rounded-control border border-success bg-success-tint p-3 text-sm text-success-ink select-all">
           {shown.success}
         </p>
       ) : (

@@ -73,7 +73,7 @@ export function BankQuestionActions({ courseId, categories, question }: { course
   const short = question.prompt.length > 40 ? `${question.prompt.slice(0, 40)}…` : question.prompt;
   return (
     <span className="flex gap-1">
-      <button type="button" aria-label={`Edit question: ${short}`} title="Edit" onClick={() => setOpen(true)} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground">
+      <button type="button" aria-label={`Edit question: ${short}`} title="Edit" onClick={() => setOpen(true)} className="grid size-8 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-foreground">
         <Pencil className="size-4" />
       </button>
       <button
@@ -89,7 +89,7 @@ export function BankQuestionActions({ courseId, categories, question }: { course
               else toast.success("Question deleted.");
             });
         }}
-        className="grid size-8 place-items-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger"
+        className="grid size-8 place-items-center rounded-control text-muted hover:bg-danger-tint hover:text-danger-ink"
       >
         <Trash2 className="size-4" />
       </button>
@@ -118,7 +118,7 @@ export function CategoryActions({ courseId, category }: { courseId: string; cate
               else toast.success("Category renamed.");
             });
         }}
-        className="grid size-7 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
+        className="grid size-7 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-foreground"
       >
         <Pencil className="size-3.5" />
       </button>
@@ -134,7 +134,7 @@ export function CategoryActions({ courseId, category }: { courseId: string; cate
             else toast.success("Category deleted.");
           })
         }
-        className="grid size-7 place-items-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-30"
+        className="grid size-7 place-items-center rounded-control text-muted hover:bg-danger-tint hover:text-danger-ink disabled:opacity-30"
       >
         <Trash2 className="size-3.5" />
       </button>
@@ -164,7 +164,7 @@ export function CopyFromBank({
       <ul className="space-y-2">
         {questions.map((q) => (
           <li key={q.id}>
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm hover:bg-surface-2">
+            <label className="flex cursor-pointer items-start gap-3 rounded-card border border-border p-3 text-sm hover:bg-surface-2">
               <input type="checkbox" className="mt-1 size-4 accent-[var(--accent)]" checked={selected.has(q.id)} onChange={() => toggle(q.id)} aria-label={`Select: ${q.prompt}`} />
               <span className="min-w-0">
                 <span className="block font-medium">{q.prompt}</span>

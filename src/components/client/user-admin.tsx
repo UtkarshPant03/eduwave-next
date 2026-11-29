@@ -74,7 +74,7 @@ function ImportForm() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted">Columns: <code>name</code>, <code>email</code>, <code>studentId</code>, and optionally <code>role</code> (default student), <code>department</code>, <code>program</code>.</p>
-      <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} className="text-sm file:mr-3 file:rounded-lg file:border file:border-border file:bg-surface file:px-3 file:py-1.5 file:text-sm" />
+      <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} className="text-sm file:mr-3 file:rounded-control file:border file:border-border file:bg-surface file:px-3 file:py-1.5 file:text-sm" />
       <Textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} className="font-mono text-xs" placeholder={"name,email,studentId,department,program\nAnanya Rao,ananya.rao@uni.edu,22CS1043,Computer Science,B.Tech CSE Year 2"} />
       <Button disabled={pending || !csv.trim()} onClick={() => start(async () => setResult(await importUsers(csv)))}>{pending ? "Importing…" : "Import"}</Button>
     </div>
@@ -84,7 +84,7 @@ function ImportForm() {
 export function UserActions({ userId, name, active }: { userId: string; name: string; active: boolean }) {
   const [pending, start] = useTransition();
   const [password, setPassword] = useState<string | null>(null);
-  const btn = "grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground [&>svg]:size-4";
+  const btn = "grid size-8 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-foreground [&>svg]:size-4";
   return (
     <span className="inline-flex gap-1">
       <button
@@ -122,7 +122,7 @@ export function UserActions({ userId, name, active }: { userId: string; name: st
       <Dialog open={password !== null} onClose={() => setPassword(null)} title="Password reset">
         <div className="space-y-3 text-left text-sm">
           <p>New temporary password for <strong>{name}</strong>:</p>
-          <p className="flex items-center justify-between rounded-xl bg-surface-2 px-3 py-2 font-mono text-base">{password} {password && <CopyButton text={password} />}</p>
+          <p className="flex items-center justify-between rounded-control bg-surface-2 px-3 py-2 font-mono text-base">{password} {password && <CopyButton text={password} />}</p>
           <p className="text-muted">Shown once. They&apos;ve been signed out and must choose a new password at next sign-in.</p>
         </div>
       </Dialog>

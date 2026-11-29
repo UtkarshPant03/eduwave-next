@@ -67,9 +67,9 @@ export function CourseOutline({
                 <SectionControls courseId={courseId} sectionId={s.id} title={s.title} summary={s.summary ?? ""} />
               </div>
             )}
-            <details open={idx < 3} className="group rounded-2xl border border-border bg-surface shadow-card">
+            <details open={idx < 3} className="group rounded-card border border-border bg-surface shadow-card">
               <summary className={cx("flex cursor-pointer list-none items-center gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden", mode === "instructor" && canManage && s.id && "pr-5 [&>div]:mr-32")}>
-                <span className="grid size-8 place-items-center rounded-lg bg-surface-2 text-xs font-semibold tabular-nums text-muted">{s.id ? idx + (sections[0].id ? 1 : 0) : "·"}</span>
+                <span className="grid size-8 place-items-center rounded-control bg-surface-2 text-xs font-semibold tabular-nums text-muted">{s.id ? idx + (sections[0].id ? 1 : 0) : "·"}</span>
                 <div className="min-w-0 flex-1">
                   <h3 className="font-semibold">{s.title}</h3>
                   {s.summary && <p className="truncate text-sm text-muted">{s.summary}</p>}

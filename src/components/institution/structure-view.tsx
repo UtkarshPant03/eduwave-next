@@ -35,7 +35,7 @@ function EditRow({ children }: { children: React.ReactNode }) {
   return (
     <details className="group">
       <summary className="cursor-pointer list-none text-sm text-accent hover:underline [&::-webkit-details-marker]:hidden">Edit</summary>
-      <div className="mt-2 min-w-64 rounded-lg border border-border bg-surface p-3">{children}</div>
+      <div className="mt-2 min-w-64 rounded-control border border-border bg-surface p-3">{children}</div>
     </details>
   );
 }

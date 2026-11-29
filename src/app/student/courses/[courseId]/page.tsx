@@ -49,7 +49,7 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
                 <CourseOutline courseId={course.id} sections={outline} mode="student" now={now} liveLinks={liveLinks} />
                 <div className="space-y-6">
                   {announcement && (
-                    <Link href={`/student/courses/${course.id}/discussions/${announcement.id}`} className="card-hover block rounded-2xl border border-accent/30 bg-accent/5 p-4 text-sm">
+                    <Link href={`/student/courses/${course.id}/discussions/${announcement.id}`} className="card-hover block rounded-card border border-primary bg-primary-tint p-4 text-sm">
                       <p className="flex items-center gap-2 text-xs font-medium text-accent"><Megaphone className="size-3.5" /> Latest announcement · {formatRelative(announcement.createdAt, now)}</p>
                       <p className="mt-1 font-medium">{announcement.title}</p>
                       <p className="mt-0.5 line-clamp-3 text-muted">{plainText(announcement.body)}</p>
@@ -76,7 +76,7 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
                 action={
                   mine?.total.letter && (
                     // nowrap: "O · 90%" is one short token and must not split across lines (P5).
-                    <span className="whitespace-nowrap rounded-xl border border-transparent bg-primary-tint px-3 py-1.5 text-sm font-semibold text-primary-ink">
+                    <span className="whitespace-nowrap rounded-control border border-transparent bg-primary-tint px-3 py-1.5 text-sm font-semibold text-primary-ink">
                       {mine.total.letter.letter} · {formatPercent(mine.total.percent)}
                     </span>
                   )

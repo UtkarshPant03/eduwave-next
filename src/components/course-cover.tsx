@@ -46,7 +46,7 @@ export type CourseCardData = {
 export function CourseCard({ course, href }: { course: CourseCardData; href: string }) {
   const progress = course.done != null && course.activities ? (course.done / course.activities) * 100 : null;
   return (
-    <Link href={href} data-course={courseKey(course.color)} className="card-hover group block overflow-hidden rounded-xl border border-border bg-surface shadow-e1">
+    <Link href={href} data-course={courseKey(course.color)} className="card-hover group block overflow-hidden rounded-card border border-border bg-surface shadow-e1">
       <div className="h-1 bg-course" aria-hidden />
       <div className="space-y-2 p-4">
         <div className="flex flex-wrap items-center gap-2">

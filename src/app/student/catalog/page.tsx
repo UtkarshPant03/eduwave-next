@@ -26,7 +26,7 @@ export default async function CatalogPage() {
           department: c.department,
           text: `${c.code} ${c.title} ${c.instructor} ${c.department}`,
           node: (
-            <article className="card-hover flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
+            <article className="card-hover flex h-full flex-col overflow-hidden rounded-card border border-border bg-surface shadow-card">
               <CourseCover code={c.code} color={c.color} className="h-20" />
               <div className="flex flex-1 flex-col gap-2 p-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -48,7 +48,7 @@ export default async function CatalogPage() {
                   ) : c.selfEnrol ? (
                     <EnrolDialog courseId={c.id} label={`${c.code} · ${c.title}`} trigger={<><KeyRound className="size-3.5" /> Enrol with key</>} />
                   ) : (
-                    <p className="flex items-center justify-center gap-1.5 rounded-xl bg-surface-2 py-1.5 text-xs text-muted"><Lock className="size-3.5" /> Enrolment by instructor only</p>
+                    <p className="flex items-center justify-center gap-1.5 rounded-control bg-surface-2 py-1.5 text-xs text-muted"><Lock className="size-3.5" /> Enrolment by instructor only</p>
                   )}
                 </div>
               </div>

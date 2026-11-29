@@ -206,12 +206,12 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
             return (
               <label
                 key={`${q.id}-${k}`}
-                className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                className={`flex cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
                   isPicked ? "border-2 border-primary bg-primary-tint px-[15px] py-[11px]" : "border-border-input hover:bg-surface-2"
                 }`}
               >
                 <input type={q.type === "multiple" ? "checkbox" : "radio"} name={`q-${q.id}`} checked={isPicked} onChange={() => choose(q, k)} className="sr-only" />
-                <span aria-hidden className={`grid size-7 shrink-0 place-items-center ${q.type === "multiple" ? "rounded-md" : "rounded-lg"} border text-xs font-semibold ${isPicked ? "border-transparent bg-primary text-on-primary" : "border-border-input text-muted"}`}>
+                <span aria-hidden className={`grid size-7 shrink-0 place-items-center ${q.type === "multiple" ? "rounded-md" : "rounded-control"} border text-xs font-semibold ${isPicked ? "border-transparent bg-primary text-on-primary" : "border-border-input text-muted"}`}>
                   {k + 1}
                 </span>
                 <span>{opt}</span>
@@ -281,7 +281,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
                   onClick={() => setIndex(i)}
                   aria-label={`Go to question ${i + 1}${done ? " (answered)" : bad ? " (number not readable)" : ""}`}
                   aria-current={i === index ? "step" : undefined}
-                  className={`aspect-square rounded-lg border text-sm tabular-nums transition ${i === index ? "border-accent font-semibold ring-2 ring-accent/30" : bad ? "border-danger" : "border-border"} ${done ? "bg-accent/15" : "hover:bg-surface-2"} ${bad ? "text-danger" : ""}`}
+                  className={`aspect-square rounded-control border text-sm tabular-nums transition ${i === index ? "border-accent font-semibold ring-2 ring-primary" : bad ? "border-danger" : "border-border"} ${done ? "bg-primary-tint" : "hover:bg-surface-2"} ${bad ? "text-danger" : ""}`}
                 >
                   {i + 1}
                 </button>

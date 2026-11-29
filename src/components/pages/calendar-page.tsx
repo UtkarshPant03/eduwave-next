@@ -63,7 +63,7 @@ export async function CalendarPage({ role, searchParams }: { role: Exclude<Role,
         <Card title={<span className="flex items-center gap-2"><CalendarDays className="size-4 text-accent" /> {label}</span>}>
           {/* Phones: an agenda list (a 7-column grid is ~45px per day at 375px, unreadable). */}
           <MonthAgenda days={days} month={m} byDay={byDay} todayKey={todayKey} hrefFor={hrefFor} />
-          <div className="hidden grid-cols-7 gap-px overflow-hidden rounded-xl border border-border bg-border text-xs sm:grid">
+          <div className="hidden grid-cols-7 gap-px overflow-hidden rounded-card border border-border bg-border text-xs sm:grid">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
               <div key={d} className="bg-surface-2 px-2 py-1.5 text-center font-medium text-muted">{d}</div>
             ))}
@@ -75,7 +75,7 @@ export async function CalendarPage({ role, searchParams }: { role: Exclude<Role,
               return (
                 <div key={key} className={cx("min-h-24 bg-surface p-1.5", !inMonth && "bg-surface-2/50 text-muted")}>
                   {/* Today: sun fill with a sun-ink ring (7.55:1) and bold date; the fill alone is decoration. */}
-                  <span className={cx("mb-1 grid size-6 place-items-center rounded-full text-[11px] tabular-nums", isToday && "ew-today bg-sun font-bold text-on-sun ring-2 ring-sun-ink ring-inset")}>
+                  <span className={cx("mb-1 grid size-6 place-items-center rounded-full text-floor tabular-nums", isToday && "ew-today bg-sun font-bold text-on-sun ring-2 ring-sun-ink ring-inset")}>
                     {d.getUTCDate()}
                     {isToday && <span className="sr-only"> (today)</span>}
                   </span>
@@ -90,7 +90,7 @@ export async function CalendarPage({ role, searchParams }: { role: Exclude<Role,
                             data-course={courseKey(e.color)}
                             className={cx(
                               // min-h-6: 24 px targets (WCAG 2.5.8); course solid with its own "on" text colour.
-                              "flex min-h-6 items-center gap-1 truncate rounded-md border border-transparent px-1.5 py-0.5 text-[11px] transition hover:brightness-110",
+                              "flex min-h-6 items-center gap-1 truncate rounded-md border border-transparent px-1.5 py-0.5 text-floor transition hover:brightness-110",
                               // Done items: muted but still readable (fading with opacity failed contrast checks).
                               e.done ? "border-l-[3px] border-l-course bg-surface-2 text-muted line-through" : "bg-course text-course-on",
                             )}
@@ -102,7 +102,7 @@ export async function CalendarPage({ role, searchParams }: { role: Exclude<Role,
                         </li>
                       );
                     })}
-                    {list.length > 3 && <li className="px-1 text-[10px] text-muted">+{list.length - 3} more</li>}
+                    {list.length > 3 && <li className="px-1 text-floor text-muted">+{list.length - 3} more</li>}
                   </ul>
                 </div>
               );
@@ -167,7 +167,7 @@ function MonthAgenda({
               {d.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}
               {key === todayKey && <span className="ml-2 rounded-full border border-sun-ink bg-sun px-2 py-0.5 text-xs font-semibold text-on-sun">Today</span>}
             </h3>
-            <ul className="divide-y divide-border rounded-lg border border-border">
+            <ul className="divide-y divide-border rounded-control border border-border">
               {(byDay.get(key) ?? []).map((e) => {
                 const Icon = ICON[e.kind];
                 return (
@@ -195,7 +195,7 @@ function MonthAgenda({
   return (
     <div className="space-y-4 sm:hidden">
       {earlier.length > 0 && (
-        <details className="group rounded-lg border border-border">
+        <details className="group rounded-control border border-border">
           <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium text-accent underline underline-offset-2">
             Show earlier this month ({earlier.length} {earlier.length === 1 ? "day" : "days"})
           </summary>

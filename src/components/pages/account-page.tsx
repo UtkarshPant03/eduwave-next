@@ -46,7 +46,7 @@ export async function AccountPage({ role, searchParams }: { role: Role; searchPa
       <PageHeader eyebrow="Account" title="Profile & security" />
 
       {(required || user.mustChangePassword) && (
-        <div role="alert" className="mb-6 flex gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
+        <div role="alert" className="mb-6 flex gap-3 rounded-card border border-warning bg-warning-tint p-4 text-sm">
           <ShieldAlert className="size-5 shrink-0 text-warning" />
           <div>
             <p className="font-medium">Choose your own password to continue</p>
@@ -55,8 +55,8 @@ export async function AccountPage({ role, searchParams }: { role: Role; searchPa
         </div>
       )}
 
-      <div className="mb-6 flex flex-wrap items-center gap-5 rounded-2xl border border-border bg-surface p-6 shadow-card">
-        <Avatar name={user.name} size="lg" />
+      <div className="mb-6 flex flex-wrap items-center gap-5 rounded-card border border-border bg-surface p-6 shadow-card">
+        <Avatar name={user.name} id={user.id} size="lg" />
         <div className="flex-1">
           <p className="text-lg font-semibold">{user.name}</p>
           <p className="text-sm text-muted">

@@ -21,7 +21,7 @@ export function AppShell({ role, links, children }: { role: keyof typeof ROLE_LA
   const home = `/${role}`;
   const logoutForm = (
     <form action={logout}>
-      <button className="flex min-h-9 w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted hover:bg-surface-2 hover:text-foreground">
+      <button className="flex min-h-9 w-full items-center gap-3 rounded-control px-3 py-2 text-sm text-muted hover:bg-surface-2 hover:text-foreground">
         <LogOut className="size-4" /> Sign out
       </button>
     </form>

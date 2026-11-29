@@ -15,7 +15,7 @@ export async function BoardEditorPage({ role, boardId }: { role: "instructor" | 
   return (
     <div className="flex h-[calc(100vh-10rem)] flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <Link href={`/${role}/boards`} className="grid size-9 place-items-center rounded-xl hover:bg-surface-2" aria-label="Back to boards">
+        <Link href={`/${role}/boards`} className="grid size-9 place-items-center rounded-control hover:bg-surface-2" aria-label="Back to boards">
           <ArrowLeft className="size-4" />
         </Link>
         {readOnly && <Badge><Eye /> View only</Badge>}

@@ -10,7 +10,7 @@ export function GradebookTable({ book }: { book: Book }) {
   if (book.rows.length === 0) return <Empty>No students enrolled yet.</Empty>;
   if (book.items.length === 0) return <Empty>No graded activities yet. Create an assignment or quiz.</Empty>;
   return (
-    <div className="overflow-x-auto rounded-xl border border-border">
+    <div className="overflow-x-auto rounded-card border border-border">
       <table className="w-full text-left text-sm">
         <thead className="bg-surface-2 text-xs text-muted">
           <tr>
@@ -38,7 +38,7 @@ export function GradebookTable({ book }: { book: Book }) {
                   <Avatar name={r.student.name} size="sm" />
                   <span>
                     {r.student.name}
-                    <span className="block font-mono text-[11px] text-muted">{r.student.studentId}</span>
+                    <span className="block font-mono text-floor text-muted">{r.student.studentId}</span>
                   </span>
                 </span>
               </td>
@@ -48,18 +48,18 @@ export function GradebookTable({ book }: { book: Book }) {
                   <td key={it.id} className="px-3 py-2 tabular-nums">
                     {c.status === "graded" && c.earned}
                     {c.status === "submitted" && <Badge tone="accent">To grade</Badge>}
-                    {c.status === "missing" && <span className="text-danger">0 <span className="text-[10px]">missing</span></span>}
+                    {c.status === "missing" && <span className="text-danger">0 <span className="text-floor">missing</span></span>}
                     {c.status === "upcoming" && <span className="text-muted">–</span>}
                   </td>
                 );
               })}
               <td className="px-3 py-2 tabular-nums">
                 {r.total.possible ? `${r.total.earned}/${r.total.possible}` : "–"}
-                <span className="block text-[11px] text-muted">{formatPercent(r.total.percent)}</span>
+                <span className="block text-floor text-muted">{formatPercent(r.total.percent)}</span>
               </td>
               <td className="px-3 py-2">
                 {r.total.letter ? (
-                  <span className={cx("inline-grid min-w-9 place-items-center rounded-lg border border-transparent px-2 py-1 text-xs font-semibold", r.total.letter.letter === "F" ? "bg-danger-tint text-danger-ink" : "bg-primary-tint text-primary-ink")}>
+                  <span className={cx("inline-grid min-w-9 place-items-center rounded-control border border-transparent px-2 py-1 text-xs font-semibold", r.total.letter.letter === "F" ? "bg-danger-tint text-danger-ink" : "bg-primary-tint text-primary-ink")}>
                     {r.total.letter.letter}
                   </span>
                 ) : (

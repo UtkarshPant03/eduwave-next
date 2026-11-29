@@ -33,13 +33,13 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
           </Card>
 
           {graded && (
-            <Card title="Feedback" icon={<MessageSquareQuote />} className="border-success/40">
+            <Card title="Feedback" icon={<MessageSquareQuote />} className="border-success">
               <div>
                 <p className="text-2xl font-semibold tabular-nums">{submission.grade} / {assignment.maxPoints}</p>
                 <div className="mt-2 max-w-xs"><Progress value={(submission.grade! / assignment.maxPoints) * 100} label="Score" /></div>
                 <p className="mt-1 text-xs text-muted">Graded {submission.gradedAt && formatDateTime(submission.gradedAt)}</p>
               </div>
-              {submission.feedback && <div className="mt-4 rounded-xl bg-surface-2 p-4 text-sm"><Markdown text={submission.feedback} /></div>}
+              {submission.feedback && <div className="mt-4 rounded-card bg-surface-2 p-4 text-sm"><Markdown text={submission.feedback} /></div>}
               {feedbackFiles.length > 0 && (
                 <div className="mt-4 space-y-2">
                   <p className="text-xs font-medium text-muted">Files from your grader</p>
@@ -51,13 +51,13 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
 
           <Card title={submission ? "Your submission" : "Submit your work"}>
             {submission && (
-              <div className="mb-4 space-y-3 rounded-xl border border-border p-4 text-sm">
+              <div className="mb-4 space-y-3 rounded-card border border-border p-4 text-sm">
                 <p className="flex flex-wrap items-center gap-2">
                   <CheckCircle2 className="size-4 text-success" /> Submitted {formatDateTime(submission.submittedAt)}
                   {submission.submittedAt > assignment.dueAt && <Badge tone="warning">Late</Badge>}
                   {latest && versions.length > 1 && <Badge tone="accent">Version {latest.versionNumber}</Badge>}
                 </p>
-                {latest?.text && <div className="rounded-lg bg-surface-2/60 p-3"><Markdown text={latest.text} /></div>}
+                {latest?.text && <div className="rounded-control bg-surface-2/60 p-3"><Markdown text={latest.text} /></div>}
                 {latest && <FileLinks files={latest.files} />}
                 <VersionHistory versions={versions} dueAt={assignment.dueAt} />
               </div>
@@ -99,7 +99,7 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
                 <span><span className="block text-xs text-muted">Files per submission</span>Up to {assignment.maxFiles} · 8 MB in total per upload</span>
               </li>
               {assignment.lateDays > 0 && (
-                <li className="rounded-xl bg-surface-2 p-3 text-xs text-muted">
+                <li className="rounded-control bg-surface-2 p-3 text-xs text-muted">
                   Late submissions accepted until {formatDateTime(win.closesAt)} and marked late.
                 </li>
               )}

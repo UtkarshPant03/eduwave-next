@@ -53,7 +53,7 @@ export default async function GradeAssignmentPage({ params }: PageProps<"/instru
           {rows.map((r) => {
             const late = r.submittedAt && r.submittedAt > assignment.dueAt;
             return (
-              <details key={r.studentId} className="group rounded-2xl border border-border bg-surface shadow-card" open={r.studentId === nextToGrade}>
+              <details key={r.studentId} className="group rounded-card border border-border bg-surface shadow-card" open={r.studentId === nextToGrade}>
                 <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
                   <Avatar name={r.name} size="sm" />
                   <span className="min-w-0 flex-1">
@@ -70,10 +70,10 @@ export default async function GradeAssignmentPage({ params }: PageProps<"/instru
                       {r.versions.length > 1 && (
                         <p className="text-xs text-muted">Version {r.versions.at(-1)!.versionNumber} (latest, the one you grade)</p>
                       )}
-                      {r.text ? <div className="rounded-xl bg-surface-2/60 p-4"><Markdown text={r.text} /></div> : <p className="text-muted">No text submitted.</p>}
+                      {r.text ? <div className="rounded-card bg-surface-2/60 p-4"><Markdown text={r.text} /></div> : <p className="text-muted">No text submitted.</p>}
                       <FileLinks files={r.versions.at(-1)?.files ?? []} />
                       <VersionHistory versions={r.versions} dueAt={assignment.dueAt} />
-                      <div className="space-y-2 rounded-xl border border-border p-3">
+                      <div className="space-y-2 rounded-card border border-border p-3">
                         <p className="text-xs font-medium text-muted">Files for the student ({r.grade != null ? "visible now" : "visible once graded"})</p>
                         <FileLinks
                           files={r.feedbackFiles}
@@ -82,7 +82,7 @@ export default async function GradeAssignmentPage({ params }: PageProps<"/instru
                             return ff ? (
                               <form action={removeFeedbackFile}>
                                 <input type="hidden" name="feedbackFileId" value={ff.feedbackFileId} />
-                                <button type="submit" className="rounded-md px-1.5 py-1 text-xs text-danger hover:bg-danger/10">
+                                <button type="submit" className="rounded-md px-1.5 py-1 text-xs text-danger-ink hover:bg-danger-tint">
                                   Remove<span className="sr-only"> {f.name}</span>
                                 </button>
                               </form>

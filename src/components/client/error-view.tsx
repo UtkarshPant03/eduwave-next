@@ -21,7 +21,7 @@ export function ErrorView({ error, retry, homeHref = "/" }: { error: unknown; re
 
   return (
     <div role="alert" className="mx-auto flex max-w-md flex-col items-center gap-4 py-16 text-center">
-      <span className="grid size-14 place-items-center rounded-2xl bg-danger/10 text-danger">
+      <span className="grid size-14 place-items-center rounded-card bg-danger-tint text-danger-ink">
         <TriangleAlert className="size-7" />
       </span>
       <div>

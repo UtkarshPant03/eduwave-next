@@ -38,7 +38,7 @@ export default async function InstructorHome() {
           <ul className="flex flex-wrap gap-3">
             {departments.map((d) => (
               <li key={`${d.id}-${d.role}`}>
-                <Link href={`/instructor/department/${d.id}`} className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:border-border-strong">
+                <Link href={`/instructor/department/${d.id}`} className="inline-flex items-center gap-2 rounded-control border border-border px-3 py-2 text-sm hover:border-border-strong">
                   {d.name} <Badge>{DEPARTMENT_ROLE_LABEL[d.role]}</Badge>
                 </Link>
               </li>

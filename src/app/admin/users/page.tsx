@@ -42,7 +42,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
             <tr key={u.id} className={u.active ? undefined : "bg-surface-2/60"}>
               <td className="px-2 py-2">
                 <span className="flex items-center gap-2">
-                  <Avatar name={u.name} size="sm" />
+                  <Avatar name={u.name} id={u.id} size="sm" />
                   <span>
                     {u.name}
                     <span className="block text-xs text-muted">{u.email}{u.studentId && ` · ${u.studentId}`}</span>

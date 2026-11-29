@@ -198,6 +198,7 @@ describe("Bright Notebook tokens", () => {
         const name = got[role] ? role : alias[role];
         assert.equal(got[name], hex.toLowerCase(), `${marker} --${role}`);
       }
+      (T.avatars as Record<Theme, Hex[]>)[theme].forEach((hex, i) => assert.equal(got[`avatar-${i + 1}`], hex.toLowerCase(), `${marker} --avatar-${i + 1}`));
     }
     for (const [theme, marker] of [["light", "/* courses: light */"], ["dark", "/* courses: dark (os) */"], ["dark", "/* courses: dark (toggle) */"]] as [Theme, string][]) {
       const start = css.indexOf(marker);
@@ -211,5 +212,7 @@ describe("Bright Notebook tokens", () => {
         assert.deepEqual({ solid: got["c-solid"], on: got["c-on"], tint: got["c-tint"], ink: got["c-ink"] }, Object.fromEntries(Object.entries(want).map(([r, h]) => [r, h.toLowerCase()])), `${marker} ${k}`);
       }
     }
+    // Every key has its pattern (the second, non-colour identity cue, DESIGN_PLAN.md §4.3).
+    for (const k of courseKeys) assert.match(css, new RegExp(`\\[data-course="${k}"\\] \\{ --c-pat: url\\(`), `no pattern for ${k}`);
   });
 });

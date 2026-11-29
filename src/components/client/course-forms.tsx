@@ -29,7 +29,7 @@ export function ResourceForm({ courseId, sections, accept }: { courseId: string;
     <ActionForm action={addResource} submitLabel="Add to course">
       <input type="hidden" name="courseId" value={courseId} />
       <input type="hidden" name="kind" value={kind} />
-      <div role="radiogroup" aria-label="Material type" className="inline-flex w-fit rounded-xl border border-border bg-surface-2 p-1 text-sm">
+      <div role="radiogroup" aria-label="Material type" className="inline-flex w-fit rounded-card border border-border bg-surface-2 p-1 text-sm">
         {(["file", "link"] as const).map((k) => (
           <button
             key={k}
@@ -37,7 +37,7 @@ export function ResourceForm({ courseId, sections, accept }: { courseId: string;
             role="radio"
             aria-checked={kind === k}
             onClick={() => setKind(k)}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 transition ${kind === k ? "bg-surface font-medium shadow-sm" : "text-muted"}`}
+            className={`flex items-center gap-1.5 rounded-control px-3 py-1 transition ${kind === k ? "bg-surface font-medium shadow-sm" : "text-muted"}`}
           >
             {k === "file" ? <FileUp className="size-3.5" /> : <Link2 className="size-3.5" />}
             {k === "file" ? "Upload file" : "Web link"}
@@ -56,7 +56,7 @@ export function ResourceForm({ courseId, sections, accept }: { courseId: string;
           onDragOver={(e) => (e.preventDefault(), setDragging(true))}
           onDragLeave={() => setDragging(false)}
           onDrop={() => setDragging(false)}
-          className={`relative grid cursor-pointer place-items-center gap-1 rounded-2xl border-2 border-dashed px-4 py-8 text-center text-sm transition ${dragging ? "border-accent bg-accent/5" : "border-border hover:border-muted"}`}
+          className={`relative grid cursor-pointer place-items-center gap-1 rounded-card border-2 border-dashed px-4 py-8 text-center text-sm transition ${dragging ? "border-accent bg-primary-tint" : "border-border hover:border-muted"}`}
         >
           <FileUp className="size-6 text-accent" />
           <span className="font-medium">{fileName ?? "Drop a file here or click to browse"}</span>

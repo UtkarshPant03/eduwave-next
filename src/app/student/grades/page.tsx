@@ -39,7 +39,7 @@ export default async function GradesPage() {
                 <tr key={course.id}>
                   <td className="px-2 py-2">
                     <Link href={`/student/courses/${course.id}#grades`} className="flex items-center gap-3 hover:text-accent">
-                      <CourseCover code="" color={course.color} className="size-9 shrink-0 rounded-lg" />
+                      <CourseCover code="" color={course.color} className="size-9 shrink-0 rounded-control" />
                       <span>
                         <span className="font-medium">{course.code}</span>
                         <span className="block text-xs text-muted">{course.title}</span>
@@ -49,7 +49,7 @@ export default async function GradesPage() {
                   <td className="px-2 py-2 tabular-nums">{course.credits}</td>
                   <td className="px-2 py-2 tabular-nums">{row?.total.possible ? `${row.total.earned} / ${row.total.possible}` : "–"}</td>
                   <td className="px-2 py-2 tabular-nums">{formatPercent(row?.total.percent)}</td>
-                  <td className="px-2 py-2">{row?.total.letter ? <span className="rounded-lg bg-accent/10 px-2 py-1 text-xs font-semibold text-accent">{row.total.letter.letter}</span> : "–"}</td>
+                  <td className="px-2 py-2">{row?.total.letter ? <span className="rounded-control bg-primary-tint px-2 py-1 text-xs font-semibold text-primary-ink">{row.total.letter.letter}</span> : "–"}</td>
                 </tr>
               ))}
             </Table>
@@ -63,7 +63,7 @@ export default async function GradesPage() {
             <Card title="Grade scale">
               <ul className="grid grid-cols-2 gap-1.5 text-xs">
                 {GRADE_SCALE.map((g) => (
-                  <li key={g.letter} className="flex justify-between rounded-lg bg-surface-2 px-2.5 py-1.5">
+                  <li key={g.letter} className="flex justify-between rounded-control bg-surface-2 px-2.5 py-1.5">
                     <span className="font-semibold">{g.letter} <span className="font-normal text-muted">({g.points})</span></span>
                     <span className="text-muted">≥ {g.min}%</span>
                   </li>

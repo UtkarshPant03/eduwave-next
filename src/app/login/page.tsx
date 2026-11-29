@@ -33,9 +33,9 @@ export default function LoginPage() {
       <section className="flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-sm">
           <div className="mb-8 lg:hidden"><Logo /></div>
-          <h2 className="text-xl font-semibold tracking-tight">Sign in</h2>
+          <h2 className="text-xl font-semibold">Sign in</h2>
           <p className="mt-1 text-sm text-muted">Sign in with your university email or student ID.</p>
-          <div className="mt-6 rounded-xl border border-border bg-surface p-6">
+          <div className="mt-6 rounded-card border border-border bg-surface p-6">
             <ActionForm action={login} submitLabel="Sign in" toastOnSuccess={false} fullWidthSubmit>
               <Suspense>
                 <NextField />

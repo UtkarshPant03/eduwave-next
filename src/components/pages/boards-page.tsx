@@ -17,8 +17,8 @@ export async function BoardsPage({ role }: { role: "instructor" | "student" }) {
     <ul className="stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((b) => (
         <li key={b.id}>
-          <Link href={`/${role}/boards/${b.id}`} className="card-hover group block rounded-2xl border border-border bg-surface p-4 shadow-card">
-            <div className="bg-dots mb-3 grid h-28 place-items-center rounded-xl bg-surface-2 text-muted transition group-hover:text-accent">
+          <Link href={`/${role}/boards/${b.id}`} className="card-hover group block rounded-card border border-border bg-surface p-4 shadow-card">
+            <div className="bg-dots mb-3 grid h-28 place-items-center rounded-card bg-surface-2 text-muted transition group-hover:text-accent">
               <PenTool className="size-8 transition group-hover:-rotate-12" />
             </div>
             <p className="truncate font-medium">{b.title}</p>

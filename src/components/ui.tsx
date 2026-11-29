@@ -22,7 +22,7 @@ export const buttonClass = (variant: Variant = "primary", size: Size = "md") =>
   cx(
     // Labels may wrap on phones (at 320 px with text spacing or a longer translation a
     // one-line label would push the page sideways, WCAG 1.4.10); one line from `sm` up.
-    "inline-flex items-center justify-center gap-2 rounded-lg border text-center font-medium transition-colors sm:whitespace-nowrap",
+    "inline-flex items-center justify-center gap-2 rounded-control border text-center font-medium transition-colors sm:whitespace-nowrap",
     "disabled:opacity-60 disabled:cursor-not-allowed",
     size === "md" && "min-h-11 px-4 py-2 text-sm sm:min-h-10",
     size === "sm" && "min-h-8 px-2.5 py-1.5 text-xs",
@@ -48,7 +48,7 @@ const width = (className?: string) => (/(^|\s)w-/.test(className ?? "") ? "" : "
 
 // --border-input is 3:1 against every surface (WCAG 1.4.11); fields never sit directly on a status tint.
 const fieldClass =
-  "rounded-lg border border-border-input bg-surface px-3 py-2 text-sm placeholder:text-muted transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60";
+  "rounded-control border border-border-input bg-surface px-3 py-2 text-sm placeholder:text-muted transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cx(fieldClass, width(className), className)} {...props} />;
@@ -79,6 +79,7 @@ export function Card({
   className,
   description,
   icon,
+  emphasis,
 }: {
   title?: ReactNode;
   action?: ReactNode;
@@ -86,15 +87,17 @@ export function Card({
   icon?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** The one card the page is about (e2 elevation, a stronger edge). */
+  emphasis?: boolean;
 }) {
   return (
-    <section className={cx("rounded-xl border border-border bg-surface p-5 shadow-e1", className)}>
+    <section className={cx("rounded-card border bg-surface p-4 sm:p-5", emphasis ? "border-border-strong shadow-e2" : "border-border shadow-e1", className)}>
       {(title || action) && (
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="flex items-start gap-2">
             {icon && <span aria-hidden className="mt-0.5 text-muted [&>svg]:size-4">{icon}</span>}
             <div>
-              {title && <h2 className="text-[15px] font-semibold">{title}</h2>}
+              {title && <h2 className="text-title font-semibold">{title}</h2>}
               {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
             </div>
           </div>
@@ -112,7 +115,7 @@ export function IconChip({ children, tone = "accent", size = "md" }: { children:
     <span
       aria-hidden
       className={cx(
-        "grid shrink-0 place-items-center rounded-lg",
+        "grid shrink-0 place-items-center rounded-control",
         size === "sm" && "size-7 [&>svg]:size-3.5",
         size === "md" && "size-9 [&>svg]:size-4",
         size === "lg" && "size-11 [&>svg]:size-5",
@@ -164,9 +167,10 @@ export function PageHeader({
       {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          {eyebrow && <p className="mb-1 text-sm text-muted">{eyebrow}</p>}
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
-          {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+          {eyebrow && <p className="mb-1 text-xs font-medium text-muted">{eyebrow}</p>}
+          {/* H1 at the display scale (2 rem, 1.625 on phones), Geist 700 (§4.4). */}
+          <h1 className="text-h1 font-bold [overflow-wrap:anywhere]">{title}</h1>
+          {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
         </div>
         {action && <div className="flex flex-wrap gap-2">{action}</div>}
       </div>
@@ -176,7 +180,7 @@ export function PageHeader({
 
 export function Empty({ children, icon, action }: { children: ReactNode; icon?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted">
+    <div className="flex flex-col items-center gap-3 rounded-card border border-border bg-surface px-4 py-8 text-center text-sm text-muted">
       {icon && <IconChip size="lg" tone="neutral">{icon}</IconChip>}
       <div>{children}</div>
       {action}
@@ -209,7 +213,7 @@ export function Badge({ tone = "neutral", icon, children }: { tone?: Tone; icon?
     <span
       className={cx(
         // Wraps (no nowrap): long badge text must reflow at 320 px and with text spacing (WCAG 1.4.10, 1.4.12).
-        "inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-start text-xs font-semibold leading-tight [&>svg]:size-3.5 [&>svg]:shrink-0",
+        "inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-start text-floor font-semibold [&>svg]:size-3.5 [&>svg]:shrink-0",
         tone === "neutral" && "border-border-strong bg-surface-2 text-foreground",
         tone === "accent" && "border-primary bg-primary-tint text-primary-ink",
         tone === "success" && "border-success bg-success-tint text-success-ink",
@@ -232,7 +236,7 @@ export function CourseChip({ code, color, className }: { code: string; color: st
   return (
     <span
       data-course={courseKey(color)}
-      className={cx("inline-flex shrink-0 items-center whitespace-nowrap rounded-chip border border-transparent bg-course px-1.5 py-0.5 font-mono text-xs font-semibold leading-tight text-course-on", className)}
+      className={cx("inline-flex shrink-0 items-center whitespace-nowrap rounded-chip border border-transparent bg-course px-1.5 py-0.5 font-mono text-floor font-semibold text-course-on", className)}
     >
       {code}
     </span>
@@ -263,7 +267,7 @@ export function Table({ head, children }: { head: ReactNode[]; children: ReactNo
  */
 export function StatTile({ label, value, hint, icon, tone = "accent" }: { label: string; value: ReactNode; hint?: ReactNode; icon?: ReactNode; tone?: "accent" | "success" | "warning" | "danger" | "neutral" }) {
   return (
-    <div className="rounded-xl border border-border bg-surface p-4 shadow-e1" data-tone={tone}>
+    <div className="rounded-card border border-border bg-surface p-4 shadow-e1" data-tone={tone}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm text-muted">{label}</p>
         {icon && <IconChip size="sm" tone={tone}>{icon}</IconChip>}
@@ -289,7 +293,7 @@ export function Progress({ value, label, showValue = true, course }: { value: nu
           style={{ transform: `scaleX(${pct / 100})` }}
         />
       </div>
-      {showValue && <span className="w-9 text-right text-xs tabular-nums text-muted">{Math.round(pct)}%</span>}
+      {showValue && <span className="w-10 text-right text-xs tabular-nums text-muted">{Math.round(pct)}%</span>}
     </div>
   );
 }
@@ -305,24 +309,39 @@ export function ProgressRing({ value, size = 56, label }: { value: number; size?
         <circle cx="18" cy="18" r={r} fill="none" stroke="var(--track)" strokeWidth="3.5" />
         <circle cx="18" cy="18" r={r} fill="none" stroke="var(--primary)" strokeWidth="3.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)} />
       </svg>
-      <span className="absolute inset-0 grid place-items-center text-[11px] font-semibold tabular-nums">{Math.round(pct)}%</span>
+      <span className="absolute inset-0 grid place-items-center text-floor font-semibold tabular-nums">{Math.round(pct)}%</span>
     </div>
   );
 }
 
-export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md" | "lg" }) {
+const AVATAR_BG = ["bg-avatar-1", "bg-avatar-2", "bg-avatar-3", "bg-avatar-4", "bg-avatar-5", "bg-avatar-6"] as const;
+
+/** Stable 0-5 index from a string (FNV-1a), so a person keeps their avatar tint everywhere. */
+export function avatarTone(key: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+  return (h >>> 0) % AVATAR_BG.length;
+}
+
+/**
+ * Initials on one of six low-chroma tints hashed from the user id (DESIGN_PLAN.md §4.7). The
+ * ramp is deliberately not the course palette, so an avatar never looks like a course; the
+ * name next to it carries the identity. Pass `id` where the user id is at hand (the name is
+ * the fallback key).
+ */
+export function Avatar({ name, id, size = "md" }: { name: string; id?: string; size?: "sm" | "md" | "lg" }) {
   const initials = name
     .split(/\s+/)
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase())
     .join("");
-  // Neutral initials: identity comes from the name next to it, not from colour.
   return (
     <span
       aria-hidden
       className={cx(
-        "grid shrink-0 place-items-center rounded-full border border-border-strong bg-surface-2 font-semibold text-foreground",
-        size === "sm" && "size-7 text-[11px]",
+        "grid shrink-0 place-items-center rounded-full border border-border font-semibold text-foreground",
+        AVATAR_BG[avatarTone(id ?? name)],
+        size === "sm" && "size-7 text-floor",
         size === "md" && "size-9 text-xs",
         size === "lg" && "size-14 text-lg",
       )}
@@ -334,15 +353,15 @@ export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md"
 
 export function PageSkeleton() {
   return (
-    <div className="space-y-5" aria-busy="true" aria-label="Loading">
+    <div role="status" className="space-y-5" aria-busy="true" aria-label="Loading">
       <div className="skeleton h-4 w-32 rounded" />
-      <div className="skeleton h-8 w-72 rounded-lg" />
+      <div className="skeleton h-8 w-72 rounded-control" />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-24 rounded-xl" />)}
+        {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-24 rounded-card" />)}
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="skeleton h-64 rounded-xl lg:col-span-2" />
-        <div className="skeleton h-64 rounded-xl" />
+        <div className="skeleton h-64 rounded-card lg:col-span-2" />
+        <div className="skeleton h-64 rounded-card" />
       </div>
     </div>
   );

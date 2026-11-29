@@ -48,7 +48,7 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
   const liveLinks = Object.fromEntries(live.map((l) => [l.id, jitsiLink(l, user.name, now)]).filter(([, v]) => v)) as Record<string, string>;
   const label = (Icon: typeof Users, text: string, n?: number) => (
     <>
-      <Icon className="size-4" /> {text} {n != null && <span className="rounded-full bg-surface-2 px-1.5 text-[11px] tabular-nums">{n}</span>}
+      <Icon className="size-4" /> {text} {n != null && <span className="rounded-full bg-surface-2 px-1.5 text-floor tabular-nums">{n}</span>}
     </>
   );
 
@@ -226,7 +226,7 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
                           <input type="radio" name="color" value={c} defaultChecked={course.color === c} className="peer sr-only" />
                           <span
                             data-course={c}
-                            className="block size-9 rounded-lg bg-course ring-offset-2 ring-offset-surface transition peer-checked:ring-2 peer-checked:ring-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ring"
+                            className="block size-9 rounded-control bg-course ring-offset-2 ring-offset-surface transition peer-checked:ring-2 peer-checked:ring-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ring"
                             title={courseColorLabel(c)}
                           />
                           <span className="sr-only">{courseColorLabel(c)}</span>

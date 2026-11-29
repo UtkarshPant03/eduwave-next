@@ -75,7 +75,7 @@ export default function Home() {
         <section className="border-b border-border bg-surface">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
             <p className="text-sm font-medium text-muted">Learning management system</p>
-            <h1 className="mt-2 max-w-3xl text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
+            <h1 className="mt-2 max-w-3xl text-3xl font-semibold leading-tight sm:text-4xl">
               Where university courses come together.
             </h1>
             <p className="mt-4 max-w-2xl text-base text-muted sm:text-lg">
@@ -95,7 +95,7 @@ export default function Home() {
         </section>
 
         <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6">
-          <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">Everything a course needs</h2>
+          <h2 className="text-xl font-semibold sm:text-2xl">Everything a course needs</h2>
           <p className="mt-2 max-w-2xl text-muted">Organised the way universities teach: by course, by week, by activity.</p>
           <dl className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map(({ icon: Icon, title, body }) => (
@@ -111,10 +111,10 @@ export default function Home() {
 
         <section id="roles" className="scroll-mt-20 border-y border-border bg-surface">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">Built for every role on campus</h2>
+            <h2 className="text-xl font-semibold sm:text-2xl">Built for every role on campus</h2>
             <div className="mt-8 grid gap-6 md:grid-cols-3">
               {ROLES.map(({ icon: Icon, title, points }) => (
-                <div key={title} className="rounded-xl border border-border p-5">
+                <div key={title} className="rounded-card border border-border p-5">
                   <h3 className="flex items-center gap-2 font-semibold">
                     <Icon className="size-5 text-accent" aria-hidden /> {title}
                   </h3>
@@ -134,7 +134,7 @@ export default function Home() {
         <section id="security" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6">
           <div className="grid gap-8 lg:grid-cols-[1fr_1.4fr] lg:items-start">
             <div>
-              <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
+              <h2 className="flex items-center gap-2 text-xl font-semibold sm:text-2xl">
                 <ShieldCheck className="size-6 text-accent" aria-hidden /> Academic records, protected
               </h2>
               <p className="mt-3 text-muted">
@@ -151,7 +151,7 @@ export default function Home() {
                 "Account lockout and session revocation",
                 "Audit log for security and academic events",
               ].map((t) => (
-                <li key={t} className="flex gap-2 rounded-lg border border-border bg-surface p-3">
+                <li key={t} className="flex gap-2 rounded-control border border-border bg-surface p-3">
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> {t}
                 </li>
               ))}

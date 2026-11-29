@@ -205,7 +205,7 @@ export function QuizBuilder({
       </Card>
 
       {locked && (
-        <div className="flex items-start gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
+        <div className="flex items-start gap-3 rounded-card border border-warning bg-warning-tint p-4 text-sm">
           <Lock className="mt-0.5 size-4 shrink-0 text-warning" />
           <p>
             {initial?.attemptCount} student{initial?.attemptCount === 1 ? " has" : "s have"} started this quiz, so its {initial?.questionCount} questions
@@ -218,13 +218,13 @@ export function QuizBuilder({
       {!locked && (
         <div className="flex flex-wrap gap-3">
           {aiAvailable && (
-            <div className="flex flex-1 flex-wrap items-center gap-3 rounded-2xl border border-accent/30 p-4 text-sm">
+            <div className="flex flex-1 flex-wrap items-center gap-3 rounded-card border border-primary p-4 text-sm">
               <Sparkles className="size-5 text-accent" />
               <span className="flex-1">Paste lecture notes or a textbook passage and let the on-campus AI draft questions for you to review.</span>
               <Button type="button" variant="secondary" onClick={() => setAiOpen(true)}>Draft with AI</Button>
             </div>
           )}
-          <div className="flex flex-1 flex-wrap items-center gap-3 rounded-2xl border border-border p-4 text-sm">
+          <div className="flex flex-1 flex-wrap items-center gap-3 rounded-card border border-border p-4 text-sm">
             <Library className="size-5 text-accent" />
             <span className="flex-1">
               {bank.questions.length
@@ -328,7 +328,7 @@ function IconBtn({ label, children, danger, ...props }: React.ComponentProps<"bu
       type="button"
       aria-label={label}
       title={label}
-      className={`grid size-8 place-items-center rounded-lg text-muted disabled:opacity-30 [&>svg]:size-4 ${danger ? "hover:bg-danger/10 hover:text-danger" : "hover:bg-surface-2 hover:text-foreground"}`}
+      className={`grid size-8 place-items-center rounded-control text-muted disabled:opacity-30 [&>svg]:size-4 ${danger ? "hover:bg-danger-tint hover:text-danger-ink" : "hover:bg-surface-2 hover:text-foreground"}`}
       {...props}
     >
       {children}
@@ -351,7 +351,7 @@ function BankPicker({ bank, onAdd }: { bank: { categories: BankCategory[]; quest
       <ul className="max-h-[50vh] space-y-2 overflow-y-auto">
         {shown.map((q) => (
           <li key={q.id}>
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm hover:bg-surface-2">
+            <label className="flex cursor-pointer items-start gap-3 rounded-card border border-border p-3 text-sm hover:bg-surface-2">
               <input
                 type="checkbox"
                 className="mt-1 size-4 accent-[var(--accent)]"

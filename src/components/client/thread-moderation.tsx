@@ -32,7 +32,7 @@ export function DeletePostButton({ threadId, postId }: { threadId: string; postI
     <button
       disabled={pending}
       onClick={() => confirm("Delete this reply?") && start(() => deletePost(threadId, postId))}
-      className="grid size-7 place-items-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger"
+      className="grid size-7 place-items-center rounded-control text-muted hover:bg-danger-tint hover:text-danger-ink"
       aria-label="Delete reply"
     >
       <Trash2 className="size-3.5" />

@@ -63,6 +63,13 @@
   --series-2: #f47230;
   --status-good: var(--success);
   --chart-grid: #e6ebf0;
+  /* initials avatars: low-chroma ramp hashed from the user id (never a course colour) */
+  --avatar-1: #ece6dc;
+  --avatar-2: #e4e2de;
+  --avatar-3: #dfe6dc;
+  --avatar-4: #dde4ea;
+  --avatar-5: #eadfdb;
+  --avatar-6: #e3e0ea;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -107,6 +114,12 @@
     --series-1: #338ced;
     --series-2: #e76624;
     --chart-grid: #26323e;
+    --avatar-1: #332e27;
+    --avatar-2: #2d2d2f;
+    --avatar-3: #29302a;
+    --avatar-4: #28303a;
+    --avatar-5: #352b2c;
+    --avatar-6: #2e2b38;
   }
 }
 
@@ -151,6 +164,12 @@
   --series-1: #338ced;
   --series-2: #e76624;
   --chart-grid: #26323e;
+  --avatar-1: #332e27;
+  --avatar-2: #2d2d2f;
+  --avatar-3: #29302a;
+  --avatar-4: #28303a;
+  --avatar-5: #352b2c;
+  --avatar-6: #2e2b38;
 }
 
 /* Course palettes (DESIGN_PLAN.md §4.3): components set data-course="<key>" and use
@@ -188,6 +207,30 @@
 :root[data-theme="dark"] [data-course="emerald"] { --c-solid: #09aa7f; --c-on: #0f1117; --c-tint: #0f3430; --c-ink: #6fd9b2; }
 :root[data-theme="dark"] [data-course="slate"] { --c-solid: #b5c5e2; --c-on: #0f1117; --c-tint: #2a2f38; --c-ink: #c9d2de; }
 /* end courses */
+
+/* Course patterns (DESIGN_PLAN.md §4.3, §4.7): a second, non-colour identity cue on course
+   headers. One small SVG mask per key (named in tokens.json), drawn in the course solid at
+   about 15% opacity by .ew-pattern, never under text; hidden in forced colours. */
+[data-course="indigo"] { --c-pat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='18'%3E%3Cpath d='M0 9q6-7 12 0t12 0t12 0t12 0' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3C/svg%3E") 0 0 / 48px 18px repeat; }
+[data-course="teal"] { --c-pat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='2.4'/%3E%3C/svg%3E") 0 0 / 16px 16px repeat; }
+[data-course="violet"] { --c-pat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='16'%3E%3Cpath d='M0 12 6 4 12 12 18 4 24 12' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3C/svg%3E") 0 0 / 24px 16px repeat; }
+[data-course="amber"] { --c-pat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M-2 2 2-2M0 14 14 0M12 16 16 12' stroke='%23000' stroke-width='2.2'/%3E%3C/svg%3E") 0 0 / 14px 14px repeat; }
+[data-course="rose"] { --c-pat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='6' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E") 0 0 / 22px 22px repeat; }
+[data-course="sky"] { --c-pat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='M0 1h16M1 0v16' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E") 0 0 / 16px 16px repeat; }
+[data-course="emerald"] { --c-pat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath d='M3 13 10 6 17 13' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3C/svg%3E") 0 0 / 20px 20px repeat; }
+[data-course="slate"] { --c-pat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath d='M10 5v10M5 10h10' stroke='%23000' stroke-width='2.2'/%3E%3C/svg%3E") 0 0 / 20px 20px repeat; }
+@layer components {
+  .ew-pattern {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 38%;
+    background: var(--c-solid);
+    opacity: 0.15;
+    -webkit-mask: var(--c-pat);
+    mask: var(--c-pat);
+    pointer-events: none;
+  }
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -231,6 +274,21 @@
   --color-course-ink: var(--c-ink);
   --color-series-1: var(--series-1);
   --color-series-2: var(--series-2);
+  --color-avatar-1: var(--avatar-1);
+  --color-avatar-2: var(--avatar-2);
+  --color-avatar-3: var(--avatar-3);
+  --color-avatar-4: var(--avatar-4);
+  --color-avatar-5: var(--avatar-5);
+  --color-avatar-6: var(--avatar-6);
+  /* Heading sizes (DESIGN_PLAN.md §4.4) step down on phones: the --fs-* values change at 640 px. */
+  --text-display: var(--fs-display);
+  --text-display--line-height: 1.08;
+  --text-h1: var(--fs-h1);
+  --text-h1--line-height: 1.15;
+  --text-h2: var(--fs-h2);
+  --text-h2--line-height: 1.25;
+  --text-title: var(--fs-title);
+  --text-title--line-height: 1.4;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --shadow-card: var(--shadow);
@@ -245,17 +303,40 @@
   --animate-float: none;
 }
 
-/* Radius. The old lg/xl/2xl/3xl overrides stay (buttons, fields and cards depend on them)
-   until the Phase 1b codemod; new components use the semantic names (rounded-chip, ...). */
+/* Radius (DESIGN_PLAN.md §4.5): semantic names only. The Phase 1b codemod moved every
+   rounded-lg/xl/2xl to these, so the old 6/8/10 px overrides are gone; lint:design rejects
+   new uses. Pills (status) use rounded-full. */
 @theme {
-  --radius-lg: 0.375rem;
-  --radius-xl: 0.5rem;
-  --radius-2xl: 0.625rem;
-  --radius-3xl: 0.75rem;
   --radius-chip: 4px; /* course code chips: square, like a notebook tab */
-  --radius-control: 10px; /* buttons, inputs, icon chips */
-  --radius-card: 14px;
-  --radius-sheet: 20px;
+  --radius-control: 10px; /* buttons, inputs, icon chips, menu rows */
+  --radius-card: 14px; /* cards, panels, dialogs */
+  --radius-sheet: 20px; /* bottom sheets */
+  /* Type below the UI body, in rem (§4.4). text-xs is raised from 12 px to the 13 px meta
+     size, so no running text is under 13 px; 12.5 px (text-floor) is only for badges, code
+     chips, tab labels and counts. text-read is the reading size for instructions,
+     feedback and comments. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.4;
+  --text-floor: 0.78125rem;
+  --text-floor--line-height: 1.25;
+  --text-read: 1rem;
+  --text-read--line-height: 1.6;
+}
+
+/* Heading sizes: phone values, then desktop from 640 px (§4.4). */
+:root {
+  --fs-display: 2rem;
+  --fs-h1: 1.625rem;
+  --fs-h2: 1.1875rem;
+  --fs-title: 1rem;
+}
+@media (min-width: 640px) {
+  :root {
+    --fs-display: 3rem;
+    --fs-h1: 2rem;
+    --fs-h2: 1.375rem;
+    --fs-title: 1.0625rem;
+  }
 }
 
 /* Motion tokens (DESIGN_PLAN.md §4.8). Nothing runs longer than 400 ms or loops on study screens. */
@@ -272,6 +353,17 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
+/* Completion tick (§5.9): the check draws in 160 ms in the course colour. The one allowed
+   non-transform animation (stroke-dashoffset on a 16 px SVG, §4.8); it ends at once under
+   reduced motion (the global rule below). */
+@keyframes ew-draw {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+.ew-check-draw path { stroke-dasharray: 24; animation: ew-draw var(--dur-quick) var(--ease-out) both; }
+/* Continue target (§5.9): the item Continue jumped to keeps an inset primary outline for a
+   moment. A static outline, not an animation, so reduced motion needs no change. */
+.ew-flash { outline: 2px solid var(--primary); outline-offset: -4px; }
 @keyframes pulse-soft {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
@@ -294,9 +386,22 @@
     background: var(--selection);
     color: var(--foreground);
   }
-  /* Sticky header: focused elements scroll clear of it (WCAG 2.4.11). */
+  /* Sticky header (and the phone tab bar, below): focused elements scroll clear of them
+     (WCAG 2.4.11). */
   html {
     scroll-padding-top: 4.5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  /* Devanagari in content (names, posts): no web font is loaded (owner decision), so the
+     platform face renders it; it needs more room than Latin (DESIGN_PLAN.md §4.4). */
+  :lang(hi) {
+    line-height: 1.7;
+  }
+  :lang(hi) :is(h1, h2, h3) {
+    line-height: 1.4;
+  }
+  :lang(hi) :is(.text-floor, .text-xs) {
+    font-size: 0.8125rem;
   }
 }
 
@@ -335,6 +440,9 @@
   .ew-active-bar { background: Highlight !important; forced-color-adjust: none; }
   [aria-current="page"], [role="tab"][aria-selected="true"] { outline: 2px solid Highlight; outline-offset: 1px; }
   .ew-today { outline: 2px solid CanvasText; }
+  .ew-pattern { display: none; }
+  .ew-mini { border: 1px solid CanvasText; }
+  .ew-mini-done { background: Highlight !important; forced-color-adjust: none; }
 }
 
 /* Short or zoomed viewports (DESIGN_PLAN.md §4.11): sticky chrome stops being sticky so
@@ -342,6 +450,35 @@
 @media (max-height: 500px) {
   .ew-sticky { position: static !important; }
   html { scroll-padding-top: 0; }
+}
+
+/* Phone tab bar (students, below 1024 px, §5.1): the page keeps room for it and focused
+   elements scroll clear of it. On short or zoomed viewports it sits static at the end of
+   the page instead (§4.11). */
+@media (max-width: 1023.98px) {
+  .ew-has-tabbar { padding-bottom: calc(4.75rem + env(safe-area-inset-bottom)); }
+  html:has(.ew-has-tabbar) { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 1023.98px) and (max-height: 500px) {
+  .ew-has-tabbar { padding-bottom: 0; }
+  html:has(.ew-has-tabbar) { scroll-padding-bottom: 0; }
+  .ew-tabbar { position: static !important; }
+}
+
+/* Student dashboard regions (DESIGN_PLAN.md §5.1). One column in reading order on phones and
+   tablets (Up next, Coming up, Recent feedback, Announcement); from 1280 px Up next and
+   Recent feedback on the left, Coming up and the announcement on the right. */
+.ew-dash { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1280px) {
+  .ew-dash {
+    gap: 1.5rem;
+    grid-template-columns: minmax(0, 1fr) 22rem;
+    grid-template-areas: "up coming" "fb coming" "fb ann";
+  }
+  .ew-dash > [data-area="up"] { grid-area: up; }
+  .ew-dash > [data-area="coming"] { grid-area: coming; }
+  .ew-dash > [data-area="fb"] { grid-area: fb; }
+  .ew-dash > [data-area="ann"] { grid-area: ann; }
 }
 
 /* Rendered Markdown (discussions, instructions, AI tutor). */

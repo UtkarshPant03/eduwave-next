@@ -30,7 +30,7 @@ export async function ThreadPage({ role, courseId, threadId }: { role: "student"
         action={(manager || thread.authorId === user.id) && <ThreadModeration threadId={thread.id} manager={manager} pinned={thread.pinned} locked={thread.locked} />}
       />
       <div className="max-w-3xl space-y-4">
-        <article className="rounded-2xl border border-border bg-surface p-5 shadow-card">
+        <article className="rounded-card border border-border bg-surface p-5 shadow-card">
           <header className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             <Avatar name={thread.author} size="sm" />
             <span className="font-medium">{thread.author}</span>
@@ -46,7 +46,7 @@ export async function ThreadPage({ role, courseId, threadId }: { role: "student"
         <h2 className="pt-2 text-sm font-semibold text-muted">{replies.length} {replies.length === 1 ? "reply" : "replies"}</h2>
         <ol className="stagger space-y-3 border-l-2 border-border pl-4">
           {replies.map((r) => (
-            <li key={r.id} className="rounded-2xl border border-border bg-surface p-4 shadow-card">
+            <li key={r.id} className="rounded-card border border-border bg-surface p-4 shadow-card">
               <header className="mb-2 flex flex-wrap items-center gap-2 text-sm">
                 <Avatar name={r.author} size="sm" />
                 <span className="font-medium">{r.author}</span>
@@ -60,7 +60,7 @@ export async function ThreadPage({ role, courseId, threadId }: { role: "student"
         </ol>
 
         {thread.locked ? (
-          <p className="flex items-center gap-2 rounded-xl bg-surface-2 p-3 text-sm text-muted"><Lock className="size-4" /> This discussion is locked.</p>
+          <p className="flex items-center gap-2 rounded-control bg-surface-2 p-3 text-sm text-muted"><Lock className="size-4" /> This discussion is locked.</p>
         ) : (
           <Card title="Your reply">
             <ActionForm action={reply} submitLabel="Post reply">

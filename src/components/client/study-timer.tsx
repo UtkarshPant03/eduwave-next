@@ -103,13 +103,13 @@ export function StudyTimer() {
       <div className="flex gap-2">
         <button
           onClick={() => setRunning((r) => !r)}
-          className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-foreground"
+          className="flex items-center gap-2 rounded-control bg-accent px-4 py-2 text-sm font-medium text-accent-foreground"
         >
           {running ? <><Pause className="size-4" /> Pause</> : <><Play className="size-4" /> Start</>}
         </button>
         <button
           onClick={() => { setRunning(false); setMode("focus"); setLeft(MODES.focus); }}
-          className="grid size-9 place-items-center rounded-lg border border-border hover:bg-surface-2"
+          className="grid size-9 place-items-center rounded-control border border-border hover:bg-surface-2"
           aria-label="Reset timer"
         >
           <RotateCcw className="size-4" />

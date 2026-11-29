@@ -7,7 +7,7 @@ import { deleteActivity, deleteSection, moveSection, updateSection } from "@/app
 import { Button, Field, Input, Textarea } from "@/components/ui";
 import { Dialog } from "./dialog";
 
-const iconBtn = "grid size-7 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground [&>svg]:size-3.5";
+const iconBtn = "grid size-7 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-foreground [&>svg]:size-3.5";
 
 /** Edit / reorder / delete controls shown beside a section header (outside its <summary>). */
 export function SectionControls({ courseId, sectionId, title, summary }: { courseId: string; sectionId: string; title: string; summary: string }) {

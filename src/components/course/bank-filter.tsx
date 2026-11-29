@@ -17,7 +17,7 @@ export function BankFilterForm({
   filters: BankFilters;
 }) {
   return (
-    <form action={action} className="flex flex-wrap items-end gap-2 rounded-2xl border border-border p-3">
+    <form action={action} className="flex flex-wrap items-end gap-2 rounded-card border border-border p-3">
       <label className="grid flex-1 gap-1 text-xs font-medium">
         Search
         <Input name="q" defaultValue={filters.q ?? ""} maxLength={100} placeholder="Words in the question" />

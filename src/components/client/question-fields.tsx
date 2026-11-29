@@ -153,7 +153,7 @@ export function QuestionFields({ id, draft, onChange }: { id: string; draft: Que
           {d.options.map((opt, k) => {
             const isCorrect = d.type === "single" ? d.correctIndex === k : d.correctIndexes.includes(k);
             return (
-              <div key={k} className={`flex items-center gap-2 rounded-xl p-1 transition ${isCorrect ? "bg-success/10" : ""}`}>
+              <div key={k} className={`flex items-center gap-2 rounded-control p-1 transition ${isCorrect ? "bg-success-tint" : ""}`}>
                 <input
                   type={d.type === "single" ? "radio" : "checkbox"}
                   name={`correct-${id}`}
@@ -187,7 +187,7 @@ export function QuestionFields({ id, draft, onChange }: { id: string; draft: Que
         <fieldset className="flex flex-wrap gap-3">
           <legend className="mb-1 text-sm font-medium">The statement is…</legend>
           {TRUE_FALSE_OPTIONS.map((label, k) => (
-            <label key={label} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm ${d.correctIndex === k ? "border-success/50 bg-success/10" : "border-border"}`}>
+            <label key={label} className={`flex items-center gap-2 rounded-control border px-3 py-2 text-sm ${d.correctIndex === k ? "border-success bg-success-tint" : "border-border"}`}>
               <input type="radio" name={`correct-${id}`} checked={d.correctIndex === k} onChange={() => onChange({ correctIndex: k })} className="size-4 accent-[var(--success)]" />
               {label}
             </label>

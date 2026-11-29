@@ -45,11 +45,11 @@ export function Dialog({
       ref={ref}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className={`m-auto w-[calc(100%-2rem)] ${wide ? "max-w-2xl" : "max-w-md"} rounded-2xl border border-border bg-surface p-0 text-foreground shadow-card-lg backdrop:bg-black/40 backdrop: open:animate-pop`}
+      className={`m-auto w-[calc(100%-2rem)] ${wide ? "max-w-2xl" : "max-w-md"} rounded-card border border-border bg-surface p-0 text-foreground shadow-card-lg backdrop:bg-black/40 backdrop: open:animate-pop`}
     >
       <div className="flex items-center justify-between border-b border-border px-5 py-3">
         <h2 className="font-semibold">{title}</h2>
-        <button onClick={onClose} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-2" aria-label="Close">
+        <button onClick={onClose} className="grid size-8 place-items-center rounded-control text-muted hover:bg-surface-2" aria-label="Close">
           <X className="size-4" />
         </button>
       </div>
