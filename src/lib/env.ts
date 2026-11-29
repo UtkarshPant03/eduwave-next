@@ -37,6 +37,15 @@ const envSchema = z.object({
   OLLAMA_URL: optional(z.url({ protocol: /^https?$/ })),
   OLLAMA_MODEL: optional(z.string()),
   JITSI_DOMAIN: optional(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/i, "must be a host name like meet.example.edu")),
+  // 5.0: the university's own Jitsi with token authentication and server events
+  // (docs/DEPLOYMENT.md "Self-hosted Jitsi"). All three together, or none.
+  JITSI_APP_ID: optional(z.string().regex(/^[A-Za-z0-9._-]{1,100}$/, "must be the Jitsi application id (letters, digits, . _ -)")),
+  JITSI_APP_SECRET: optional(z.string().min(32, "must be at least 32 characters (the shared HS256 secret)").max(512)),
+  JITSI_EVENTS_SECRET: optional(z.string().min(32, "must be at least 32 characters (the bearer secret of incoming Jitsi events)").max(512)),
+  // Token audience (aud). Default "jitsi"; must be in Prosody's asap_accepted_audiences.
+  JITSI_AUDIENCE: optional(z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/, "must be a short identifier such as jitsi")),
+  // Adds lobby_bypass to staff tokens (only for the contrib token_lobby_bypass module).
+  JITSI_STAFF_LOBBY_BYPASS: optional(z.enum(["true", "false"], "must be true or false")),
 });
 
 export type ServerEnv = z.infer<typeof envSchema>;
@@ -80,5 +89,33 @@ export function configurationProblems(): string[] {
   const smtp = [env.SMTP_HOST, env.SMTP_USER, env.SMTP_PASS];
   if (smtp.some(Boolean) && !smtp.every(Boolean))
     problems.push("SMTP is partly configured: set SMTP_HOST, SMTP_USER and SMTP_PASS together (or none of them).");
+  problems.push(...jitsiProblems(env));
+  return problems;
+}
+
+/** Jitsi settings, as read from the environment (see src/lib/jitsi/config.ts). */
+export type JitsiEnv = Pick<ServerEnv, "JITSI_DOMAIN" | "JITSI_APP_ID" | "JITSI_APP_SECRET" | "JITSI_EVENTS_SECRET" | "JITSI_AUDIENCE" | "JITSI_STAFF_LOBBY_BYPASS">;
+
+/** Public Jitsi services: they don't accept our tokens and never send us events. */
+const PUBLIC_JITSI = /(^|\.)(jit\.si|8x8\.vc)$/i;
+
+/**
+ * A half-configured Jitsi setup (5.0). Nothing set = public meet.jit.si links as before;
+ * JITSI_DOMAIN alone = links to that server without tokens, as before. The token and event
+ * settings must be complete, or none of them. Production refuses to start otherwise; in
+ * development the setup is simply treated as not configured (src/lib/jitsi/config.ts).
+ */
+export function jitsiProblems(env: JitsiEnv): string[] {
+  const secrets = [env.JITSI_APP_ID, env.JITSI_APP_SECRET, env.JITSI_EVENTS_SECRET];
+  const any = secrets.some(Boolean) || Boolean(env.JITSI_AUDIENCE) || Boolean(env.JITSI_STAFF_LOBBY_BYPASS);
+  if (!any) return [];
+  const problems: string[] = [];
+  if (!secrets.every(Boolean))
+    problems.push("Jitsi tokens are partly configured: set JITSI_APP_ID, JITSI_APP_SECRET and JITSI_EVENTS_SECRET together (or none of them, to keep public meet.jit.si links).");
+  if (!env.JITSI_DOMAIN) problems.push("JITSI_DOMAIN is required with the Jitsi token settings: the host name of the university's own Jitsi server.");
+  else if (PUBLIC_JITSI.test(env.JITSI_DOMAIN))
+    problems.push(`JITSI_DOMAIN=${env.JITSI_DOMAIN} is a public Jitsi service: it doesn't accept the university's tokens or send attendance events. Use your own server.`);
+  if (env.JITSI_APP_SECRET && env.JITSI_EVENTS_SECRET && env.JITSI_APP_SECRET === env.JITSI_EVENTS_SECRET)
+    problems.push("JITSI_EVENTS_SECRET must differ from JITSI_APP_SECRET (the events secret is sent with every event request; the token signing secret must never be sent anywhere).");
   return problems;
 }

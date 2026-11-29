@@ -17,7 +17,8 @@ export type CourseCapability =
   | "discussion.moderate" // pin, lock, delete posts; post announcements
   | "staff.manage" // add and remove course staff (coordinators)
   | "attendance.mark" // take attendance
-  | "attendance.approve"; // decide students' correction requests
+  | "attendance.approve" // decide students' correction requests
+  | "live.moderate"; // 5.0: join live classes as a moderator (configured Jitsi with tokens)
 
 const TEACHING: readonly CourseCapability[] = [
   "course.view",
@@ -27,6 +28,7 @@ const TEACHING: readonly CourseCapability[] = [
   "discussion.moderate",
   "attendance.mark",
   "attendance.approve",
+  "live.moderate",
 ];
 
 const CAPABILITIES: Record<CourseStaffRole, ReadonlySet<CourseCapability>> = {
@@ -35,7 +37,8 @@ const CAPABILITIES: Record<CourseStaffRole, ReadonlySet<CourseCapability>> = {
   instructor: new Set(TEACHING),
   // Teaching assistants help with marking and the forum, but can't change the course.
   // They may take attendance, but corrections are decided by the course's instructors.
-  teaching_assistant: new Set<CourseCapability>(["course.view", "grade.view", "grade.edit", "discussion.moderate", "attendance.mark"]),
+  // All course staff moderate live classes (the spec: "marks course staff as moderators").
+  teaching_assistant: new Set<CourseCapability>(["course.view", "grade.view", "grade.edit", "discussion.moderate", "attendance.mark", "live.moderate"]),
 };
 
 export function staffCan(role: CourseStaffRole | null | undefined, capability: CourseCapability): boolean {
