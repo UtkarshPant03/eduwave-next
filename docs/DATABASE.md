@@ -21,9 +21,70 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 | `0007_gradebook.sql` | Gradebook: total method, weighted categories, grade scale as data, overrides with append-only history, grade release (Phase 3; plan below). |
 | `0008_completion_access.sql` | Completion conditions, views, restrict access (activities and sections), course completion with a once-only completion record (Phase 3 P2; plan below). |
 | `0009_groups.sql` | Groups: group sets, groups, members (enrolled students only, one group per set), group assignments with one submission per group, individual grades with a reason, group restrictions (Phase 4; plan below). |
+| `0010_marking.sql` | Rubrics and marking guides (versioned, frozen once used), per-criterion results, the optional marking workflow with append-only state history (Phase 4; plan below). |
 
 ```bash
 npm run db:migrate        # applies pending migrations; running it again is a no-op
+```
+
+### Plan for `0010_marking` (Phase 4, written before the change)
+
+**Status.** Implemented in 4.9.0 (in QA). Verified on PGlite as a fresh install (migrate + seed, `drizzle-kit generate` reports no pending change) and by a scripted check of the rules below on the seeded data (24 checks: frozen criteria and levels, foreign levels and scores refused, one current scheme, group assignments refused, every state rule, append-only history, workflow switch-off refused). **Not yet verified as an upgrade of a seeded 0009 database, and not on PostgreSQL** (QA).
+
+**Design choices.**
+- **One marking scheme per assignment at a time, versioned.** A scheme (`marking_schemes`) is either a rubric (criteria with ordered levels, each level with a description and points) or a marking guide (criteria with a maximum score). At most one scheme per assignment is *current* (`retired_at IS NULL`). Criteria and levels are never updated in place. Saving a scheme that no submission has been marked with replaces it; saving one that has been used retires it and inserts version N+1, so every grade keeps the version it was marked with (`submissions.marking_scheme_id`). Removing a used scheme retires it; an unused one is deleted.
+- **Per-criterion results.** `marking_results` holds one row per (submission, criterion) of the scheme the submission was last marked with: the chosen level (rubric) or the score (guide), and an optional comment. Re-marking with the same version updates the rows; marking with a newer version deletes the old rows first. The resulting grade is written to `submissions.grade` with a `grade_events` row in the same transaction, exactly as `gradeSubmission` does.
+- **Grade calculation (app).** Grade = sum of the chosen levels' points (rubric) or of the scores (guide). If the scheme's maximum (rubric: the sum of each criterion's highest level; guide: the sum of the maximum scores) differs from the assignment's maximum points, the sum is scaled: `sum / scheme maximum × assignment maximum`, rounded to the nearest whole point, halves up (grades stay whole numbers as today). Points and scores may be whole or half points.
+- **Marking workflow (optional per assignment, default off).** `assignments.marking_workflow`; each submission has `marking_state` (`not_marked` → `in_marking` → `in_review` → `ready_for_release` → `released`), with who moved it last (`marking_state_by`). Every change is copied by a trigger into `marking_events` (append-only: who, from, to, when). Graders (`grade.edit`, TAs included) move submissions between the first four states; `released` needs `course.manage` (app check).
+- **How the workflow combines with 4.6's per-item release.** A student sees a grade, its rubric/guide results, feedback and feedback files only when the item's grades are released (`assignments.grades_released`) **and** either the workflow is off or their submission is `released`. Both switches must be "on"; each hides on its own.
+- **Group assignments are out of this release.** A scheme or the workflow can't be used on a group assignment (4.8): enforced by the database (below). Group grading is unchanged.
+
+**Change.** Additive only. Every existing assignment gets `marking_workflow = false` and no scheme; every existing submission gets `marking_state = 'not_marked'` (ignored while the workflow is off) and `marking_scheme_id = NULL`. Grades, visibility and history are unchanged.
+
+| Object | Change |
+|---|---|
+| `marking_scheme_kind` (new enum) | `rubric`, `guide` |
+| `marking_state` (new enum) | `not_marked`, `in_marking`, `in_review`, `ready_for_release`, `released` |
+| `marking_schemes` (new) | `course_id`, `assignment_id` (composite FK `(assignment_id, course_id)` → `assignments`, `ON DELETE CASCADE`), `kind`, `version` (≥ 1, UNIQUE per assignment), `created_by`, `created_at`, `retired_at`; partial UNIQUE index: one current scheme per assignment; `UNIQUE (id, assignment_id)` |
+| `marking_criteria` (new) | `scheme_id` (`ON DELETE CASCADE`), `position`, `title` (1–200 chars), `description` (≤ 2000), `max_score` (guides only, > 0, whole or half); `UNIQUE (id, scheme_id)` |
+| `marking_levels` (new) | `criterion_id` (`ON DELETE CASCADE`), `position`, `description` (1–500 chars), `points` (≥ 0, whole or half); `UNIQUE (id, criterion_id)` |
+| `marking_results` (new) | PK `(submission_id, criterion_id)`; `scheme_id`; `level_id` or `score` (exactly one); `comment` (≤ 2000). Composite FKs: `(criterion_id, scheme_id)` → criteria, `(level_id, criterion_id)` → levels, `(submission_id, scheme_id)` → `submissions (id, marking_scheme_id)`; all RESTRICT |
+| `marking_events` (new) | `submission_id` (RESTRICT), `from_state`, `to_state`, `changed_by` (RESTRICT), `created_at`; append-only |
+| `assignments` | + `marking_workflow boolean NOT NULL DEFAULT false`; CHECK: not together with `group_set_id` |
+| `submissions` | + `marking_scheme_id` (composite FK `(marking_scheme_id, assignment_id)` → `marking_schemes (id, assignment_id)`, RESTRICT), + `marking_state NOT NULL DEFAULT 'not_marked'`, + `marking_state_by` (FK users), + `marking_state_at`; `UNIQUE (id, marking_scheme_id)` (target of the results FK) |
+
+**Rules enforced by the database:**
+- A scheme belongs to an assignment of the same course; a submission's scheme belongs to the submission's own assignment; a result's criterion belongs to the result's scheme, its level to its criterion, and its scheme is the one the submission is marked with (composite FKs). A submission can't switch scheme while it still has results of the old one.
+- Rubric results name a level and no score; guide results name a score between 0 and the criterion's maximum and no level (trigger).
+- Criteria and levels are never updated; none can be added to or deleted from a scheme that is retired or that any submission has been marked with; a scheme's identity (assignment, kind, version, author) never changes and it can only be retired once (triggers). A used scheme, criterion or level can't be deleted (FKs RESTRICT).
+- A scheme or the workflow can't be put on a group assignment, and an assignment with a current scheme can't become a group assignment (CHECK + triggers).
+- A new submission starts `not_marked`. The state changes only while the assignment's workflow is on and the change names who made it; `ready_for_release` and `released` need a grade; `released` is reached only from `ready_for_release`; a released submission stays released. Every change is written to `marking_events` by a trigger (append-only).
+- The workflow can't be switched off while a graded submission is unreleased (that would show students marks nobody released).
+
+**Not enforced by the database (server):** that the grade equals the (scaled) sum of the results (written together in one transaction by the app); that every criterion of the scheme has a result; that `released` is set only by staff with `course.manage`; that a scheme has at least one criterion and a rubric criterion at least one level.
+
+**Rollback.** Discards every scheme, per-criterion result and workflow history; grades stay (take a backup first).
+
+```sql
+DROP TRIGGER marking_events_append_only ON marking_events;
+DROP TRIGGER submissions_marking_state_log ON submissions;
+DROP TRIGGER submissions_marking_state_rules ON submissions;
+DROP TRIGGER assignments_marking_workflow_rules ON assignments;
+DROP TRIGGER assignments_group_set_no_scheme ON assignments;
+DROP TRIGGER marking_results_rules ON marking_results;
+DROP TRIGGER marking_levels_frozen ON marking_levels;
+DROP TRIGGER marking_criteria_frozen ON marking_criteria;
+DROP TRIGGER marking_schemes_rules ON marking_schemes;
+DROP FUNCTION eduwave_marking_scheme_rules(), eduwave_marking_criteria_frozen(), eduwave_marking_levels_frozen(),
+  eduwave_marking_result_rules(), eduwave_marking_state_rules(), eduwave_marking_state_log(), eduwave_marking_workflow_rules(),
+  eduwave_assignment_group_set_no_scheme(), eduwave_marking_scheme_used(uuid);
+DROP TABLE marking_events, marking_results;
+ALTER TABLE submissions DROP CONSTRAINT submissions_marking_scheme_fk, DROP CONSTRAINT submissions_id_scheme_unique,
+  DROP COLUMN marking_scheme_id, DROP COLUMN marking_state, DROP COLUMN marking_state_by, DROP COLUMN marking_state_at;
+ALTER TABLE assignments DROP CONSTRAINT assignments_marking_workflow_check, DROP COLUMN marking_workflow;
+DROP TABLE marking_levels, marking_criteria, marking_schemes;
+DROP TYPE marking_state, marking_scheme_kind;
+-- then remove 0010 from drizzle.__drizzle_migrations and drizzle/meta/_journal.json
 ```
 
 ### Plan for `0009_groups` (Phase 4, written before the change)
@@ -422,6 +483,8 @@ These hold even if application code has a bug, or someone edits the database by 
 | Every override and removal is written to an append-only history; overrides with history can't be deleted; an assignment's maximum can't drop below an override | Trigger → `grade_override_events`; append-only trigger; `ON DELETE RESTRICT`; trigger on `assignments` |
 | Completion rules, views, restrictions, conditions and course-completion requirements name an activity (or section) of the same course and of the stated kind; conditions fit the activity kind and their shape matches their kind (4.7) | Triggers (`eduwave_activity_kind()`); CHECKs; composite FK condition → restriction |
 | Restrictions can't form a cycle (conditions + "activity needs its section"); a course completion is recorded once and can't change; deleting an activity or section removes what points at it (4.7) | Triggers on `access_conditions` (advisory lock), append-only trigger, cleanup triggers |
+| A rubric or marking guide belongs to an assignment of the same course; at most one current scheme per assignment; criteria and levels are never updated and a used or retired scheme can't gain or lose any; a result's criterion, level and scheme match each other and the scheme the submission is marked with; rubric results name a level, guide scores are 0..max in half points; no scheme or workflow on a group assignment (4.9) | Composite FKs, partial unique index, CHECKs, triggers on `marking_schemes`, `marking_criteria`, `marking_levels`, `marking_results`, `assignments` |
+| Marking workflow: a new submission starts not marked; states change only with the workflow on and name who made the change; ready/released need a grade; released only from ready and final; every change is written to an append-only history; the workflow can't be switched off while a graded submission is unreleased (4.9) | Triggers on `submissions` → `marking_events`; append-only trigger; trigger on `assignments` |
 
 ## Transactions and locking
 
@@ -448,6 +511,8 @@ These hold even if application code has a bug, or someone edits the database by 
 | Course total | Per course (`courses.grade_total_method`): `points` (default) = earned ÷ possible over counted items; `weighted` = Σ(category weight × category %) ÷ Σ(weights of categories with counted items). Uncategorised items aren't allowed in weighted mode (refused on the server). |
 | Overrides | A row in `grade_overrides` replaces the value one item counts with (or the course total/letter) for one student; the student's work is unchanged. History in `grade_override_events` (trigger, append-only). |
 | Release | `grades_released` per assignment/quiz (default true). Students' views drop unreleased items' values before rendering; staff views and exports are unchanged. |
+| Rubrics and marking guides (4.9) | Grade = sum of the chosen levels (rubric) or scores (guide). If the scheme's maximum differs from the assignment's maximum points: sum ÷ scheme maximum × maximum points, rounded to the nearest whole point, halves up (`scaledGrade` in `src/lib/marking.ts`). Rubrics and their points are each course's own choice (D4 open). |
+| Marking workflow and release (4.9) | Optional per assignment (default off). A student sees an assignment's grade, rubric/guide results, feedback and feedback files only if the item's grades are released **and** (the workflow is off **or** their submission is `released`). In the student gradebook an unreleased submission's cell is "unreleased" (no value, not counted, its override left out); completion and grade conditions ignore it until released. |
 
 ## Backup and restore
 

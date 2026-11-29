@@ -534,6 +534,8 @@ export const assignments = pgTable(
     gradesReleased: boolean().notNull().default(true),
     // Group submission (4.8): one submission per group of this set. NULL = individual (pre-4.8).
     groupSetId: uuid(),
+    // Marking workflow (4.9): per-submission states and release. false = the pre-4.9 behaviour.
+    markingWorkflow: boolean().notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -546,6 +548,89 @@ export const assignments = pgTable(
     unique("assignments_id_course_unique").on(t.id, t.courseId),
     check("assignments_points_check", sql`${t.maxPoints} > 0 and ${t.lateDays} >= 0`),
     check("assignments_max_files_check", sql`${t.maxFiles} between 1 and 20`),
+    // 4.9: the marking workflow is for individual assignments only.
+    check("assignments_marking_workflow_check", sql`not ${t.markingWorkflow} or ${t.groupSetId} is null`),
+  ],
+);
+
+/* ============================ marking (4.9) ============================ */
+/*
+ * Rubrics and marking guides. A scheme is versioned: criteria and levels are never updated,
+ * and a scheme that any submission was marked with is frozen (editing it retires it and
+ * creates version N+1), so every grade keeps the version it was marked with. Triggers in
+ * drizzle/0010_marking.sql. See docs/DATABASE.md ("Plan for 0010").
+ */
+
+export const markingSchemeKindEnum = pgEnum("marking_scheme_kind", ["rubric", "guide"]);
+export const markingStateEnum = pgEnum("marking_state", ["not_marked", "in_marking", "in_review", "ready_for_release", "released"]);
+
+/** Whole or half points (rubric levels, guide maxima and scores). */
+const halfPoints = (c: AnyPgColumn) => sql`${c} * 2 = floor(${c} * 2)`;
+
+export const markingSchemes = pgTable(
+  "marking_schemes",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: uuid().notNull(),
+    assignmentId: uuid().notNull(),
+    kind: markingSchemeKindEnum().notNull(),
+    version: integer().notNull().default(1),
+    createdBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    // NULL = the assignment's current scheme; set when replaced or removed after use.
+    retiredAt: ts(),
+  },
+  (t) => [
+    foreignKey({ name: "marking_schemes_assignment_same_course_fk", columns: [t.assignmentId, t.courseId], foreignColumns: [assignments.id, assignments.courseId] }).onDelete("cascade"),
+    unique("marking_schemes_assignment_version_unique").on(t.assignmentId, t.version),
+    unique("marking_schemes_id_assignment_unique").on(t.id, t.assignmentId),
+    uniqueIndex("marking_schemes_one_current_idx").on(t.assignmentId).where(sql`${t.retiredAt} is null`),
+    check("marking_schemes_version_check", sql`${t.version} >= 1`),
+  ],
+);
+
+export const markingCriteria = pgTable(
+  "marking_criteria",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    schemeId: uuid()
+      .notNull()
+      .references(() => markingSchemes.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    title: text().notNull(),
+    description: text(),
+    // Marking guides only: the most this criterion can score.
+    maxScore: doublePrecision(),
+  },
+  (t) => [
+    index().on(t.schemeId),
+    unique("marking_criteria_id_scheme_unique").on(t.id, t.schemeId),
+    check("marking_criteria_position_check", sql`${t.position} >= 0`),
+    check("marking_criteria_title_check", sql`length(btrim(${t.title})) between 1 and 200`),
+    check("marking_criteria_description_check", sql`${t.description} is null or length(${t.description}) <= 2000`),
+    check("marking_criteria_max_check", sql`${t.maxScore} is null or (${t.maxScore} > 0 and ${t.maxScore} <= 1000 and ${halfPoints(t.maxScore)})`),
+  ],
+);
+
+export const markingLevels = pgTable(
+  "marking_levels",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    criterionId: uuid()
+      .notNull()
+      .references(() => markingCriteria.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    description: text().notNull(),
+    points: doublePrecision().notNull(),
+  },
+  (t) => [
+    index().on(t.criterionId),
+    unique("marking_levels_id_criterion_unique").on(t.id, t.criterionId),
+    check("marking_levels_position_check", sql`${t.position} >= 0`),
+    check("marking_levels_description_check", sql`length(btrim(${t.description})) between 1 and 500`),
+    check("marking_levels_points_check", sql`${t.points} >= 0 and ${t.points} <= 1000 and ${halfPoints(t.points)}`),
   ],
 );
 
@@ -601,10 +686,21 @@ export const submissions = pgTable(
     groupSubmissionId: uuid().references(() => groupSubmissions.id, { onDelete: "restrict" }),
     // ... and whether this member's grade was set individually (otherwise it is the group's grade).
     individualGrade: boolean().notNull().default(false),
+    // 4.9: the rubric/guide version the current grade was marked with (NULL = points only).
+    markingSchemeId: uuid(),
+    // 4.9 marking workflow (ignored while the assignment's workflow is off); history in marking_events.
+    markingState: markingStateEnum().notNull().default("not_marked"),
+    markingStateBy: uuid().references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    markingStateAt: ts(),
   },
   (t) => [
     // One submission per student per assignment (resubmitting updates it).
     unique().on(t.assignmentId, t.studentId),
+    // The scheme belongs to this submission's own assignment.
+    foreignKey({ name: "submissions_marking_scheme_fk", columns: [t.markingSchemeId, t.assignmentId], foreignColumns: [markingSchemes.id, markingSchemes.assignmentId] }),
+    // Target of marking_results' FK: results always belong to the scheme the submission is marked with.
+    unique("submissions_id_scheme_unique").on(t.id, t.markingSchemeId),
+    index().on(t.markingSchemeId),
     index().on(t.studentId),
     index().on(t.fileId),
     index().on(t.groupSubmissionId),
@@ -703,6 +799,52 @@ export const gradeEvents = pgTable(
     index().on(t.graderId),
     check("grade_events_reason_check", sql`${t.reason} is null or length(${t.reason}) <= 1000`),
   ],
+);
+
+/**
+ * Per-criterion results of a submission's current marking (4.9): the chosen level (rubric)
+ * or the score (guide), with an optional comment. Re-marking replaces them; the grade
+ * history stays in grade_events.
+ */
+export const markingResults = pgTable(
+  "marking_results",
+  {
+    submissionId: uuid().notNull(),
+    schemeId: uuid().notNull(),
+    criterionId: uuid().notNull(),
+    levelId: uuid(),
+    score: doublePrecision(),
+    comment: text(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.submissionId, t.criterionId] }),
+    index().on(t.schemeId),
+    index().on(t.levelId),
+    foreignKey({ name: "marking_results_submission_scheme_fk", columns: [t.submissionId, t.schemeId], foreignColumns: [submissions.id, submissions.markingSchemeId] }),
+    foreignKey({ name: "marking_results_criterion_scheme_fk", columns: [t.criterionId, t.schemeId], foreignColumns: [markingCriteria.id, markingCriteria.schemeId] }),
+    foreignKey({ name: "marking_results_level_criterion_fk", columns: [t.levelId, t.criterionId], foreignColumns: [markingLevels.id, markingLevels.criterionId] }),
+    check("marking_results_one_value_check", sql`num_nonnulls(${t.levelId}, ${t.score}) = 1`),
+    check("marking_results_score_check", sql`${t.score} is null or (${t.score} >= 0 and ${halfPoints(t.score)})`),
+    check("marking_results_comment_check", sql`${t.comment} is null or length(${t.comment}) <= 2000`),
+  ],
+);
+
+/** Every marking-state change (4.9), kept forever. Written by a trigger (0010), append-only. */
+export const markingEvents = pgTable(
+  "marking_events",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    submissionId: uuid()
+      .notNull()
+      .references(() => submissions.id, { onDelete: "restrict" }),
+    fromState: markingStateEnum().notNull(),
+    toState: markingStateEnum().notNull(),
+    changedBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.submissionId, t.createdAt), index().on(t.changedBy)],
 );
 
 /* ============================ question bank ============================ */
