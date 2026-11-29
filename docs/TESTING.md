@@ -7,7 +7,7 @@ All tests use free tools: Playwright driving an installed browser (Edge by defau
 | Command | What it proves | Checks |
 |---|---|---|
 | `npm run lint`, `npm run typecheck`, `npm run build` | Static correctness; the production build compiles | n/a |
-| `npm run test:unit` | Pure logic: grade bands and rounding, totals, submission windows, quiz timing and grace, shuffling, upload validation (PDF, OOXML, WebP, text), download disposition, CSV formula escaping and filenames, course-staff capabilities, attendance arithmetic (policy passed in, never assumed); question types (answer checking per type, all-or-nothing multiple answer, short-answer normalisation, numerical tolerance), attempt scoring, grading methods, question validation, random-slot picks, reading typed numbers (commas only as digit grouping: `1,024` is 1024, `1,5` is refused) (`tests/unit/questions.test.ts`) | 65 |
+| `npm run test:unit` | Pure logic: grade bands and rounding, totals, submission windows, quiz timing and grace, shuffling, upload validation (PDF, OOXML, WebP, text), download disposition, CSV formula escaping and filenames, course-staff capabilities, attendance arithmetic (policy passed in, never assumed); question types (answer checking per type, all-or-nothing multiple answer, short-answer normalisation, numerical tolerance), attempt scoring, grading methods, question validation, random-slot picks, reading typed numbers (commas only as digit grouping: `1,024` is 1024, `1,5` is refused) (`tests/unit/questions.test.ts`); design tokens: WCAG contrast of every colour pairing in both themes, colour-vision distances, course-colour remapping, `globals.css` matches `src/lib/tokens.json` (`tests/unit/tokens.test.ts`) | 75 |
 | `npm run test:db` | Database-enforced integrity (cross-course and cross-quiz references, value ranges, grade limits, frozen answers and questions, completion-tick validity, append-only history, RESTRICT deletes, attendance enrolment check, history and one-open-request rule; question bank: answer kind matches the question type, attempt numbers within the maximum and never renumbered, RESTRICT refusals recognised by the app, correlated counts bound to the outer row) plus **real concurrency** between answer saving and finalisation | 74 |
 | `npm run test:e2e` | Full course lifecycle for all three roles, plus core security (headers, redirects, cross-user access, grading limits, deactivation, lockout) | 42 |
 | `npm run test:stability` | Data safety: graded work can't be deleted, edit rules, the quiz timer auto-submits, abandoned attempts are closed, email delivery, malformed URLs | 15 |
@@ -16,7 +16,9 @@ All tests use free tools: Playwright driving an installed browser (Edge by defau
 | `npm run test:attendance` | Phase 3: no minimum assumed by default; seeded percentages; a section-limited sheet lists only that section; saving; a configured minimum flags students; the student's view and correction request; approval and notification; CSV export; **crafted Server Action calls** by a student (marking) and a TA (deciding a correction) are refused | 12 |
 | `npm run test:qbank` | Phase 3 (4.4): question bank (categories with question counts, every question type, tags and filters, department sharing and copying), typed quiz builder with random-question slots, opening times, multiple attempts and grading methods (also changed after students started), answer-key reveal only after the deadline (waits ~4 minutes), gradebook and CSV, a typed number the quiz runner refuses (`2,5`) is never silently dropped on Finish; **crafted Server Action calls** by a TA, a student and another department's instructor are refused | 68 |
 | `npm run test:qbank-attacks` | Adversarial 4.4 checks on an **untouched seed**: every new or changed action replayed by a student, the TA, an instructor and an HOD of another department and a signed-out visitor, judged by effect; answer-key leaks in page source and RSC payload; server-side grading edges (numerical input such as `1,024`); a numerical answer the runner refuses (`3,5`, or `3,75` after a saved `3.5`) stops Submit with a message instead of being dropped or replaced by the old value; the builder's "Correct value" reads `1,024` as 1024, like the student's box; parallel attempt starts and double submits; editing a started quiz's details | 84 |
-| `npm run test:a11y` | axe-core WCAG 2.1 A/AA scan of about 30 pages × 3 roles × light and dark theme, including the Attendance tab, the attendance sheet, the question bank and the quiz builder | 0 violations |
+| `npm run test:a11y` | axe-core WCAG 2.0/2.1/2.2 A/AA scan of about 30 pages × 3 roles × light and dark theme, including the Attendance tab, the attendance sheet, the question bank and the quiz builder, plus the student dashboard, course, assignment, quiz, grades and calendar at 360 px; then `tests/a11y-extra.mjs`: no horizontal scroll at 320 px with WCAG 1.4.12 text spacing and a Hindi pseudo-locale, no clipped focus rings, focus not hidden at 683 × 384 and 320 × 256, no looping or long animations under reduced motion (known pre-existing findings go in `tests/a11y-baseline.json`, empty today; `A11Y_EXTRA=0` skips these) | 0 violations, 0 findings |
+| `npm run lint:design` | Design-system guard (`scripts/check-on-colour.mjs`): no `text-white` on fills, no inline course colours, square course chips | n/a |
+| `npm run test:perf` | Not a gate: LCP, CLS, transfer and font bytes on a throttled phone profile (4 Mbps, 114 ms RTT, 4x CPU), median of 3 cold loads; compare before and after visual changes | n/a |
 
 ## Running locally
 
@@ -35,6 +37,19 @@ npm run test:qbank-attacks && npm run test:a11y
 ```
 
 The suites up to `test:qbank` run in that order against one database. Each creates its own users and courses with unique names, so they can be re-run. `test:qbank-attacks` expects the untouched seed (`test:qbank` adds to the CS201 bank), so CI restarts the server on a fresh database before it.
+
+## Results, 4.5.0 redesign phases 0-1a (2026-11-29, Windows 11, Node 22, Edge, branch `p3-design`, developer run, not QA)
+
+| Check | Result |
+|---|---|
+| lint, `lint:design`, `typecheck`, production build (`.next` deleted first; new tokens found in the built CSS) | pass |
+| test:unit | 75/75 (65 + 10 token tests) |
+| test:a11y (fresh seed): axe WCAG 2.2 AA, light/dark, 1366 px + 360 px; extra checks | 0 violations; 0 findings |
+| test:e2e (fresh seed) | 42/42 |
+| test:qbank (fresh seed, quiz result page changed) | 68/68 |
+| **Baseline, UI before the redesign** (`47e7fde` source with the new test files, fresh seed): test:a11y | axe: 1 blocking rule (`target-size`, calendar chips); extra checks: 171 failures (26 reflow, 85 focus-clip, 60 reduced-motion), 4 advisory |
+
+Not run for this round: test:db (no database change), test:stability, test:security, test:institution, test:attendance, test:qbank-attacks, GitHub Actions, PostgreSQL. Not automated and not yet done: the manual keyboard, NVDA, TalkBack, Edge Contrast-theme and Android font-scale passes.
 
 ## Results, 4.4.0 QA fix round 2 (2026-11-29, Windows 11, Node 22, Edge, branch `p3-integration`)
 

@@ -31,6 +31,13 @@ These can't be inferred and must not be invented. Work proceeds behind **configu
 | Remove dead code (A-05); remove gradient swatches (A-06); fix AI prompts (A-07) | **Done**, 2026-11-27 |
 | Unit tests for pure logic (A-04) | **Done**: `npm run test:unit` (21), in CI |
 
+## Redesign: "Bright Notebook" (runs alongside Phase 3; visual only, no migrations)
+
+| Item | Status |
+|---|---|
+| Phase 0 cheap defects, 0.5 accessibility baseline (WCAG 2.2 AA, reflow/focus/motion checks), 1a tokens and on-colour migration | **Built** on `p3-design`, 2026-11-29, not yet in QA (`CHANGELOG.md` 4.5.0, `DESIGN_SYSTEM.md`) |
+| 1b type scale, radius, tints; 2 dashboard, course page, navigation; 3 quiz, assignment, grades, calendar; 4 sign-in, landing, instructor; 5 Calm setting (cookie), Save-Data | Planned |
+
 ## Phase 2: institutional foundation (next)
 
 **Proposed data model.** Every change is additive: new tables and nullable foreign keys, back-filled, with nothing dropped.

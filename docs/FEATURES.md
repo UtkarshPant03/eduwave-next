@@ -208,11 +208,11 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 
 | ID | Feature | Tier | Status | Acceptance criteria |
 |---|---|---|---|---|
-| UI-01 | Responsive layout | Core | ✅ | No horizontal scrolling at 390 px width; mobile navigation drawer. |
+| UI-01 | Responsive layout | Core | ✅ | No horizontal scrolling at 390 px width; mobile navigation drawer. Since 4.5 (redesign): no horizontal page scroll at 320 px even with WCAG 1.4.12 text spacing and longer (Hindi) labels; course tabs fit on phones as a segmented control. |
 | UI-02 | Light / dark / system theme | Standard | ✅ | No flash of wrong theme on load. |
 | UI-03 | Loading states | Standard | ✅ | Skeletons on every navigation; no blank screens. |
 | UI-04 | Toasts & inline form errors | Standard | ✅ | Form input kept when validation fails. |
-| UI-05 | Accessibility basics | Core | ✅ | Labels on every input, keyboard reachable controls, visible focus, ARIA on custom widgets, colour never the only signal. An automated axe-core scan of every main page (light **and** dark theme) finds no WCAG 2.1 A/AA violations. |
+| UI-05 | Accessibility basics | Core | ✅ | Labels on every input, keyboard reachable controls, visible focus, ARIA on custom widgets, colour never the only signal. An automated axe-core scan of every main page (light **and** dark theme) finds no WCAG 2.1 A/AA violations. Since 4.5: the scan uses WCAG 2.2 AA too and covers the main student pages at 360 px; extra automated checks for reflow with text spacing, clipped focus rings, focus hidden when zoomed and reduced motion; every colour pairing is contrast-tested in both themes (`docs/DESIGN_SYSTEM.md`). |
 | UI-06 | Charts with accessible fallbacks | Standard | ✅ | Every chart has a table view or text equivalent. |
 | UI-07 | Breadcrumbs & clear navigation | Standard | ✅ | |
 | UI-08 | Internationalisation (Hindi/regional languages) | Advanced | ⬜ | |
@@ -330,6 +330,7 @@ Add a row whenever a feature's status changes. Newest first.
 
 | Date | Version | Change | Feature IDs |
 |---|---|---|---|
+| 2026-11-29 | 4.5 (in progress) | Redesign "Bright Notebook", phases 0-1a: new colour tokens with dark-mode-safe text on fills, theme-aware course colours with colour-vision remapping, status pills with icons, WCAG 2.2 AA plus reflow/focus/motion checks, late-window work on the student dashboard, phone tabs and agenda fixes (see docs/CHANGELOG.md, docs/DESIGN_SYSTEM.md) | UI-01, UI-05 |
 | 2026-11-28 | 4.4 | Question bank (categories, tags, department sharing by copy), question types and points, random slots, open date, multiple attempts with grading method. Built, in QA (see docs/CHANGELOG.md) | QZ-11, QZ-12, QZ-15 |
 | 2026-11-27 | 4.3 | Attendance: class sessions, sheets, percentages, configurable minimum, correction requests with approval, append-only history, CSV (see docs/CHANGELOG.md) | SCH-05 |
 | 2026-11-27 | 4.0 | Production hardening: audit, security fixes, database-enforced integrity, transactional quizzes and grading, grade history, production configuration checks, institutional redesign, CI (see docs/CHANGELOG.md) | ADM-12, UI-05, UI-10 |

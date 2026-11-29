@@ -1,5 +1,38 @@
 # Changelog
 
+## 4.5.0 (unreleased)
+
+### Redesign: "Bright Notebook", phases 0, 0.5 and 1a (2026-11-29, branch `p3-design`, not yet in QA)
+
+A visual redesign only: no database migration, and no change to Server Actions, permissions or what data a page loads, except the read-only late-window list on the student dashboard (below). The design system is documented in `DESIGN_SYSTEM.md`.
+
+**Colours and components (phase 1a)**
+- New token set: warm paper background, white surfaces, one cobalt primary for actions, links and focus, a 3:1 input border, status colours as tint + ink + border, a sun yellow used only for "today" in the calendar. Dark mode's primary is light with dark text on it, so filled buttons no longer look disabled.
+- Every `text-white` on a coloured fill (12 places) now uses the fill's "on" colour (`text-on-primary`, `text-on-success`, `text-course-on`, ...). A CI step (`npm run lint:design`) fails on any new `text-white`, any inline course colour and any rounded course chip.
+- Course colours move from inline hex to CSS (`data-course`), so they follow light and dark. The palette was re-tuned for colour-vision deficiency; "violet" is shown as **Magenta** in the colour pickers (the stored value is unchanged). A student who has both a magenta and a sky course sees the later-enrolled one in another colour (display only, staff see the stored colour).
+- Components: buttons are 44 px tall on phones (40 px from 640 px) with a `lg` 48 px size; status badges are pills with an icon and a border and wrap instead of overflowing; new square `CourseChip`; `Progress` is an 8 px bar (with an optional course colour) and replaces the small ring on the quiz result and the assignment score; cards get a light shadow; fields use the 3:1 border.
+- The active sidebar item has a primary bar, tint and bold text; the notification count is primary instead of red; the sign-in brand panel uses the paper panel colour (the university logo will go there once the official files arrive).
+- Focus: a 2 px ring with a 2 px gap on every focusable element (inset inside clipping containers); `::selection` has its own colour; rules for Windows Contrast themes and for viewports under 500 px tall (the app bar stops being sticky).
+- Reduced motion now also stops looping animations (skeleton pulse, spinners) and smooth scrolling.
+
+**Defects fixed (phase 0)**
+- Catalogue descriptions showed raw Markdown; they are now plain text.
+- `StatTile`'s `tone` did nothing; it now colours the icon chip.
+- Catalogue and course cards no longer show dangling "·" separators when a row wraps; course cards put the code on its own line and drop the term.
+- The course grade chip ("O · 90%") no longer splits across lines.
+- Course tabs on phones are a segmented control that wraps, so "Grades" is visible at 320-360 px without scrolling the tab strip.
+- The phone calendar agenda starts at today, with "Show earlier this month"; today is marked with a ring and the word "Today".
+- Gradebook column headings wrap onto two lines instead of being cut to one.
+- The student dashboard's deadline list now includes assignments whose deadline passed but whose late window is still open and that the student hasn't submitted (for example Lab 4 for 24CS1001), with a "Late window open" badge and the closing time. Read-only; the submission rules are unchanged.
+- Button labels may wrap on phones, and the phone app bar shows only the eduWave mark below 400 px, so nothing pushes the page sideways at 320 px.
+
+**Accessibility suite (phase 0.5)**
+- `test:a11y` now uses the WCAG 2.2 AA tags too and also scans the student dashboard, course, assignment, quiz, grades and calendar at 360 px.
+- New `tests/a11y-extra.mjs`, run by `test:a11y`: no horizontal scroll at 320 px with the WCAG 1.4.12 text-spacing overrides and a Hindi pseudo-locale; focus rings not clipped; focus not hidden at 683 x 384 and 320 x 256; no looping or long animations under reduced motion. Pre-existing findings can be listed in `tests/a11y-baseline.json`.
+- **Baseline on the UI before the redesign** (same seed and build steps): axe with `wcag22aa` found 1 blocking rule (target size of the calendar chips, 18.7 px tall, light and dark); the extra checks found 171 failures (26 horizontal-scroll, 85 clipped focus rings in the sidebar and tab list, 60 looping animations under reduced motion) and 4 advisory notes. **After:** 0 axe violations and 0 extra-check findings, so the baseline file is empty.
+- New `tests/unit/tokens.test.ts` (in `test:unit`): every token pairing's WCAG contrast in both themes, colour-vision distances, the remapping, and that `globals.css` matches the token file.
+- New `npm run test:perf`: LCP, CLS, transfer and font bytes on a throttled phone profile (4 Mbps, 114 ms RTT, 4x CPU, 360 x 800, cold cache, median of 3). Measured on this machine before / after: LCP `/login` 668 / 644 ms, `/student` 856 / 700, course 972 / 664, quiz 704 / 608, grades 680 / 624; transfer 233 / 252 KB, 272 / 275, 284 / 284, 257 / 274, 387 / 390 (at most +8%, within the 10% budget); fonts 52.9 KB both; CLS 0. Single-machine numbers, useful only as a comparison.
+
 ## 4.4.0: Phase 3, question bank, question types and attempts (2026-11-28, built, in QA)
 
 **Database (migration `0005_question_bank`, additive)**
