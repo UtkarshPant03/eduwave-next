@@ -90,6 +90,7 @@ systemctl restart eduwave
 | Email (SMTP) | Set `SMTP_HOST`, `SMTP_USER` and `SMTP_PASS`. | Any SMTP server works. |
 | Video (Jitsi) | Self-host Jitsi and set `JITSI_DOMAIN`; add the token and event settings for moderated classes and attendance capture. | See "Self-hosted Jitsi" below. Off by default (public meet.jit.si links). |
 | AI (Ollama) | Set `OLLAMA_URL` **before building**. | The navigation is prerendered at build time. |
+| Whiteboard collaboration (5.1) | Run `npm run relay` and set `WHITEBOARD_RELAY_URL` + `WHITEBOARD_RELAY_SECRET` **before building**. | See "Whiteboard relay" below. Off by default (boards save, no live sync). |
 
 ## Self-hosted Jitsi (live classes with tokens and attendance capture, 5.0)
 
@@ -226,6 +227,81 @@ The plugin then POSTs JSON to `https://lms.example.edu/api/live/events/room/crea
 12. docker-jitsi-meet environment-variable equivalents (not researched).
 13. Other webhook mechanisms, such as 8x8 JaaS's signed webhooks (not researched; they don't apply to a self-hosted Prosody).
 
+## Whiteboard relay (live collaboration on course boards, 5.1)
+
+**Status: built and tested locally** (unit tests run the relay in-process with real Socket.IO clients; one browser smoke run with two users). **Not load-tested**: Socket.IO publishes no per-connection memory figure, so size the relay by trying it with a full class. Why this design: `ARCHITECTURE.md`, "Whiteboard collaboration".
+
+**What it is.** A small Socket.IO server (`npm run relay`, `scripts/whiteboard-relay.ts`) that forwards whiteboard messages between the people on one course board. It stores no board content: boards are saved by the app as before, so restarting the relay only drops open connections (clients reconnect). It runs as its own process because Next.js route handlers can't hold WebSocket connections.
+
+**Without it** (the default), every board works exactly as before: autosave, single-user editing; course boards and class whiteboards too, but others see changes only after reloading.
+
+### Settings
+
+App (`/etc/eduwave/eduwave.env`), **set before `npm run build`**: when the relay has its own origin, the build adds it to the CSP `connect-src`.
+
+```ini
+WHITEBOARD_RELAY_URL=https://board.example.edu     # the relay's public address (origin only, no path)
+WHITEBOARD_RELAY_SECRET=<64 random characters>      # HS256 key for relay tokens; different from the Jitsi secrets
+```
+
+Relay (its own environment file, e.g. `/etc/eduwave/relay.env`, `chmod 600`):
+
+```ini
+WHITEBOARD_RELAY_SECRET=<the same value as the app>
+RELAY_ALLOWED_ORIGINS=https://lms.example.edu       # the app's origin(s), comma-separated; defaults to APP_URL
+RELAY_HOST=127.0.0.1                                # default: only the reverse proxy can reach it
+RELAY_PORT=3010                                     # default
+# RELAY_MAX_MESSAGE_BYTES=2500000   largest single message (a full 2 MB board plus the envelope); above it the socket is closed
+# RELAY_MAX_CONNECTIONS=2000        whole relay
+# RELAY_MAX_PER_BOARD=200           one board
+EDUWAVE_ENV=production                              # requires https origins
+```
+
+Generate the secret with e.g. `openssl rand -hex 32`. Production refuses to start the **app** with only one of the two app settings, a non-https `WHITEBOARD_RELAY_URL`, or a relay secret equal to a Jitsi secret; the **relay** refuses to start without the secret (at least 32 characters) or with non-https origins in production. Rotating the secret: change it in both files and restart both; connected clients reconnect with new tokens within 5 minutes.
+
+### Running it
+
+```ini
+# /etc/systemd/system/eduwave-relay.service
+[Unit]
+Description=eduWave whiteboard relay
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/eduwave
+EnvironmentFile=/etc/eduwave/relay.env
+ExecStart=/usr/bin/npm run relay
+User=eduwave
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```caddyfile
+# Caddy terminates TLS (free certificates) and proxies WebSockets without extra settings.
+board.example.edu {
+  reverse_proxy 127.0.0.1:3010
+}
+```
+
+With Nginx, pass the upgrade headers (`proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`) and raise `proxy_read_timeout` above Socket.IO's ping interval (25 s). Alternatively, serve the relay under the app's own host by proxying only the `/socket.io/` path to `127.0.0.1:3010` and setting `WHITEBOARD_RELAY_URL` to the app's address: then the CSP needs nothing extra. Run **one** relay instance: several instances would need a Socket.IO adapter (Redis or similar) so that people on the same board reach each other; that is not set up. `GET /healthz` answers `ok` for monitoring.
+
+### How it is secured
+
+- **Tokens:** the relay accepts only connections with a token the app signed (HS256, `WHITEBOARD_RELAY_SECRET`) for **one board and one user**, valid 5 minutes, made by the server when the board opens or reconnects (never embedded in a page). Only the course's staff and students enrolled in the published course get one; `edit` is true only for staff and, on collaborative boards, students. The client renews the token over the socket every 3.5 minutes; the relay closes a socket whose token expired, so a board made view-only, or a student who is unenrolled, loses drawing or access within 5 minutes. **Saves are checked by the app on every call**, independently of the relay.
+- **Per event:** the socket is bound to its token's board; naming another board closes it. View-only sockets can't send drawings or cursors. Cursor names come from the token.
+- **Limits:** message size (`RELAY_MAX_MESSAGE_BYTES`), a message rate and byte budget per socket (persistent flooding closes the socket), connection caps. CORS and the WebSocket `Origin` header must match `RELAY_ALLOWED_ORIGINS` (browsers always send it; non-browser clients still need a valid token). Old Engine.IO v3 clients are refused.
+- **Logs:** where it listens, connection counts and refusal reasons. No tokens, user ids, names, board ids or drawings.
+- **Encryption:** drawings travel as JSON over TLS between the browser and the proxy, and in clear between the proxy and the relay on `127.0.0.1`. Excalidraw's own app also encrypts payloads with a per-room key so its relay can't read them; eduWave does not (so the relay can check message shapes). **Whether that is acceptable is a university policy question that has not been decided.**
+
+### Not confirmed (assumptions)
+
+1. Memory and CPU per connection (no published figures; not measured).
+2. Behaviour behind proxies other than Caddy (Nginx settings above are from the Socket.IO and Nginx documentation, not tested here).
+3. That Excalidraw 0.18.1's `restoreElements` behaves as the `master` source we read (`reconcileElements` was checked in the 0.18.1 bundle).
+4. Policy acceptance of TLS-only protection (see Encryption).
+
 ## Production checklist
 
 | Check | Requirement |
@@ -238,6 +314,7 @@ The plugin then POSTs JSON to `https://lms.example.edu/api/live/events/room/crea
 | Server | OS packages are updated, and the database port is not exposed to the internet. |
 | CI | Green on the deployed commit (`.github/workflows/ci.yml`). |
 | Jitsi (if used) | All four `JITSI_*` settings or none; HTTPS for the event endpoint; NTP on both servers; a test class joined by one student and one staff account before term. |
+| Whiteboard relay (if used) | `WHITEBOARD_RELAY_URL` and `WHITEBOARD_RELAY_SECRET` set before the build; the same secret on the relay; relay bound to `127.0.0.1` behind TLS; `RELAY_ALLOWED_ORIGINS` = the app's origin; one instance; a staff and a student account drawing on one board before term. |
 
 ## Not provided (yet)
 

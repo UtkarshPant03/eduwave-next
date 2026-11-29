@@ -1,5 +1,43 @@
 # Changelog
 
+## 5.1.0: Phase 4b, real-time whiteboard collaboration, course boards, whiteboard in class (2026-11-29, built, in QA)
+
+**Live collaboration is off by default.** It needs the new relay process running and two settings (`WHITEBOARD_RELAY_URL`, `WHITEBOARD_RELAY_SECRET`). Without them every board works as before: one person edits and the board saves automatically. Course boards and class whiteboards work in both cases; without the relay, people see each other's changes only after reloading.
+
+**Choosing the relay (`ARCHITECTURE.md`, "Whiteboard collaboration")**
+- Compared Excalidraw's own room server (excalidraw-room) with a Yjs relay (`@y/websocket-server` + `y-excalidraw`, and Hocuspocus) on licence, maintenance, authentication, persistence, resource use and fit with Excalidraw, from the projects' own repositories, npm and documentation (cited there, with what couldn't be confirmed).
+- **Chosen:** an eduWave-owned Socket.IO relay that speaks excalidraw-room's protocol (MIT), with Excalidraw's own `reconcileElements` on the client. It fits Excalidraw 0.18.1's exported APIs, Socket.IO has a documented token-on-connect hook, a view-only user is enforced by dropping one event type, and the relay keeps no board data. Accepted risks: upstream excalidraw-room is unmaintained (last commit 2023-12-15), and merging is per element, so when two people change the same shape at the same moment one change is lost.
+
+**Relay (`npm run relay`, `scripts/whiteboard-relay.ts`, `src/lib/whiteboard/relay.ts`)**
+- A separate Node process (Next.js route handlers can't hold WebSocket connections), listening on `127.0.0.1:3010` by default, to be put behind the reverse proxy with TLS (`DEPLOYMENT.md`, "Whiteboard relay").
+- Accepts only connections that present a **relay token**: HS256, signed by the app with `WHITEBOARD_RELAY_SECRET`, for one board and one user, valid 5 minutes, carrying whether the user may draw. Everything else gets `unauthorized`. The client renews the token over the open socket every 3.5 minutes; a socket whose token runs out is closed, so a changed permission reaches connected clients within 5 minutes.
+- The socket is bound to its token's board: naming any other board closes it (upstream trusts the client's room id on every event). View-only sockets can't send scene updates or cursors. Cursor messages carry the name from the token, not from the client.
+- Limits: one message at most 2.5 MB (`RELAY_MAX_MESSAGE_BYTES`), a message rate and byte budget per socket (persistent flooding closes the socket), at most 2000 connections (`RELAY_MAX_CONNECTIONS`) and 200 per board (`RELAY_MAX_PER_BOARD`). CORS and the WebSocket `Origin` limited to the app's origin; old Engine.IO v3 clients refused; `/healthz` for the proxy.
+- Logs only counts and refusal reasons: no tokens, user ids, names, board ids or drawings.
+- Payloads are plain JSON over TLS, not end-to-end encrypted with a room key as in Excalidraw's own app. **Assumption (a university policy question, not decided):** that TLS to the university's own relay is acceptable for course boards.
+
+**Course boards (migration `0013_course_boards`, additive)**
+- A board can now belong to a course: `boards.course_id` and `boards.student_access` (`view` or `edit`). Staff with `course.manage` create course boards on the Whiteboards page, view-only for students or collaborative (students can draw), and can switch later. All course staff can draw (new capability `board.draw`, TAs included); only `course.manage` renames, deletes, changes student access, links to a live class or publishes a snapshot.
+- Only the course's staff and students enrolled in the **published** course can open a course board; admins can't (not course members). The page, the save action and the relay token all use the same rule (`src/lib/whiteboard/permissions.ts`): a crafted save from a view-only student is refused, and so is a relay update.
+- **What is saved:** each editor's client saves its own already-reconciled scene a moment after a local change, and the save action **merges** it with the stored scene per element under a row lock (higher version wins; equal versions: lower `versionNonce`, as Excalidraw does). Deleted elements are kept as tombstones for 24 hours so a delete isn't undone by a client that hadn't seen it. So a client that missed updates (relay down) can't erase other people's work by saving.
+- **Database rules:** a course board has an access mode and isn't also "shared"; a board never moves to or from a course; a course board is created by a member of that course's staff; a live class links only a board of its own course. Plan and rollback: `DATABASE.md`.
+- **Publish a snapshot:** staff export the board as a PNG and publish it to the course as a material (section of their choice). It goes through the existing material upload, so it is validated like every upload (type, magic bytes, 8 MB) and students are notified as usual.
+
+**Whiteboard inside the class**
+- A live class can have a class whiteboard (a board of its course), chosen when scheduling or on the live class's page. Staff and students see **"Open class whiteboard"** next to the class in the course outline, with the board's own permissions.
+
+**Unchanged:** personal boards (owner edits, autosave, 50 per user, 2 MB) and read-only sharing with a course work exactly as before; course boards are listed separately and don't count towards the personal limit.
+
+**Configuration:** `WHITEBOARD_RELAY_URL` (the relay's public address) and `WHITEBOARD_RELAY_SECRET` (at least 32 characters, different from the Jitsi secrets), both or neither; production refuses a half setup or a non-https URL. When the relay has its own origin, its address is added to the CSP `connect-src` at **build** time, so set `WHITEBOARD_RELAY_URL` before `npm run build`.
+
+**New dependencies:** `socket.io` 4.8.4 and `socket.io-client` 4.8.4 (MIT).
+
+**Tests:** `tests/unit/whiteboard.test.ts` (23 tests): relay tokens verified with `jose` and refused when tampered, expired, for another audience or too long-lived; course-board permissions; the merge of saves; message checks and the rate limiter; configuration rules; and the relay run in-process with real Socket.IO clients (no token, bad or expired token refused; an editor's stroke reaches the others; a view-only client's update is dropped; cursor names come from the token; another board closes the socket; per-board cap; token renewal; health check). **The browser test of SPEC-9 criterion 7 (two browser contexts against a running relay) is not written yet** (QA).
+
+**Seed (CS201, sample data):** "Lecture board: binary search trees" (view only for students) and "Class whiteboard: hashing" (collaborative), linked to the "Doubt-clearing: hashing" live class.
+
+**Verified by Dev 1:** typecheck, lint, build, unit tests, from-scratch migrate + seed, `drizzle-kit generate` reporting no pending change; a scripted check of the database rules on seeded data (moving a board to another course or out of a course, a course board made by a student, missing or extra access mode, a shared course board, a live class linking another course's board or a personal board: all refused; deleting a linked board unlinks the class); a local browser smoke run with the relay (staff and a student on the collaborative board both "Live: 2 people", a rectangle drawn by staff arrives at the student over the relay, both save; a student on the view-only board gets no drawing tools; "Open class whiteboard" in the student's outline). **Not done:** browser test suite, upgrade of a seeded 0012 database, PostgreSQL, a load test of the relay.
+
 ## 5.0.0: Phase 4a, self-hosted Jitsi with JWT, server-side live-class attendance, session history (2026-11-29, built, in QA)
 
 **Off by default (decision D5 is open: there is no university Jitsi server yet).** With no Jitsi token settings, live classes work exactly as before: public meet.jit.si links (or `JITSI_DOMAIN` without tokens), and no participation is captured. **Nothing here was tested against a real Jitsi server**; the token claims, lobby settings and event format come from the official Jitsi documentation and from reading the Prosody plugin source code (sources in `DEPLOYMENT.md`, "Self-hosted Jitsi"). The whole flow was exercised locally with fake events.

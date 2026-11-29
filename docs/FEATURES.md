@@ -210,6 +210,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | TOOL-01 | Personal to-do list with due dates | Standard | ✅ | Optimistic UI updates. |
 | TOOL-02 | Study timer (Pomodoro) | Standard | ✅ | Runs client-side; respects reduced motion. |
 | TOOL-03 | Whiteboards (autosave, share read-only with a course) | Advanced | ✅ | Self-hosted assets (works offline / on campus LAN). |
+| TOOL-06 | Course boards with real-time collaboration (5.1): view-only or collaborative for students, self-hosted relay, class whiteboard linked to a live class, snapshot published to the course | Advanced | 🟡 built, in QA (5.1) | Only course staff and enrolled students open a course board; only permitted people get an edit token; the relay and the save action both refuse a view-only user's writes; without the relay, boards save as before. Off by default (needs `npm run relay` and two settings). |
 | TOOL-04 | AI tutor (local open model) | Advanced | ✅ | Streams replies; hints over answers; rate-limited; hidden if not configured; no student data sent to third parties. |
 | TOOL-05 | Course search / command palette (Ctrl+K) | Standard | ✅ | Only shows courses the user can access. |
 
@@ -341,6 +342,7 @@ Add a row whenever a feature's status changes. Newest first.
 
 | Date | Version | Change | Feature IDs |
 |---|---|---|---|
+| 2026-11-29 | 5.1 | Course boards (view-only or collaborative for students), real-time collaboration through a self-hosted Socket.IO relay with per-board tokens (off until the relay is run), saves merged per element, snapshot published to the course, class whiteboard next to a live class. Built, in QA (see docs/CHANGELOG.md) | TOOL-06 |
 | 2026-11-29 | 5.0 | Self-hosted Jitsi with signed join tokens (off until the university has a server), live-class participation from server events, session history with CSV, attendance proposed from a live class. Built, in QA; never tested with a real Jitsi server (see docs/CHANGELOG.md) | SCH-06 |
 | 2026-11-29 | 4.10 | Pages, folders and labels; quiz review options; quiz overrides and assignment extensions per student or group with history; participation and activity reports with CSV. Built, in QA (see docs/CHANGELOG.md) | CRS-14, CRS-15, QZ-13, QZ-16 |
 | 2026-11-29 | 4.9 | Rubrics and marking guides (versioned, frozen once used, scaling to the assignment's maximum), per-criterion results, optional marking workflow with per-submission release and history. Built, in QA (see docs/CHANGELOG.md) | ASG-09 |
