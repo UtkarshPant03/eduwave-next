@@ -1,4 +1,4 @@
-import { CheckCircle2, ChevronDown, CircleDashed, ClipboardList, ExternalLink, FileText, Folder, FolderOpen, Link2, Lock, NotebookPen, Pencil, ScrollText, Video } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleDashed, ClipboardList, ExternalLink, FileText, Folder, FolderOpen, Link2, Lock, NotebookPen, Pencil, Presentation, ScrollText, Video } from "lucide-react";
 import Link from "next/link";
 import { CompletionToggle } from "@/components/client/completion-toggle";
 import { DeleteActivityButton, SectionControls } from "@/components/client/section-controls";
@@ -55,6 +55,7 @@ export function CourseOutline({
   mode,
   now,
   liveLinks,
+  boardLinks,
   canManage = true,
 }: {
   courseId: string;
@@ -65,6 +66,8 @@ export function CourseOutline({
   now: number;
   /** Join links keyed by live-session id (built on the server: a public Jitsi URL, or eduWave's join route when tokens are configured). */
   liveLinks?: Record<string, string>;
+  /** 5.1: "Open class whiteboard" links keyed by live-session id (only for viewers who may open the board). */
+  boardLinks?: Record<string, string>;
 }) {
   if (sections.length === 0) {
     return <Empty icon={<FolderOpen />}>{mode === "instructor" ? "Add your first section to start building the course." : "Your instructor hasn't published any content yet."}</Empty>;
@@ -160,6 +163,11 @@ export function CourseOutline({
                         </Link>
                       ) : (
                         <div className="flex min-w-0 flex-1 items-center gap-3">{body}</div>
+                      )}
+                      {item.kind === "live" && !item.locked && boardLinks?.[item.id] && (
+                        <Link href={boardLinks[item.id]} prefetch={false} className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-accent hover:bg-surface-2">
+                          <Presentation className="size-3.5" aria-hidden /> Open class whiteboard
+                        </Link>
                       )}
                       {item.locked ? <Badge><Lock /> Not available yet</Badge> : status(item, now, mode)}
                       {mode === "student" && item.manual && (item.kind === "resource" || item.kind === "live") && (

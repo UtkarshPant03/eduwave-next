@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarCheck, Download, Users } from "lucide-react";
+import { CalendarCheck, Download, Presentation, Users } from "lucide-react";
 import { createAttendanceFromLive } from "@/app/actions/live";
+import { setLiveBoard } from "@/app/actions/boards";
 import { ActionForm } from "@/components/action-form";
 import { IntervalList, LiveCaptureNotice, LiveStatus } from "@/components/course/live-history";
 import { Badge, buttonClass, Card, Empty, Field, Input, PageHeader, Select, Table } from "@/components/ui";
 import { db } from "@/db";
-import { courseForInstructor } from "@/lib/access";
+import { courseForInstructor, courseStaffRole } from "@/lib/access";
+import { staffCan } from "@/lib/auth/capabilities";
+import { courseBoardChoices } from "@/lib/data/shared";
 import { requireInstructor } from "@/lib/auth/dal";
 import { attendanceFromLive, liveHistory } from "@/lib/data/live";
 import { formatDateTime, requestTime } from "@/lib/format";
@@ -25,7 +28,9 @@ export default async function LiveHistoryPage({ params }: PageProps<"/instructor
   const live = await db.query.liveSessions.findFirst({ where: (l, { and, eq }) => and(eq(l.id, liveId), eq(l.courseId, course.id)) });
   if (!live) notFound();
   const now = requestTime();
-  const [history, taken] = await Promise.all([liveHistory(live, now), attendanceFromLive(live.id)]);
+  // 5.1: the class whiteboard is chosen by staff who manage the course (not TAs).
+  const canManage = staffCan(await courseStaffRole(user.id, course.id), "course.manage");
+  const [history, taken, boards] = await Promise.all([liveHistory(live, now), attendanceFromLive(live.id), canManage ? courseBoardChoices(course.id) : []]);
   const enabled = attendanceCaptureEnabled();
   const scheduledEnd = live.startsAt.getTime() + live.durationMinutes * 60_000;
   const started = now >= live.startsAt.getTime();
@@ -96,6 +101,26 @@ export default async function LiveHistoryPage({ params }: PageProps<"/instructor
                   </Select>
                 </Field>
               </ActionForm>
+            )}
+          </Card>
+          <Card title="Class whiteboard" icon={<Presentation />} description="A course board that staff and students joining this class can open next to the meeting link, with the board's own permissions.">
+            {live.boardId && (
+              <p className="mb-3 text-sm"><Link href={`/instructor/boards/${live.boardId}`} className="font-medium text-accent hover:underline">Open class whiteboard</Link></p>
+            )}
+            {canManage && boards.length > 0 ? (
+              <ActionForm action={setLiveBoard} submitLabel="Save whiteboard">
+                <input type="hidden" name="liveId" value={live.id} />
+                <Field label="Board">
+                  <Select name="boardId" defaultValue={live.boardId ?? ""}>
+                    <option value="">None</option>
+                    {boards.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+                  </Select>
+                </Field>
+              </ActionForm>
+            ) : canManage ? (
+              <p className="text-sm text-muted">This course has no course boards yet. Create one under <Link href="/instructor/boards" className="text-accent hover:underline">Whiteboards</Link>.</p>
+            ) : (
+              !live.boardId && <p className="text-sm text-muted">No whiteboard linked.</p>
             )}
           </Card>
           {taken.length > 0 && (

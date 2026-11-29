@@ -25,6 +25,7 @@ import { gradebook } from "@/lib/data/gradebook";
 import { db } from "@/db";
 import { formatDate, formatRelative, requestTime } from "@/lib/format";
 import { liveLinksFor } from "@/lib/jitsi/server";
+import { courseBoardChoices } from "@/lib/data/shared";
 import { ACCEPT_ATTR } from "@/lib/uploads";
 import { routeIds } from "@/lib/route-ids";
 
@@ -45,7 +46,7 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
   const canEditGrades = user.role === "admin" || staffCan(myRole, "grade.edit");
   const canViewGrades = user.role === "admin" || staffCan(myRole, "grade.view");
   const now = requestTime();
-  const [outline, sections, participants, fullBook, live, staff, groupOptions, filterMembers] = await Promise.all([
+  const [outline, sections, participants, fullBook, live, staff, groupOptions, filterMembers, boards] = await Promise.all([
     courseOutline(course.id),
     listSections(course.id),
     courseParticipants(course.id),
@@ -54,10 +55,13 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
     courseStaffList(course.id),
     groupChoices(course.id),
     groupFilter ? groupMemberIds(course.id, groupFilter) : null,
+    canManage ? courseBoardChoices(course.id) : [],
   ]);
   const book = filterMembers ? { ...fullBook, rows: fullBook.rows.filter((r) => filterMembers.has(r.student.id)) } : fullBook;
   // Configured Jitsi (5.0): only course staff get a join token, so admins get no link.
   const liveLinks = liveLinksFor(live, user.name, now, myRole != null);
+  // 5.1: class whiteboards, for course staff only (admins are not course members: no link).
+  const boardLinks: Record<string, string> = myRole != null ? Object.fromEntries(live.flatMap((l) => (l.boardId ? [[l.id, `/instructor/boards/${l.boardId}`]] : []))) : {};
   const label = (Icon: typeof Users, text: string, n?: number) => (
     <>
       <Icon className="size-4" /> {text} {n != null && <span className="rounded-full bg-surface-2 px-1.5 text-[11px] tabular-nums">{n}</span>}
@@ -119,7 +123,7 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
             label: label(LayoutList, "Content"),
             content: (
               <div className="grid gap-6 xl:grid-cols-[1fr_24rem] [&>*]:min-w-0">
-                <CourseOutline courseId={course.id} sections={outline} mode="instructor" canManage={canManage} now={now} liveLinks={liveLinks} />
+                <CourseOutline courseId={course.id} sections={outline} mode="instructor" canManage={canManage} now={now} liveLinks={liveLinks} boardLinks={boardLinks} />
                 {canManage && (
                 <div className="space-y-6">
                   <Card title="Add section" icon={<FolderPlus />}>
@@ -136,7 +140,7 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
                     <ContentItemForm courseId={course.id} sections={sections} accept={ACCEPT_ATTR} />
                   </Card>
                   <Card title="Schedule live class" icon={<Video />}>
-                    <LiveForm courseId={course.id} sections={sections} />
+                    <LiveForm courseId={course.id} sections={sections} boards={boards} />
                   </Card>
                 </div>
                 )}

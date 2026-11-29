@@ -917,6 +917,8 @@ const liveInput = z.object({
   title: z.string().trim().min(1, "Enter a topic.").max(160),
   startsAt: isoDate("Choose a start time."),
   durationMinutes: z.coerce.number().int().min(10).max(240),
+  // 5.1: optional class whiteboard, a board of this course.
+  boardId: optionalUuid,
 });
 
 export async function scheduleLive(input: z.input<typeof liveInput>): Promise<FormState> {
@@ -925,6 +927,10 @@ export async function scheduleLive(input: z.input<typeof liveInput>): Promise<Fo
   const { course } = await ownCourse(parsed.data.courseId);
   const live = parsed.data;
   if (live.startsAt.getTime() < Date.now() - 5 * 60_000) return { error: "The start time is in the past." };
+  const boardId = live.boardId;
+  if (boardId && !(await db.query.boards.findFirst({ where: (b, { and, eq }) => and(eq(b.id, boardId), eq(b.courseId, course.id)), columns: { id: true } }))) {
+    return { error: "Choose a board of this course as the class whiteboard." };
+  }
   // Long random room name: Jitsi rooms are public to anyone who knows the name. Lower case
   // (5.0): Jitsi lower-cases room names, and tokens and server events use that form.
   const room = `eduwave-${randomBytes(12).toString("hex")}`;

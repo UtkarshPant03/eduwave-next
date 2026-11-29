@@ -45,6 +45,8 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
   const items = outline.flatMap((s) => s.items).filter((i) => i.resourceKind !== "label");
   const progress = items.length ? (items.filter((i) => i.done).length / items.length) * 100 : 0;
   const liveLinks = liveLinksFor(live, user.name, now);
+  // 5.1: class whiteboards (course boards: every enrolled student of the published course may open them).
+  const boardLinks: Record<string, string> = Object.fromEntries(live.flatMap((l) => (l.boardId ? [[l.id, `/student/boards/${l.boardId}`]] : [])));
   const mine = book.rows[0];
 
   return (
@@ -58,7 +60,7 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
             label: <><LayoutList className="size-4" /> Content</>,
             content: (
               <div className="grid gap-6 xl:grid-cols-[1fr_20rem] [&>*]:min-w-0">
-                <CourseOutline courseId={course.id} sections={outline} mode="student" now={now} liveLinks={liveLinks} />
+                <CourseOutline courseId={course.id} sections={outline} mode="student" now={now} liveLinks={liveLinks} boardLinks={boardLinks} />
                 <div className="space-y-6">
                   {completion.configured && (
                     <Card

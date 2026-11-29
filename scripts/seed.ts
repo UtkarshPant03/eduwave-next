@@ -433,6 +433,33 @@ async function main() {
       { courseId: prob.id, title: "Problem-solving session", startsAt: at(6, 15, 0), durationMinutes: 60, room: room() },
     ]);
 
+    // 5.1: two CS201 course boards (SAMPLE content): a view-only lecture board and a collaborative
+    // board linked to the "Doubt-clearing: hashing" live class as its class whiteboard.
+    const shape = (id: string, type: "rectangle" | "ellipse" | "text", x: number, y: number, extra: Record<string, unknown> = {}) => ({
+      id, type, x, y, width: 160, height: 70, angle: 0, strokeColor: "#1e1e1e", backgroundColor: "transparent", fillStyle: "solid",
+      strokeWidth: 2, strokeStyle: "solid", roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: 1,
+      version: 1, versionNonce: 1, isDeleted: false, boundElements: null, updated: now, link: null, locked: false, ...extra,
+    });
+    const label = (id: string, x: number, y: number, text: string) =>
+      shape(id, "text", x, y, { width: 10 * text.length, height: 25, text, originalText: text, fontSize: 20, fontFamily: 5, textAlign: "left", verticalAlign: "top", containerId: null, autoResize: true, lineHeight: 1.25 });
+    const [, hashingBoard] = await tx
+      .insert(schema.boards)
+      .values([
+        {
+          ownerId: meera.id, courseId: ds.id, studentAccess: "view" as const, title: "Lecture board: binary search trees",
+          scene: { elements: [shape("seed-bst-root", "ellipse", 200, 40), label("seed-bst-root-label", 255, 62, "50"), shape("seed-bst-left", "ellipse", 60, 180), label("seed-bst-left-label", 115, 202, "30"), shape("seed-bst-right", "ellipse", 340, 180), label("seed-bst-right-label", 395, 202, "70")] },
+        },
+        {
+          ownerId: meera.id, courseId: ds.id, studentAccess: "edit" as const, title: "Class whiteboard: hashing",
+          scene: { elements: [label("seed-hash-title", 40, 20, "h(k) = k mod 7: insert 15, 22, 8"), shape("seed-hash-table", "rectangle", 40, 70, { width: 420, height: 60 })] },
+        },
+      ])
+      .returning({ id: schema.boards.id });
+    await tx
+      .update(schema.liveSessions)
+      .set({ boardId: hashingBoard.id })
+      .where(and(eq(schema.liveSessions.courseId, ds.id), eq(schema.liveSessions.title, "Doubt-clearing: hashing")));
+
     // 5.0: a past CS201 live class with participation as a university Jitsi server would report
     // it (SAMPLE data: no Jitsi server was involved). Shows the session history and the
     // attendance proposal; no attendance has been taken from it yet.
@@ -795,7 +822,7 @@ async function main() {
     );
   });
 
-  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade; Lab 1 with a 3-criterion rubric and 8 rubric-marked submissions; Lab 6 with the marking workflow and submissions in every state; a page, a folder with two files and a label; Quiz 4 with non-default review options; a quiz override and an assignment extension; course activity for the participation reports), live classes (one past CS201 class with sample participation for the session history) and discussions.");
+  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade; Lab 1 with a 3-criterion rubric and 8 rubric-marked submissions; Lab 6 with the marking workflow and submissions in every state; a page, a folder with two files and a label; Quiz 4 with non-default review options; a quiz override and an assignment extension; course activity for the participation reports), live classes (one past CS201 class with sample participation for the session history), two CS201 course boards (one view-only, one collaborative linked to a live class) and discussions.");
 }
 
 main()

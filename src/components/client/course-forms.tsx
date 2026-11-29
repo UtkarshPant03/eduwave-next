@@ -69,7 +69,7 @@ export function ResourceForm({ courseId, sections, accept }: { courseId: string;
 }
 
 /** Schedule a Jitsi live class. Local time is converted to UTC in the browser. */
-export function LiveForm({ courseId, sections }: { courseId: string; sections: Section[] }) {
+export function LiveForm({ courseId, sections, boards = [] }: { courseId: string; sections: Section[]; boards?: { id: string; title: string }[] }) {
   const [error, setError] = useState<string>();
   const [pending, start] = useTransition();
   return (
@@ -87,6 +87,7 @@ export function LiveForm({ courseId, sections }: { courseId: string; sections: S
             title: String(fd.get("title")),
             startsAt: local ? new Date(local).toISOString() : "",
             durationMinutes: Number(fd.get("durationMinutes")),
+            boardId: String(fd.get("boardId") ?? ""),
           });
           if (res?.error) setError(res.error);
           else {
@@ -103,6 +104,14 @@ export function LiveForm({ courseId, sections }: { courseId: string; sections: S
         <Field label="Duration (minutes)"><Input name="durationMinutes" type="number" min={10} max={240} defaultValue={60} required /></Field>
       </div>
       <SectionSelect sections={sections} />
+      {boards.length > 0 && (
+        <Field label="Class whiteboard (optional)" hint="A course board shown as “Open class whiteboard” next to the class.">
+          <Select name="boardId" defaultValue="">
+            <option value="">None</option>
+            {boards.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+          </Select>
+        </Field>
+      )}
       <FormMessage state={{ error }} />
       <div><Button disabled={pending}>{pending ? "Scheduling…" : "Schedule & notify students"}</Button></div>
     </form>

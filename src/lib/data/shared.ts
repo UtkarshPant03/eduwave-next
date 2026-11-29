@@ -6,7 +6,9 @@ import { notFound } from "next/navigation";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "@/lib/auth/dal";
-import { canAccessCourse } from "@/lib/access";
+import { canAccessCourse, courseStaffRole } from "@/lib/access";
+import { staffCan } from "@/lib/auth/capabilities";
+import { type BoardViewer, courseBoardAccess } from "@/lib/whiteboard/permissions";
 import { studentItemAccess } from "./availability";
 
 const { tasks, notifications, boards, users, auditLog, files, enrollments } = schema;
@@ -53,23 +55,105 @@ export async function taughtCourseIds(userId: string) {
   return rows.map((r) => r.id);
 }
 
-/** Boards the user owns, plus boards shared with any course they're enrolled in. */
+/** Personal boards the user owns, plus boards shared with any course they're enrolled in. */
 export async function listBoards(user: CurrentUser) {
   const courseIds = user.role === "student" ? await visibleCourseIds(user.id) : [];
   return db
     .select({ id: boards.id, title: boards.title, updatedAt: boards.updatedAt, ownerId: boards.ownerId, ownerName: users.name, sharedCourseId: boards.sharedCourseId })
     .from(boards)
     .innerJoin(users, eq(boards.ownerId, users.id))
-    .where(courseIds.length ? or(eq(boards.ownerId, user.id), inArray(boards.sharedCourseId, courseIds)) : eq(boards.ownerId, user.id))
+    .where(
+      and(
+        // Course boards (5.1) are listed separately (listCourseBoards): they belong to the course.
+        isNull(boards.courseId),
+        courseIds.length ? or(eq(boards.ownerId, user.id), inArray(boards.sharedCourseId, courseIds)) : eq(boards.ownerId, user.id),
+      ),
+    )
     .orderBy(desc(boards.updatedAt));
 }
 
-export async function getBoardForUser(user: CurrentUser, boardId: string) {
+/**
+ * The course boards (5.1) of every course the user is on the staff of (instructors) or enrolled
+ * in and can see (students: published courses only). Admins: none (not course members).
+ */
+export async function listCourseBoards(user: CurrentUser) {
+  const courseIds = user.role === "student" ? await visibleCourseIds(user.id) : user.role === "instructor" ? await taughtCourseIds(user.id) : [];
+  if (!courseIds.length) return [];
+  return db
+    .select({
+      id: boards.id,
+      title: boards.title,
+      updatedAt: boards.updatedAt,
+      courseId: schema.courses.id,
+      courseCode: schema.courses.code,
+      studentAccess: boards.studentAccess,
+    })
+    .from(boards)
+    .innerJoin(schema.courses, eq(schema.courses.id, boards.courseId))
+    .where(inArray(boards.courseId, courseIds))
+    .orderBy(asc(schema.courses.code), desc(boards.updatedAt));
+}
+
+/** Courses in which the user may create course boards (staff with course.manage). */
+export async function boardCourseChoices(userId: string) {
+  const rows = await db
+    .select({ id: schema.courses.id, code: schema.courses.code, title: schema.courses.title, role: schema.courseStaff.role })
+    .from(schema.courseStaff)
+    .innerJoin(schema.courses, eq(schema.courses.id, schema.courseStaff.courseId))
+    .where(eq(schema.courseStaff.userId, userId))
+    .orderBy(asc(schema.courses.code));
+  return rows.filter((r) => staffCan(r.role, "course.manage"));
+}
+
+/** The course boards of one course, for choosing a live class's whiteboard (staff pages). */
+export function courseBoardChoices(courseId: string) {
+  return db.select({ id: boards.id, title: boards.title }).from(boards).where(eq(boards.courseId, courseId)).orderBy(asc(boards.title));
+}
+
+/**
+ * How the user relates to a course, for course boards (5.1): course staff (with their role),
+ * a student enrolled in the PUBLISHED course, or neither (admins included: not course members).
+ */
+export async function boardViewer(user: CurrentUser, courseId: string): Promise<BoardViewer> {
+  if (user.role === "instructor") {
+    const role = await courseStaffRole(user.id, courseId);
+    return role ? { kind: "staff", role } : { kind: "none" };
+  }
+  if (user.role === "student") {
+    const [row] = await db
+      .select({ id: enrollments.courseId })
+      .from(enrollments)
+      .innerJoin(schema.courses, eq(schema.courses.id, enrollments.courseId))
+      .where(and(eq(enrollments.userId, user.id), eq(enrollments.courseId, courseId), eq(schema.courses.published, true)));
+    return row ? { kind: "student" } : { kind: "none" };
+  }
+  return { kind: "none" };
+}
+
+export type BoardForUser = {
+  board: typeof boards.$inferSelect;
+  /** May not draw or save. */
+  readOnly: boolean;
+  /** Personal board: the owner. Course board: staff with course.manage. */
+  canManage: boolean;
+  /** Set for course boards (5.1). */
+  course: { id: string; code: string; title: string } | null;
+};
+
+/** A board the user may open (else 404), and what they may do with it. */
+export async function getBoardForUser(user: CurrentUser, boardId: string): Promise<BoardForUser> {
   const board = await db.query.boards.findFirst({ where: (b, { eq }) => eq(b.id, boardId) });
   if (!board) notFound();
+  if (board.courseId) {
+    const access = courseBoardAccess(await boardViewer(user, board.courseId), board.studentAccess ?? "view");
+    if (!access.open) notFound();
+    const course = await db.query.courses.findFirst({ where: (c, { eq }) => eq(c.id, board.courseId!), columns: { id: true, code: true, title: true } });
+    if (!course) notFound();
+    return { board, readOnly: !access.edit, canManage: access.manage, course };
+  }
   const isOwner = board.ownerId === user.id;
   if (!isOwner && !(board.sharedCourseId && user.role === "student" && (await canAccessCourse(user, board.sharedCourseId)))) notFound();
-  return { board, readOnly: !isOwner };
+  return { board, readOnly: !isOwner, canManage: isOwner, course: null };
 }
 
 export function listAuditLog(userId: string) {
