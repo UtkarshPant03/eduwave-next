@@ -674,6 +674,85 @@ async function main() {
       ]);
     }
 
+    // 4.10: a page, a folder with two files and a label in CS201.
+    const [howTo] = await tx
+      .insert(schema.resources)
+      .values({
+        courseId: ds.id,
+        sectionId: sec[ds.id][0].id,
+        kind: "page",
+        title: "How to submit lab work",
+        description: "Read this before your first lab.",
+        body: [
+          "## Submitting a lab",
+          "",
+          "1. Open the lab from the course page.",
+          "2. Attach your source files (or paste short answers as text).",
+          "3. Press **Submit**. You can resubmit until the work is graded: every version is kept.",
+          "",
+          "### Late work",
+          "Each lab shows its due date and late window. Ask your instructor *before* the due date if you need an extension.",
+          "",
+          "> Sample page content for the demo course.",
+        ].join("\n"),
+      })
+      .returning();
+    const [starter] = await tx
+      .insert(schema.resources)
+      .values({ courseId: ds.id, sectionId: sec[ds.id][4].id, kind: "folder", title: "Lab 5 starter files", description: "Header file and the assignment brief." })
+      .returning();
+    const starterFiles = await tx
+      .insert(schema.files)
+      .values([
+        { courseId: ds.id, uploaderId: meera.id, name: "hash_table.h", mimeType: "text/plain", ...sized(Buffer.from("// Lab 5 starter (sample)\nstruct Entry { int key; int value; Entry* next; };\n")) },
+        { courseId: ds.id, uploaderId: meera.id, name: "lab5-brief.pdf", mimeType: "application/pdf", ...sized(tinyPdf("Lab 5 brief: separate chaining, report the load factor.")) },
+      ])
+      .returning({ id: schema.files.id });
+    await tx.insert(schema.resourceFiles).values(starterFiles.map((f, position) => ({ resourceId: starter.id, courseId: ds.id, fileId: f.id, position })));
+    await tx.insert(schema.resources).values({ courseId: ds.id, sectionId: sec[ds.id][3].id, kind: "label", title: "Revision: Weeks 1–4 are on the mid-semester exam", description: "Sample label: a heading in the outline, with no completion." });
+
+    // 4.10: Quiz 4 shows right/wrong marks and explanations right after an attempt (non-default
+    // review options); correct answers still wait until the quiz has closed for everyone.
+    await tx
+      .update(schema.quizzes)
+      .set({ reviewImmediate: ["score", "responses", "marks", "explanations"], reviewAfterClose: ["score", "responses", "marks", "answers", "explanations"] })
+      .where(eq(schema.quizzes.id, q4.id));
+    // One quiz override and one assignment extension (sample reasons; the database writes the history).
+    await tx.insert(schema.quizOverrides).values({
+      courseId: ds.id,
+      quizId: q3.id,
+      userId: students[3].id,
+      timeLimitMinutes: 25,
+      maxAttempts: 3,
+      deadline: at(8),
+      reason: "Accessibility arrangement (sample)",
+      setBy: meera.id,
+    });
+    await tx.insert(schema.assignmentExtensions).values({
+      courseId: ds.id,
+      assignmentId: a3.id,
+      userId: students[4].id,
+      dueAt: at(9),
+      reason: "Medical certificate (sample)",
+      setBy: meera.id,
+    });
+
+    // 4.10: course activity for the participation reports (students only; the last two never opened the course).
+    const hoursAgo = (h: number) => new Date(now - h * 3_600_000);
+    await tx.insert(schema.activityEvents).values([
+      ...students.slice(0, 10).map((s, i) => ({ courseId: ds.id, userId: s.id, kind: "course_viewed" as const, createdAt: hoursAgo(2 + i * 5) })),
+      ...students.slice(0, 10).map((s, i) => ({ courseId: ds.id, userId: s.id, kind: "course_viewed" as const, createdAt: hoursAgo(50 + i * 7) })),
+      ...students.slice(0, 7).map((s, i) => ({ courseId: ds.id, userId: s.id, itemId: howTo.id, kind: "resource_viewed" as const, createdAt: hoursAgo(3 + i * 5) })),
+      ...students.slice(0, 4).map((s, i) => ({ courseId: ds.id, userId: s.id, itemId: starter.id, kind: "resource_viewed" as const, createdAt: hoursAgo(4 + i * 5) })),
+      ...students.slice(0, 3).map((s, i) => ({ courseId: ds.id, userId: s.id, itemId: starter.id, kind: "file_downloaded" as const, createdAt: hoursAgo(4 + i * 5) })),
+      ...practice.flatMap((p, k) => [
+        { courseId: ds.id, userId: p.student.id, itemId: q3.id, kind: "quiz_started" as const, createdAt: hoursAgo(30 - k) },
+        { courseId: ds.id, userId: p.student.id, itemId: q3.id, kind: "quiz_submitted" as const, createdAt: new Date(now - (30 - k) * 3_600_000 + 9 * 60_000) },
+      ]),
+      { courseId: ds.id, userId: students[2].id, kind: "post_created" as const, createdAt: new Date(now - 3 * DAY) },
+      { courseId: ds.id, userId: students[5].id, kind: "post_created" as const, createdAt: new Date(now - 2 * DAY) },
+    ]);
+
     // Some notifications for students.
     await tx.insert(schema.notifications).values(
       students.flatMap((s) => [
@@ -683,7 +762,7 @@ async function main() {
     );
   });
 
-  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade; Lab 1 with a 3-criterion rubric and 8 rubric-marked submissions; Lab 6 with the marking workflow and submissions in every state), live classes and discussions.");
+  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade; Lab 1 with a 3-criterion rubric and 8 rubric-marked submissions; Lab 6 with the marking workflow and submissions in every state; a page, a folder with two files and a label; Quiz 4 with non-default review options; a quiz override and an assignment extension; course activity for the participation reports), live classes and discussions.");
 }
 
 main()
