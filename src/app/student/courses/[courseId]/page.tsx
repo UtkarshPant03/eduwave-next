@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Tabs } from "@/components/client/tabs";
 import { CourseHero } from "@/components/course/course-hero";
 import { StudentAttendancePanel } from "@/components/course/attendance-panel";
+import { StudentLiveParticipation } from "@/components/course/live-history";
 import { Discussions } from "@/components/course/discussions";
 import { CourseOutline } from "@/components/course/outline";
 import { Markdown, plainText } from "@/components/markdown";
@@ -17,7 +18,7 @@ import { studentCourseCompletion } from "@/lib/data/course-completion";
 import { gradebook } from "@/lib/data/gradebook";
 import { studentGroups } from "@/lib/data/groups";
 import { formatDateTime, formatPercent, formatRelative, requestTime } from "@/lib/format";
-import { jitsiLink } from "@/lib/live";
+import { liveLinksFor } from "@/lib/jitsi/server";
 import { routeIds } from "@/lib/route-ids";
 
 export default async function StudentCoursePage({ params }: PageProps<"/student/courses/[courseId]">) {
@@ -43,7 +44,7 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
   // Labels (4.10) are headings, not activities: they don't count towards progress.
   const items = outline.flatMap((s) => s.items).filter((i) => i.resourceKind !== "label");
   const progress = items.length ? (items.filter((i) => i.done).length / items.length) * 100 : 0;
-  const liveLinks = Object.fromEntries(live.map((l) => [l.id, jitsiLink(l, user.name, now)]).filter(([, v]) => v)) as Record<string, string>;
+  const liveLinks = liveLinksFor(live, user.name, now);
   const mine = book.rows[0];
 
   return (
@@ -117,7 +118,13 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
             ),
           },
           { id: "discussions", label: <><MessagesSquare className="size-4" /> Discussions</>, content: <Discussions courseId={course.id} role="student" now={now} /> },
-          { id: "attendance", label: <><CalendarCheck className="size-4" /> Attendance</>, content: <StudentAttendancePanel courseId={course.id} studentId={user.id} /> },
+          { id: "attendance", label: <><CalendarCheck className="size-4" /> Attendance</>, content: (
+              <div className="space-y-6">
+                <StudentAttendancePanel courseId={course.id} studentId={user.id} />
+                <StudentLiveParticipation courseId={course.id} studentId={user.id} now={now} />
+              </div>
+            ),
+          },
           {
             id: "grades",
             label: <><ClipboardCheck className="size-4" /> Grades</>,

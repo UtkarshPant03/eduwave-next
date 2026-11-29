@@ -63,7 +63,7 @@ export function CourseOutline({
   /** Staff without course.manage (e.g. teaching assistants) see no editing controls. */
   canManage?: boolean;
   now: number;
-  /** Jitsi URLs keyed by live-session id (built on the server with the user's name). */
+  /** Join links keyed by live-session id (built on the server: a public Jitsi URL, or eduWave's join route when tokens are configured). */
   liveLinks?: Record<string, string>;
 }) {
   if (sections.length === 0) {
@@ -155,7 +155,7 @@ export function CourseOutline({
                   return (
                     <li key={item.id} className="group/item flex items-center gap-3 px-5 py-3 text-sm transition hover:bg-surface-2/50">
                       {href ? (
-                        <Link href={href} prefetch={item.track || insideEduwave(item) ? false : undefined} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined} className="flex min-w-0 flex-1 items-center gap-3">
+                        <Link href={href} prefetch={item.track || insideEduwave(item) || item.kind === "live" ? false : undefined} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined} className="flex min-w-0 flex-1 items-center gap-3">
                           {body}
                         </Link>
                       ) : (

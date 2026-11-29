@@ -24,7 +24,7 @@ import { courseOutline, courseParticipants, listSections, courseStaffList } from
 import { gradebook } from "@/lib/data/gradebook";
 import { db } from "@/db";
 import { formatDate, formatRelative, requestTime } from "@/lib/format";
-import { jitsiLink } from "@/lib/live";
+import { liveLinksFor } from "@/lib/jitsi/server";
 import { ACCEPT_ATTR } from "@/lib/uploads";
 import { routeIds } from "@/lib/route-ids";
 
@@ -56,7 +56,8 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
     groupFilter ? groupMemberIds(course.id, groupFilter) : null,
   ]);
   const book = filterMembers ? { ...fullBook, rows: fullBook.rows.filter((r) => filterMembers.has(r.student.id)) } : fullBook;
-  const liveLinks = Object.fromEntries(live.map((l) => [l.id, jitsiLink(l, user.name, now)]).filter(([, v]) => v)) as Record<string, string>;
+  // Configured Jitsi (5.0): only course staff get a join token, so admins get no link.
+  const liveLinks = liveLinksFor(live, user.name, now, myRole != null);
   const label = (Icon: typeof Users, text: string, n?: number) => (
     <>
       <Icon className="size-4" /> {text} {n != null && <span className="rounded-full bg-surface-2 px-1.5 text-[11px] tabular-nums">{n}</span>}
@@ -100,6 +101,11 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
             {canViewGrades && (
               <Link href={`/instructor/courses/${course.id}/reports`} className={buttonClass("secondary")}>
                 <Activity className="size-4" /> Participation
+              </Link>
+            )}
+            {canMarkAttendance && (
+              <Link href={`/instructor/courses/${course.id}/live`} className={buttonClass("secondary")}>
+                <Video className="size-4" /> Live classes
               </Link>
             )}
           </>

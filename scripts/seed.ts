@@ -28,7 +28,7 @@ const at = (days: number, hour = 23, minute = 59) => {
   d.setHours(hour, minute, 0, 0);
   return d;
 };
-const room = () => `eduWave-${randomBytes(12).toString("base64url").replace(/[-_]/g, "x")}`;
+const room = () => `eduwave-${randomBytes(12).toString("hex")}`;
 const sized = (data: Buffer) => ({ data, size: data.length });
 
 /** A minimal one-page PDF showing one line of text (sample data only). */
@@ -433,6 +433,39 @@ async function main() {
       { courseId: prob.id, title: "Problem-solving session", startsAt: at(6, 15, 0), durationMinutes: 60, room: room() },
     ]);
 
+    // 5.0: a past CS201 live class with participation as a university Jitsi server would report
+    // it (SAMPLE data: no Jitsi server was involved). Shows the session history and the
+    // attendance proposal; no attendance has been taken from it yet.
+    const recapStart = at(-1, 16, 0);
+    const [recap] = await tx
+      .insert(schema.liveSessions)
+      .values({ courseId: ds.id, sectionId: sec[ds.id][3].id, title: "Recap: deleting from a BST", startsAt: recapStart, durationMinutes: 60, room: room() })
+      .returning();
+    const min = (m: number) => new Date(recapStart.getTime() + m * 60_000);
+    const sampleJid = (k: number, r = 0) => `sample-${k}-${r}@conference.sample.invalid/res${r}`;
+    // [student index, joined minute, left minute (null = "left" event lost, filled when the room closed)]
+    const stays: [number, number, number | null][] = [
+      [0, -3, 61], [1, 0, 58], [2, 2, 60], [3, 25, 50], [4, 1, 20], [4, 22, 59], // [4]: dropped and reconnected
+      [5, 5, 30], [6, 0, null], [7, 10, 55], [8, 40, 60],
+    ];
+    const destroyedAt = min(62);
+    await tx.insert(schema.liveParticipation).values([
+      { liveSessionId: recap.id, userId: meera.id, meetingId: "sample-meeting", occupantJid: sampleJid(99), joinedAt: min(-5), leftAt: min(62), leftSource: "event" as const },
+      ...stays.map(([i, from, to], k) => ({
+        liveSessionId: recap.id,
+        userId: students[i].id,
+        meetingId: "sample-meeting",
+        occupantJid: sampleJid(i, k),
+        joinedAt: min(from),
+        leftAt: to == null ? destroyedAt : min(to),
+        leftSource: to == null ? ("room_destroyed" as const) : ("event" as const),
+      })),
+    ]);
+    await tx.insert(schema.liveEvents).values([
+      { liveSessionId: recap.id, dedupKey: `sample-${recap.id}-created`, kind: "room_created" as const, meetingId: "sample-meeting", occurredAt: min(-5), payload: { sample: true } },
+      { liveSessionId: recap.id, dedupKey: `sample-${recap.id}-destroyed`, kind: "room_destroyed" as const, meetingId: "sample-meeting", occurredAt: destroyedAt, payload: { sample: true } },
+    ]);
+
     // Completion and restrict access (4.7): SAMPLE settings to show the feature, not a
     // university rule. Two new CS201 materials, so no existing activity changes access.
     const [bfs, hashRevision] = await tx
@@ -762,7 +795,7 @@ async function main() {
     );
   });
 
-  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade; Lab 1 with a 3-criterion rubric and 8 rubric-marked submissions; Lab 6 with the marking workflow and submissions in every state; a page, a folder with two files and a label; Quiz 4 with non-default review options; a quiz override and an assignment extension; course activity for the participation reports), live classes and discussions.");
+  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade; Lab 1 with a 3-criterion rubric and 8 rubric-marked submissions; Lab 6 with the marking workflow and submissions in every state; a page, a folder with two files and a label; Quiz 4 with non-default review options; a quiz override and an assignment extension; course activity for the participation reports), live classes (one past CS201 class with sample participation for the session history) and discussions.");
 }
 
 main()

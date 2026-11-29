@@ -925,8 +925,9 @@ export async function scheduleLive(input: z.input<typeof liveInput>): Promise<Fo
   const { course } = await ownCourse(parsed.data.courseId);
   const live = parsed.data;
   if (live.startsAt.getTime() < Date.now() - 5 * 60_000) return { error: "The start time is in the past." };
-  // Long random room name: Jitsi rooms are public to anyone who knows the name.
-  const room = `eduWave-${randomBytes(12).toString("base64url").replace(/[-_]/g, "x")}`;
+  // Long random room name: Jitsi rooms are public to anyone who knows the name. Lower case
+  // (5.0): Jitsi lower-cases room names, and tokens and server events use that form.
+  const room = `eduwave-${randomBytes(12).toString("hex")}`;
   const [session] = await db
     .insert(schema.liveSessions)
     .values({ ...live, courseId: course.id, sectionId: await checkSection(course.id, live.sectionId), room })

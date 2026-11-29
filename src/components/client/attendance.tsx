@@ -48,10 +48,16 @@ export function TakeAttendanceForm({ courseId, sections }: { courseId: string; s
 }
 
 type Row = { id: string; name: string; studentId: string | null; status: AttendanceStatus | null };
+/** 5.0: marks proposed from a live class, with the time each student was in it. */
+export type LiveProposal = Record<string, { status: "present" | "absent"; minutes: number; percent: number }>;
 
-/** The attendance sheet: one radio group per student; unmarked students default to present. */
-export function AttendanceSheet({ sessionId, roster }: { sessionId: string; roster: Row[] }) {
-  const [marks, setMarks] = useState<Record<string, AttendanceStatus>>(() => Object.fromEntries(roster.map((r) => [r.id, r.status ?? "present"])));
+/**
+ * The attendance sheet: one radio group per student. Unmarked students default to present,
+ * or (5.0) to the mark proposed from the live class's participation. Nothing is saved
+ * until staff press Save.
+ */
+export function AttendanceSheet({ sessionId, roster, proposal }: { sessionId: string; roster: Row[]; proposal?: LiveProposal }) {
+  const [marks, setMarks] = useState<Record<string, AttendanceStatus>>(() => Object.fromEntries(roster.map((r) => [r.id, r.status ?? proposal?.[r.id]?.status ?? "present"])));
   const [pending, start] = useTransition();
   const changed = roster.filter((r) => r.status !== marks[r.id]).length;
   const counts = Object.fromEntries(ATTENDANCE_STATUSES.map((s) => [s, Object.values(marks).filter((m) => m === s).length])) as Record<AttendanceStatus, number>;
@@ -68,6 +74,7 @@ export function AttendanceSheet({ sessionId, roster }: { sessionId: string; rost
           <thead className="border-b border-border-strong text-xs text-muted">
             <tr>
               <th scope="col" className="px-3 py-2.5 font-semibold">Student</th>
+              {proposal && <th scope="col" className="px-2 py-2.5 font-semibold">In live class</th>}
               {ATTENDANCE_STATUSES.map((s) => <th key={s} scope="col" className="px-2 py-2.5 text-center font-semibold">{STATUS_LABEL[s]}</th>)}
             </tr>
           </thead>
@@ -75,6 +82,12 @@ export function AttendanceSheet({ sessionId, roster }: { sessionId: string; rost
             {roster.map((r) => (
               <tr key={r.id}>
                 <td className="px-3 py-2">{r.name}<span className="block text-xs text-muted">{r.studentId}</span></td>
+                {proposal && (
+                  <td className="px-2 py-2 text-xs tabular-nums">
+                    {proposal[r.id]?.minutes ?? 0} min · {Math.round(proposal[r.id]?.percent ?? 0)}%
+                    <span className="block text-muted">Proposed: {STATUS_LABEL[proposal[r.id]?.status ?? "absent"]}</span>
+                  </td>
+                )}
                 {ATTENDANCE_STATUSES.map((s) => (
                   <td key={s} className="px-2 py-2 text-center">
                     <input
