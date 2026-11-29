@@ -119,6 +119,8 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | CRS-10 | Participants list | Standard | ✅ | Instructor sees enrolled students with last sign-in. |
 | CRS-11 | Activity restrictions (release dates, prerequisites) | Advanced | 🟡 built, in QA (4.7) | e.g. "Week 3 opens after Quiz 2 ≥ 50%". Activities and sections; from/until dates, completion of another activity, grade ≥ X% (released); all of / any of; greyed with the reason or hidden (no title anywhere); 4.8: member of a group / of any group in a set. Enforced on the server (pages, downloads, quiz start/answers, submissions, live join, calendar, dashboard, gradebook, notifications); staff bypass; same course only and no cycles (database). |
 | CRS-12 | Course import/copy for a new term | Advanced | ⬜ | |
+| CRS-14 | Pages, folders and labels | Standard | 🟡 built, in QA (4.10) | **Page**: Markdown shown inside the course (safe renderer, no raw HTML). **Folder**: several files, each validated like any upload; downloadable one by one or as a ZIP. **Label**: a heading or short note inline in the outline, with no completion. Pages and folders use completion conditions and restrictions like materials; labels can be restricted, never complete (database-enforced) and don't count towards progress. Delete rules as for materials (a folder's stored files go with it). |
+| CRS-15 | Participation and activity reports | Advanced | 🟡 built, in QA (4.10) | Students' course activity recorded with only user, course, item, kind and time (course opened, material/page/folder opened, file downloaded, quiz started/submitted, assignment submitted, post written). Staff with `grade.view` see per student (last access, views, downloads, submissions, attempts, posts) and per activity (who opened or completed it, who didn't), filtered by class section or group, with CSV export. Students can't see anyone's activity. Retention is open decision D7: nothing purged automatically; `npm run db:purge-activity -- <days>`. |
 | CRS-13 | Groups within a course | Advanced | 🟡 built, in QA (4.8) | Group sets and groups (enrolled students, one group per set, database-enforced); generate from linked class sections or a random split; TAs read-only; students see only their own groups. Group assignments: one submission per group, any member submits, versions record who; same grade for all, individual grade with a reason (history kept); filters by group in grading and gradebook; restrict access by group or set. Group-only discussions not built (out of scope). |
 
 ### 3.4 Assignments (`ASG`)
@@ -159,7 +161,8 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | QZ-10 | AI-drafted questions (local model) | Advanced | ✅ | Drafts only; instructor reviews before publishing; rate-limited. |
 | QZ-11 | Question bank & random selection | Advanced | 🟡 built, in QA (4.4) | Per-course bank with categories and tags; copy (never link) from other courses of the same department, other departments never visible; "random N from category X" drawn per attempt; N can't exceed the category. |
 | QZ-12 | Other question types (short answer, numeric, code) | Advanced | 🟡 built, in QA (4.4) | Multiple answer (all-or-nothing), true/false, short answer (trimmed, case-insensitive), numerical (± tolerance), all graded on the server. Code questions not built. |
-| QZ-13 | Accommodations (extra time per student) | Advanced | ⬜ | |
+| QZ-13 | Accommodations (extra time per student) | Advanced | 🟡 built, in QA (4.10) | Quiz overrides per student or per group: time limit, opening, deadline, attempts; assignment extensions: later due date, late window. Need `course.manage` (TAs can't grant them) and a reason; every change kept in an append-only history. A student's own override wins, else the most generous of their groups'. The server, the database's attempt trigger, the timer, the calendar, the dashboard, the outline and the gradebook use the student's own values; nobody sees another student's override. |
+| QZ-16 | Review options | Standard | 🟡 built, in QA (4.10) | Per quiz, separately for right after the attempt and after the quiz closes: score, responses, right/wrong marks, correct answers, explanations. Defaults reproduce QZ-04/QZ-08. Enforced on the server (page, RSC payload, student gradebook, grade conditions). "Closes" = the latest deadline of anyone (overrides included) plus the grace period. |
 | QZ-14 | Edit quiz with fairness locks | Standard | ✅ | Everything editable until the first attempt; then questions and time limit lock; a passed deadline can't be reopened (answers are already visible). Quizzes with attempts can't be deleted. |
 | QZ-15 | Open date, multiple attempts, grading method | Standard | 🟡 built, in QA (4.4) | Students can't start before the open date (server + DB). 1–10 attempts, each with its own timer and questions; highest/average/first/last counts in the gradebook, analytics, CSV and the student's page. |
 
@@ -337,6 +340,7 @@ Add a row whenever a feature's status changes. Newest first.
 
 | Date | Version | Change | Feature IDs |
 |---|---|---|---|
+| 2026-11-29 | 4.10 | Pages, folders and labels; quiz review options; quiz overrides and assignment extensions per student or group with history; participation and activity reports with CSV. Built, in QA (see docs/CHANGELOG.md) | CRS-14, CRS-15, QZ-13, QZ-16 |
 | 2026-11-29 | 4.9 | Rubrics and marking guides (versioned, frozen once used, scaling to the assignment's maximum), per-criterion results, optional marking workflow with per-submission release and history. Built, in QA (see docs/CHANGELOG.md) | ASG-09 |
 | 2026-11-29 | 4.8 | Groups and group assignments: group sets, generate from sections or random split, one submission per group, individual grades with a reason, group filters, group conditions in restrict access. Built, in QA (see docs/CHANGELOG.md) | CRS-13, CRS-11 |
 | 2026-11-28 | 4.5 | Assignments: several files per submission, submission versions, feedback files, download all as ZIP. Built, in QA (see docs/CHANGELOG.md) | ASG-14..17 |
@@ -364,7 +368,10 @@ design independently first.*
 | Admin | `src/app/actions/admin.ts`, `src/app/admin/*`, `src/lib/data/admin.ts` |
 | Courses, sections, materials, enrolment | `src/app/actions/instructor.ts`, `src/lib/data/courses.ts`, `src/components/course/*` |
 | Assignments & grading | `src/lib/data/assessments.ts`, `src/app/instructor/assignments/*`, `src/app/student/assignments/*` |
-| Quizzes | `src/lib/quiz-engine.ts`, `src/components/client/quiz-*.tsx` |
+| Quizzes | `src/lib/quiz-engine.ts`, `src/components/client/quiz-*.tsx`, review options `src/lib/quiz-review.ts` |
+| Pages, folders, labels | `src/app/actions/resources.ts`, `src/lib/data/content.ts`, `src/components/client/content-forms.tsx` |
+| Overrides and extensions | `src/app/actions/overrides.ts`, `src/lib/overrides.ts`, `src/lib/data/overrides.ts`, `drizzle/0011_resources_overrides.sql` |
+| Participation reports | `src/lib/data/activity-log.ts`, `src/lib/data/reports.ts`, `scripts/purge-activity.ts` |
 | Gradebook & grade rules | `src/lib/grading.ts`, `src/lib/data/gradebook.ts` |
 | Discussions | `src/app/actions/community.ts`, `src/lib/data/community.ts` |
 | Calendar | `src/components/pages/calendar-page.tsx`, `src/lib/data/activity.ts` |

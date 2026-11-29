@@ -22,6 +22,7 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 | `0008_completion_access.sql` | Completion conditions, views, restrict access (activities and sections), course completion with a once-only completion record (Phase 3 P2; plan below). |
 | `0009_groups.sql` | Groups: group sets, groups, members (enrolled students only, one group per set), group assignments with one submission per group, individual grades with a reason, group restrictions (Phase 4; plan below). |
 | `0010_marking.sql` | Rubrics and marking guides (versioned, frozen once used), per-criterion results, the optional marking workflow with append-only state history (Phase 4; plan below). |
+| `0011_resources_overrides.sql` | Pages, folders and labels as resource kinds, quiz review options, per-student/per-group quiz overrides and assignment extensions with append-only history, students' course activity events (Phase 4; plan below). |
 
 ```bash
 npm run db:migrate        # applies pending migrations; running it again is a no-op
@@ -29,7 +30,7 @@ npm run db:migrate        # applies pending migrations; running it again is a no
 
 ### Plan for `0011_resources_overrides` (Phase 4, written before the change)
 
-**Status.** Planned for 4.10.0.
+**Status.** Implemented in 4.10.0 (in QA). Verified on PGlite as a fresh install (migrate + seed, `drizzle-kit generate` reports no pending change) and by a scripted check of the rules below on the seeded data (25 checks: label completion/tick/requirement refused, kind fixed, page/material shapes, folder-only files, stored files deleted with the folder, enrolled-only overrides, reasons, append-only history and events, attempt 3 refused without and accepted with an override, quiz limit and override removal refused below attempts made, attempt after the deadline refused, both precedence functions). **Not yet verified as an upgrade of a seeded 0010 database, and not on PostgreSQL** (QA).
 
 **Design choices.**
 - **Pages, folders and labels are resources.** A new `resources.kind` (`material` = the existing link/file materials, `page`, `folder`, `label`) keeps them inside the 4.7 machinery unchanged: completion rules, views, restrictions, the cycle check and the delete cleanup all already work on resources. A page stores its Markdown in `resources.body`; a folder's files are rows of `resource_files`; a label is its title (and optional description) shown inline in the outline. Labels never complete: the database refuses completion rules, ticks, course-completion requirements and completion conditions that name a label, and progress counts leave labels out.
@@ -525,12 +526,12 @@ These hold even if application code has a bug, or someone edits the database by 
 | A resource's file belongs to the same course | Composite FK `(file_id, course_id) → files(id, course_id)` |
 | An answer's question belongs to the attempt's quiz | `answers.quiz_id` + composite FKs to `attempts(id, quiz_id)` and `questions(id, quiz_id)` |
 | One submission per student per assignment; each attempt number once per student per quiz, and at most one open attempt | UNIQUE constraints; partial unique index |
-| Attempts stay within the quiz's maximum (default 1) and can't start before its opening time; the maximum can't drop below an attempt already made | Triggers on `attempts` and `quizzes` |
+| Attempts stay within the quiz's maximum (default 1) and can't start before its opening time or (4.10) after its deadline, each as overridden for the student; the maximum (quiz or override) can't drop below an attempt already made | Triggers on `attempts`, `quizzes` and `quiz_overrides` (`eduwave_quiz_override()`) |
 | Every question's answer key matches its type (options, correct option(s), accepted answers, value and tolerance); points > 0 | CHECK on `questions` and `bank_questions` |
 | An answer is for a question its attempt was given (random picks included), with exactly one response column set | Trigger on `answers`; CHECK |
 | Random slots can't change once anyone has started; a slot's pool belongs to the same quiz | Trigger on `quiz_slots`; composite FK |
 | A bank question's category belongs to the same course; a category with questions can't be deleted | Composite FK, `ON DELETE RESTRICT` |
-| Grades ≥ 0; valid answer indexes; score between 0 and total; positive points, time limits and durations; a resource has exactly one of URL or file | CHECK constraints |
+| Grades ≥ 0; valid answer indexes; score between 0 and total; positive points, time limits and durations; a material has exactly one of URL or file, a page has content, folders and labels neither (4.10) | CHECK constraints |
 | A finished attempt always has a score, and only a finished one does | CHECK constraint |
 | Grade ≤ the assignment's maximum points; the maximum can't drop below an awarded grade | Triggers on `submissions` and `assignments` |
 | Answers can't change once an attempt is scored | Trigger on `answers` |
@@ -551,6 +552,9 @@ These hold even if application code has a bug, or someone edits the database by 
 | Completion rules, views, restrictions, conditions and course-completion requirements name an activity (or section) of the same course and of the stated kind; conditions fit the activity kind and their shape matches their kind (4.7) | Triggers (`eduwave_activity_kind()`); CHECKs; composite FK condition → restriction |
 | Restrictions can't form a cycle (conditions + "activity needs its section"); a course completion is recorded once and can't change; deleting an activity or section removes what points at it (4.7) | Triggers on `access_conditions` (advisory lock), append-only trigger, cleanup triggers |
 | A rubric or marking guide belongs to an assignment of the same course; at most one current scheme per assignment; criteria and levels are never updated and a used or retired scheme can't gain or lose any; a result's criterion, level and scheme match each other and the scheme the submission is marked with; rubric results name a level, guide scores are 0..max in half points; no scheme or workflow on a group assignment (4.9) | Composite FKs, partial unique index, CHECKs, triggers on `marking_schemes`, `marking_criteria`, `marking_levels`, `marking_results`, `assignments` |
+| A resource's kind never changes; files go only into folders of the same course and are deleted with them; labels never have a completion rule, tick, course-completion requirement or completion condition (4.10) | Trigger on `resources`; composite FKs and triggers on `resource_files`; triggers on the completion tables |
+| Quiz overrides and assignment extensions name an enrolled student or a group of the course (one of them), never change target, give a reason, and are copied to an append-only history on every change; a group with an active one can't be deleted (4.10) | CHECKs, composite FKs (RESTRICT), triggers → `override_events`; append-only trigger |
+| Activity events can't be edited (deleting old ones for retention is allowed) (4.10) | Append-only trigger on UPDATE |
 | Marking workflow: a new submission starts not marked; states change only with the workflow on and name who made the change; ready/released need a grade; released only from ready and final; every change is written to an append-only history; the workflow can't be switched off while a graded submission is unreleased (4.9) | Triggers on `submissions` → `marking_events`; append-only trigger; trigger on `assignments` |
 
 ## Transactions and locking
@@ -571,13 +575,14 @@ These hold even if application code has a bug, or someone edits the database by 
 | Rule | How it is applied |
 |---|---|
 | What counts towards the course total | An item counts once graded, or once it is closed with nothing submitted (then it scores 0). |
-| When an item closes | Assignments: due date + late window. Quizzes: the deadline. |
+| When an item closes | Assignments: due date + late window. Quizzes: the deadline. 4.10: per student, with their extension or override (an extension never moves a due date earlier). |
 | Ungraded submissions | Don't count until graded. |
 | Letter grade | Uses the **displayed whole-number percentage** (rounded half up), so the letter always matches the number shown. See `src/lib/grading.ts`. |
 | Grade scale | Data per course (`grade_bands`, 4.6). Every course starts with the 10-point scale (`DEFAULT_GRADE_SCALE`, inserted by a trigger); staff with `course.manage` edit it on the gradebook setup page. Not a university policy (D4 open). |
 | Course total | Per course (`courses.grade_total_method`): `points` (default) = earned ÷ possible over counted items; `weighted` = Σ(category weight × category %) ÷ Σ(weights of categories with counted items). Uncategorised items aren't allowed in weighted mode (refused on the server). |
 | Overrides | A row in `grade_overrides` replaces the value one item counts with (or the course total/letter) for one student; the student's work is unchanged. History in `grade_override_events` (trigger, append-only). |
 | Release | `grades_released` per assignment/quiz (default true). Students' views drop unreleased items' values before rendering; staff views and exports are unchanged. |
+| Quiz review options (4.10) | Per quiz: what a student sees of a finished attempt right after it and after the quiz closes for everyone (latest deadline incl. overrides, plus grace). A score the options hide is treated like an unreleased one in the student's gradebook and in grade conditions. Defaults = the pre-4.10 behaviour. |
 | Rubrics and marking guides (4.9) | Grade = sum of the chosen levels (rubric) or scores (guide). If the scheme's maximum differs from the assignment's maximum points: sum ÷ scheme maximum × maximum points, rounded to the nearest whole point, halves up (`scaledGrade` in `src/lib/marking.ts`). Rubrics and their points are each course's own choice (D4 open). |
 | Marking workflow and release (4.9) | Optional per assignment (default off). A student sees an assignment's grade, rubric/guide results, feedback and feedback files only if the item's grades are released **and** (the workflow is off **or** their submission is `released`). In the student gradebook an unreleased submission's cell is "unreleased" (no value, not counted, its override left out); completion and grade conditions ignore it until released. |
 
@@ -607,3 +612,5 @@ Any failure, including a silent early exit, gives exit code 1, so a scheduler ca
   COMMIT;
   ```
 - **Users are never deleted, only deactivated.** Their academic records reference them with `RESTRICT`.
+- `override_events`: kept permanently and append-only (same maintenance switch as the audit log).
+- `activity_events` (4.10, participation reports): never edited, but may be deleted. How long to keep them is open decision D7; nothing is purged automatically. `npm run db:purge-activity -- <days>` (or `ACTIVITY_RETENTION_DAYS`) deletes events older than that, for example from a scheduled job.

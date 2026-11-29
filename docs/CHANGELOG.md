@@ -1,5 +1,55 @@
 # Changelog
 
+## 4.10.0: Phase 4, pages, folders and labels, quiz review options, overrides and extensions, participation reports (2026-11-29, built, in QA)
+
+Nothing changes for existing courses: every existing material keeps its link or file, every quiz gets review options that reproduce the pre-4.10 behaviour exactly, and no override, extension or activity event exists after the upgrade, so every deadline, timer, attempt limit, gradebook value and progress figure is unchanged.
+
+**Database (migration `0011_resources_overrides`, additive)**
+- `resources.kind` (`material` for existing links/files, `page`, `folder`, `label`) and `resources.body` (page Markdown); the "exactly one of URL or file" rule now applies to materials, and each kind has its own shape (CHECK). New table `resource_files` (a folder's files, same course by composite FKs).
+- `quizzes.review_immediate` and `quizzes.review_after_close` (sets of `score`, `responses`, `marks`, `answers`, `explanations`; defaults = today's behaviour).
+- New tables `quiz_overrides` (time limit, opening, deadline, attempts) and `assignment_extensions` (due date, late window), each for one student or one group, with a mandatory reason; `override_events` (append-only history written by a trigger); `activity_events` (students' course activity: user, course, item, kind, time).
+- **Rules in the database:** a resource's kind never changes; files can only be put in a folder, and removing them (or the folder) deletes the stored file; labels can't have a completion rule, tick, course-completion requirement or completion condition; an override names an enrolled student or a group of the course (never both), never changes target, needs a reason, and every change is copied to `override_events`; **starting an attempt uses the student's own (overridden) opening, deadline and attempt limit, and an attempt can no longer start after the (overridden) deadline**; a quiz's or an override's attempt limit can't drop below an attempt already made under it; activity events can't be edited (old ones may be deleted). Plan and rollback: `DATABASE.md`.
+
+**Resources (staff with `course.manage`)**
+- New **Add page, folder or label** card on the course page. **Page**: Markdown shown inside the course with the existing safe Markdown component (no raw HTML). **Folder**: several files, each validated like every upload (type allow-list, magic bytes, 8 MB per upload, up to 20 per upload, 50 per folder); students download them one by one or **all as a ZIP**. **Label**: a heading (and optional second line) inline in the outline.
+- Each has a staff page (`/instructor/courses/[id]/items/[itemId]`) to edit title, description, section and page content, and to add or remove folder files. Deleting uses the existing delete button and rules.
+- Pages and folders work with completion conditions ("student marks it as done" or "opened") and with restrictions (greyed or hidden), like materials. Labels can be restricted but never complete and don't count towards progress (course page, course list, completion report).
+
+**Quiz review options (staff with `course.manage`)**
+- New **Review options** card on each quiz's page: what students see **right after their attempt** and **after the quiz closes**, separately: score, their responses, right/wrong marks, correct answers, explanations. Defaults: score and responses right away; everything after close (exactly the pre-4.10 behaviour). Changes are audited (`quiz_review_changed`).
+- Enforced on the server before rendering: anything not allowed at that moment is not in the page or its RSC payload; a hidden score is also left out of the student's gradebook view and totals and doesn't count for grade-based completion or restrictions. "After the quiz closes" means after the **latest deadline of anyone** (the quiz's or any override's) plus the 10-second grace, so a student with an extension can't be handed the answers. Unreleased grades (4.6) still hide score, marks, answers and explanations whatever the options say.
+
+**Overrides and extensions (staff with `course.manage`; teaching assistants can't grant them)**
+- New **Overrides and extensions** page per course: a quiz override for one student or one group (time limit, opening, deadline, attempts) and an assignment extension (a later due date and/or a different late window); each needs a reason; active ones can be removed with a reason; a history table shows every change (who, before, after, reason, when). Changes are audited (`deadline_overridden`) and only the student (or the group's members) is notified.
+- Precedence: a student's own override wins field by field; otherwise the most generous value of the groups they are in. An extension never moves a due date earlier.
+- Used by the server (starting and answering quizzes, submitting assignments, abandoned-attempt scoring), the database's attempt trigger, the **timer**, the student's quiz and assignment pages, the course outline, the **calendar** and the **dashboard**'s upcoming deadlines, and the gradebook (when missing work starts counting as 0, per student). A student only ever receives their own values.
+- A group with an active override or extension can't be deleted (the message says so); removed ones no longer block it.
+
+**Participation and activity reports (staff with `grade.view`, teaching assistants included)**
+- Students' course activity is recorded in `activity_events`: course opened, material/page/folder opened, file downloaded (materials, folder files and folder ZIPs), quiz started, quiz submitted, assignment submitted, post written (thread or reply). Repeated views within 10 minutes count once. Recording is best effort and never blocks a page.
+- New **Participation** page per course: **per student** (last course access, materials viewed, downloads, submissions, finished quiz attempts, posts) or **per activity** (who opened or took part, first/last time, who completed it, who didn't), filtered by class section (the course's term) and by group, with **CSV export** (audited, `report_exported`). Students have no route to it; their crafted requests get 401/404.
+- Retention is open decision **D7**: nothing is purged automatically; `npm run db:purge-activity -- <days>` (or `ACTIVITY_RETENTION_DAYS`) deletes older events.
+
+**Seed (CS201, sample data)**
+- Page "How to submit lab work" (Week 1), folder "Lab 5 starter files" with two files (Week 5), label "Revision: Weeks 1–4 are on the mid-semester exam" (Week 4).
+- Quiz 4 shows right/wrong marks and explanations right after an attempt (non-default review options).
+- Kabir Rawat (24CS1004): Quiz 3 override (25 minutes, 3 attempts, later deadline). Ishita Bhatt (24CS1005): Lab 5 extension (due 4 days later). Both with sample reasons and history.
+- Course activity events for 10 of the 12 students (two never opened the course), so both reports show data.
+
+**Limitations**
+- Not verified as an upgrade of a seeded 0010 database, nor on PostgreSQL (QA). No browser suite for this feature yet (QA). Verified by unit tests (+14), a from-scratch migrate + seed, a scripted check of 25 database rules on the seeded data (label completion refused, kind fixed, folder-only files, file cleanup on folder delete, enrolled-only overrides, reasons, append-only history and events, attempt limits with and without an override, attempts after the deadline refused, override removal refused once extra attempts were used), the override upsert and its history, and a scripted browser smoke run of the new staff and student pages (page, folder, ZIP, label, overrides list, both reports and CSV, the student's own override and extension, no override shown to another student, report export refused to a student). The staff forms (add page/folder/label, save/remove override and extension, review options) were not exercised in a browser by Dev 1.
+- Saving answers before the (overridden) deadline and the (extended) assignment window are enforced by the server, as before 4.10; the database checks only attempt starts.
+- Granting a later quiz deadline after the quiz closed hides the answers again from everyone until the new close (by design, so the student can't be given them).
+- Course-wide "deadline changed" notifications still show the item's own date (a student with an override keeps their own).
+- Staff views still show items' own dates: the grading page's "late" badges and the "download all" manifest compare with the assignment's due date, not the student's extension; the staff calendar shows items' own dates.
+- For a group assignment, the submitting member's extension decides the window (a group extension applies to every member).
+- Activity events start with 4.10 (older activity isn't in the view/download counts; submissions, attempts and posts are counted from the records). "Quiz submitted" is recorded when the student submits (not when an abandoned attempt is closed by the server). Staff activity isn't recorded. The per-activity report counts events, not the 4.7 `activity_views` rows.
+- Folder ZIPs are store-only (no compression, no ZIP64). Removing a folder file isn't audited. Pages can link to images but not embed uploaded ones.
+- Out of scope (spec): book/lesson/SCORM/H5P, log analytics dashboards, exporting logs for research.
+
+**Tests**
+- New `tests/unit/resources.test.ts` (14 tests: default review options reproduce the old behaviour, the grace period, unreleased grades, custom options, form input; overrides applied field by field, the timer with an overridden time limit and deadline, removed overrides, history JSON; extensions move the window, never earlier, late window only). `test:unit` goes from 130 to 144.
+
 ## 4.9.0: Phase 4, rubrics, marking guides, marking workflow and release (2026-11-29, built, in QA)
 
 Nothing changes for existing assignments: none has a rubric, a marking guide or the marking workflow, every grade, feedback and grade-history row keeps its values, and students see exactly what they saw before.
