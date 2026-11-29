@@ -154,7 +154,7 @@ export default async function GroupsPage({ params }: PageProps<"/instructor/cour
               <ActionForm action={generateGroups} submitLabel="Generate">
                 <input type="hidden" name="courseId" value={course.id} />
                 <Field label="New set name"><Input name="setName" required maxLength={GROUP_NAME_MAX} placeholder="Lab teams" /></Field>
-                <Field label="How" hint="Class sections: one group per section linked to this course (students placed in it for the course's term).">
+                <Field label="How to form the groups" hint="Class sections: one group per section linked to this course (students placed in it for the course's term).">
                   <Select name="mode" defaultValue="count">
                     <option value="sections">One group per linked class section</option>
                     <option value="count">Random: split into N groups</option>
