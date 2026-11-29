@@ -6,6 +6,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { countOf, outer } from "@/lib/data/sql";
 
 const { departments, programmes, academicSessions, terms, batches, classSections, studentSections, courseSections, courses } = schema;
 
@@ -19,8 +20,9 @@ export function listDepartments(only?: Scope) {
       code: departments.code,
       name: departments.name,
       active: departments.active,
-      programmes: sql<number>`(select count(*) from programmes p where p.department_id = ${departments.id})`.mapWith(Number),
-      courses: sql<number>`(select count(*) from courses c where c.department_id = ${departments.id})`.mapWith(Number),
+      // outer(): a bare ${departments.id} renders as "id" here and would bind to p.id / c.id.
+      programmes: countOf(sql`select count(*) from programmes p where p.department_id = ${outer("departments", "id")}`),
+      courses: countOf(sql`select count(*) from courses c where c.department_id = ${outer("departments", "id")}`),
     })
     .from(departments)
     .where(only ? inArray(departments.id, only.length ? only : ["00000000-0000-0000-0000-000000000000"]) : undefined)

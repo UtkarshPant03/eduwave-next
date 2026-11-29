@@ -13,6 +13,7 @@ import { courseForInstructor, courseStaffRole, type Course } from "@/lib/access"
 import type { CurrentUser } from "@/lib/auth/dal";
 import { staffCan } from "@/lib/auth/capabilities";
 import { QUESTION_TYPES, type QuestionType } from "@/lib/questions";
+import { countOf, outer } from "@/lib/data/sql";
 
 const { bankQuestions: bq, questionCategories: qc, courses } = schema;
 
@@ -36,7 +37,7 @@ export function bankFilters(sp: Record<string, string | string[] | undefined>): 
 /** Categories of a course with how many questions each holds. */
 export function bankCategories(courseId: string) {
   return db
-    .select({ id: qc.id, name: qc.name, questions: sql<number>`(select count(*) from bank_questions b where b.category_id = ${qc.id})`.mapWith(Number) })
+    .select({ id: qc.id, name: qc.name, questions: countOf(sql`select count(*) from bank_questions b where b.category_id = ${outer("question_categories", "id")}`) })
     .from(qc)
     .where(eq(qc.courseId, courseId))
     .orderBy(asc(qc.name));
@@ -98,7 +99,7 @@ export function departmentBankCourses(course: Course) {
       code: courses.code,
       title: courses.title,
       term: courses.term,
-      questions: sql<number>`(select count(*) from bank_questions b where b.course_id = ${courses.id})`.mapWith(Number),
+      questions: countOf(sql`select count(*) from bank_questions b where b.course_id = ${outer("courses", "id")}`),
     })
     .from(courses)
     .where(and(eq(courses.departmentId, course.departmentId), isNotNull(courses.departmentId), ne(courses.id, course.id)))

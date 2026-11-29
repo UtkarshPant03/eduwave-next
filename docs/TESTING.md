@@ -7,14 +7,16 @@ All tests use free tools: Playwright driving an installed browser (Edge by defau
 | Command | What it proves | Checks |
 |---|---|---|
 | `npm run lint`, `npm run typecheck`, `npm run build` | Static correctness; the production build compiles | n/a |
-| `npm run test:unit` | Pure logic: grade bands and rounding, totals, submission windows, quiz timing and grace, shuffling, upload validation (PDF, OOXML, WebP, text), download disposition, CSV formula escaping and filenames, course-staff capabilities, attendance arithmetic (policy passed in, never assumed); question types (answer checking per type, all-or-nothing multiple answer, short-answer normalisation, numerical tolerance), attempt scoring, grading methods, question validation, random-slot picks (`tests/unit/questions.test.ts`) | 43 |
-| `npm run test:db` | Database-enforced integrity (cross-course and cross-quiz references, value ranges, grade limits, frozen answers and questions, completion-tick validity, append-only history, RESTRICT deletes, attendance enrolment check, history and one-open-request rule) plus **real concurrency** between answer saving and finalisation | 36 |
+| `npm run test:unit` | Pure logic: grade bands and rounding, totals, submission windows, quiz timing and grace, shuffling, upload validation (PDF, OOXML, WebP, text), download disposition, CSV formula escaping and filenames, course-staff capabilities, attendance arithmetic (policy passed in, never assumed); question types (answer checking per type, all-or-nothing multiple answer, short-answer normalisation, numerical tolerance), attempt scoring, grading methods, question validation, random-slot picks, reading typed numbers (commas only as digit grouping: `1,024` is 1024, `1,5` is refused) (`tests/unit/questions.test.ts`) | 65 |
+| `npm run test:db` | Database-enforced integrity (cross-course and cross-quiz references, value ranges, grade limits, frozen answers and questions, completion-tick validity, append-only history, RESTRICT deletes, attendance enrolment check, history and one-open-request rule; question bank: answer kind matches the question type, attempt numbers within the maximum and never renumbered, RESTRICT refusals recognised by the app, correlated counts bound to the outer row) plus **real concurrency** between answer saving and finalisation | 74 |
 | `npm run test:e2e` | Full course lifecycle for all three roles, plus core security (headers, redirects, cross-user access, grading limits, deactivation, lockout) | 42 |
 | `npm run test:stability` | Data safety: graded work can't be deleted, edit rules, the quiz timer auto-submits, abandoned attempts are closed, email delivery, malformed URLs | 15 |
 | `npm run test:security` | Replays the audit's attacks, including **crafted Server Action calls**: mass assignment, information leaks, privilege escalation, hidden-course leaks, fake Office files, inline student PDFs, temp-password misuse, session rotation, log hygiene, spoofed `X-Forwarded-For` | 10 |
 | `npm run test:institution` | Phase 2: admin builds department → programme → session/term → batch → section, places students, links a course and enrols its sections; adds a TA; the primary instructor can't be removed; department admin manages their own department; coordinator adds and removes staff; **crafted Server Action calls** by a TA, a department admin (other department), a non-coordinator instructor, and an instructor or student (admin actions) are refused | 21 |
 | `npm run test:attendance` | Phase 3: no minimum assumed by default; seeded percentages; a section-limited sheet lists only that section; saving; a configured minimum flags students; the student's view and correction request; approval and notification; CSV export; **crafted Server Action calls** by a student (marking) and a TA (deciding a correction) are refused | 12 |
-| `npm run test:a11y` | axe-core WCAG 2.1 A/AA scan of about 30 pages × 3 roles × light and dark theme, including the Attendance tab and the attendance sheet | 0 violations |
+| `npm run test:qbank` | Phase 3 (4.4): question bank (categories with question counts, every question type, tags and filters, department sharing and copying), typed quiz builder with random-question slots, opening times, multiple attempts and grading methods (also changed after students started), answer-key reveal only after the deadline (waits ~4 minutes), gradebook and CSV; **crafted Server Action calls** by a TA, a student and another department's instructor are refused | 67 |
+| `npm run test:qbank-attacks` | Adversarial 4.4 checks on an **untouched seed**: every new or changed action replayed by a student, the TA, an instructor and an HOD of another department and a signed-out visitor, judged by effect; answer-key leaks in page source and RSC payload; server-side grading edges (numerical input such as `1,024`); parallel attempt starts and double submits; editing a started quiz's details | 81 |
+| `npm run test:a11y` | axe-core WCAG 2.1 A/AA scan of about 30 pages × 3 roles × light and dark theme, including the Attendance tab, the attendance sheet, the question bank and the quiz builder | 0 violations |
 
 ## Running locally
 
@@ -27,10 +29,25 @@ PGLITE_DIR=./.pglite-test npm run db:migrate && PGLITE_DIR=./.pglite-test npm ru
 rm -rf .pglite && npm run db:migrate && npm run db:seed
 npm run build
 EDUWAVE_ENV=local SMTP_HOST=127.0.0.1 SMTP_PORT=2525 SMTP_USER=test SMTP_PASS=test npm start -- -p 3100
-npm run test:e2e && npm run test:stability && npm run test:security && npm run test:institution && npm run test:attendance && npm run test:a11y   # second terminal
+npm run test:e2e && npm run test:stability && npm run test:security && npm run test:institution && npm run test:attendance && npm run test:qbank   # second terminal
+# then restart the server on a freshly migrated and seeded database:
+npm run test:qbank-attacks && npm run test:a11y
 ```
 
-The suites run in that order against one database. Each creates its own users and courses with unique names, so they can be re-run.
+The suites up to `test:qbank` run in that order against one database. Each creates its own users and courses with unique names, so they can be re-run. `test:qbank-attacks` expects the untouched seed (`test:qbank` adds to the CS201 bank), so CI restarts the server on a fresh database before it.
+
+## Results, 4.4.0 QA fix round 1 (2026-11-29, Windows 11, Node 22, Edge, branch `p3-integration`)
+
+| Check | Result |
+|---|---|
+| lint, `typecheck`, production build | pass |
+| test:unit | 65/65 |
+| test:db (fresh throwaway PGlite) | 74/74 |
+| test:e2e / test:stability / test:security / test:institution / test:attendance (one fresh seed, in that order) | 42/42, 15/15, 10/10, 21/21, 12/12 |
+| test:qbank (same database, after the suites above) | 66/66; re-run on a fresh seed after adding the shared-bank count check: 67/67 |
+| test:qbank-attacks / test:a11y (fresh seed) | 81/81, no violations |
+
+Not run for this round: PostgreSQL 18 (PGlite only), upgrade from an older database (the fixes edit the unreleased `0005` migration, so a database that already applied an earlier draft of 0005 must be recreated), GitHub Actions.
 
 ## Results, 4.0.1 (2026-11-27, Windows 11, Node 22, Edge, plus GitHub Actions on Ubuntu with Chrome)
 

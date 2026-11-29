@@ -331,6 +331,13 @@ try {
     sharedText.includes("CS201") && !sharedText.includes("MA202") && !sharedText.includes("HS101"),
     sharedText.replace(/\s+/g, " ").slice(0, 160),
   );
+  // T1-qbank-1: the shared course shows how many questions its bank holds (not 0).
+  const sharedCount = Number(/CS201[\s\S]*?(\d+) questions?\)/.exec(sharedText)?.[1] ?? NaN);
+  await meera.goto(BASE + bank201);
+  const ownHeading = await meera.getByRole("heading", { name: /^\d+ questions?$/ }).filter({ visible: true }).first().innerText().catch(() => "");
+  const ownCount = Number(/^(\d+)/.exec(ownHeading.trim())?.[1] ?? NaN);
+  check("the shared CS201 bank shows its real question count", ownCount > 0 && sharedCount === ownCount, `shared ${sharedCount}, CS201's own bank ${ownCount}`);
+  await meera.goto(BASE + bank204);
   const IMP = `Imported ${run}`;
   await meera.locator("form").filter({ has: meera.getByRole("button", { name: "Create category" }) }).getByLabel("New category").fill(IMP);
   await meera.getByRole("button", { name: "Create category" }).click();
@@ -605,7 +612,8 @@ try {
 
   /* ------------------------- 6. random picks on the seeded quiz 3 ------------------------- */
   const picks = [];
-  for (const sid of ["24CS1003", "24CS1005"]) {
+  // Not 24CS1003: test:e2e locks that account (5 wrong passwords) earlier in the same CI run.
+  for (const sid of ["24CS1010", "24CS1005"]) {
     const p = await signIn(sid);
     await p.goto(`${BASE}/student/quizzes/${quiz3}`);
     await p.getByRole("button", { name: "Start quiz" }).click();

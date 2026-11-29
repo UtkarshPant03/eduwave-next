@@ -28,9 +28,17 @@
 **Fixes found while building**
 - Course progress counted each attempt; it now counts each quiz once.
 
+**Fixes from QA round 1**
+- Category and shared-course question counts were always 0 (the correlated count bound to the inner table's `id`), so the builder couldn't add random slots and non-empty categories looked deletable. Same bug fixed in the admin department list (programme and course counts).
+- A quiz students had started couldn't be edited at all ("Add at least one question."): the optional questions/slots in the update schema still defaulted to `[]` in Zod 4. Details, deadline, attempts allowed and grading method can be changed again; questions and time limit stay locked.
+- Deleting a category that still holds questions showed an error page; it now says "Move or delete the questions in this category first." (`ON DELETE RESTRICT` reports SQLSTATE 23001, which the app now treats like 23503.)
+- Numerical answers: a comma is read only as digit grouping (`1,024` = 1024, `1,00,000` = 100000); anything else with a comma (`1,5`) is refused with "Enter a number" instead of being saved as a different value.
+- Database (edits to the unreleased `0005`): an answer's kind must match its question's type, and an attempt's number and quiz can't be changed after it is created.
+- Builder: the "How many" field no longer blocks the form with the browser's own range message before the builder can say how many questions the category holds.
+
 **Tests**
 - New `tests/unit/questions.test.ts` (14 checks: answer checking per type, scoring, grading methods, validation, random picks). `test:unit` goes to 43.
-- No new browser suite yet (QA in progress). `test:db` (36), `test:e2e` (42) and `test:stability` (15) pass unchanged.
+- QA round 1 added `test:qbank` (67 checks) and `test:qbank-attacks` (81 checks), both in CI; `test:unit` is now 65 and `test:db` 74. See `TESTING.md` for the latest results.
 
 ## 4.3.0: Phase 3, attendance (2026-11-27)
 

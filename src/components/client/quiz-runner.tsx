@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { saveAnswer, submitAttempt, type SaveAnswerResult } from "@/app/actions/student";
 import { Button, Card, Input } from "@/components/ui";
+import { parseNumberInput } from "@/lib/number-input";
 import type { QuestionType } from "@/lib/questions";
 
 /** What the browser gets for a question during an attempt: never any part of the answer key. */
@@ -36,14 +37,6 @@ function answered(q: RunnerQuestion, d: Draft | undefined) {
   if (isChoice(q.type)) return d.index != null;
   if (q.type === "multiple") return (d.indexes?.length ?? 0) > 0;
   return (d.text ?? "").trim() !== "";
-}
-
-/** Accepts "3.5", "3,5", "-2", "1e3". Returns undefined for text that isn't a number. */
-function parseNumber(s: string): number | null | undefined {
-  const t = s.trim().replace(",", ".");
-  if (t === "") return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : undefined;
 }
 
 /**
@@ -123,7 +116,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
       const send = async () => {
         pendingSend.current = undefined;
         if (q.type === "numerical") {
-          const n = parseNumber(text);
+          const n = parseNumberInput(text);
           if (n === undefined) return setSaveState("badnumber");
           await persist({ quizId, questionId: q.id, number: n });
         } else {
@@ -217,7 +210,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
             {saveState === "saving" && "Saving…"}
             {saveState === "saved" && "Saved"}
             {saveState === "error" && <span className="text-danger">Couldn&apos;t save. Check your connection and try again.</span>}
-            {saveState === "badnumber" && <span className="text-danger">Enter a number, e.g. 3.5</span>}
+            {saveState === "badnumber" && <span className="text-danger">Enter a number, e.g. 3.5 or 1,024 (use a dot for decimals)</span>}
           </span>
           {index < questions.length - 1 ? (
             <Button variant="secondary" onClick={() => setIndex((i) => i + 1)}>Next <ChevronRight className="size-4" /></Button>

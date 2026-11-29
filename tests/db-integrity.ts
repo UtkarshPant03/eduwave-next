@@ -10,9 +10,11 @@
  *   DATABASE_URL=postgres://... npm run test:db
  */
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../src/db";
 import { finalizeAttempt } from "../src/lib/quiz-engine";
+import { listDepartments } from "../src/lib/data/institution";
+import { isForeignKeyViolation } from "../src/lib/db-errors";
 
 const results: { name: string; ok: boolean }[] = [];
 const check = (name: string, ok: boolean, detail = "") => {
@@ -396,6 +398,36 @@ async function main() {
     (tx) => tx.update(schema.quizzes).set({ maxAttempts: 1 }).where(eq(schema.quizzes.id, multi.id)),
     /below an attempt/i,
   );
+  // Renumbering is refused even within the maximum (it would change which attempt is "first"/"last").
+  await db.update(schema.quizzes).set({ maxAttempts: 3 }).where(eq(schema.quizzes.id, multi.id));
+  await expectReject(
+    "an attempt can't be renumbered even within the maximum",
+    (tx) => tx.update(schema.attempts).set({ attemptNumber: 3 }).where(eq(schema.attempts.id, m2.id)),
+    /can't be changed/i,
+  );
+  // An open attempt 3 (the quiz now allows 3) to try wrong-kind answers on.
+  const [m3] = await db.insert(schema.attempts).values({ quizId: multi.id, studentId: student.id, attemptNumber: 3, total: 6, layout }).returning();
+  await expectReject(
+    "an answer's kind must match its question's type (a number for a short-answer question)",
+    (tx) => tx.insert(schema.answers).values({ attemptId: m3.id, quizId: multi.id, questionId: mqText.id, numberAnswer: 1 }),
+    /type|kind/i,
+  );
+  await db.insert(schema.answers).values({ attemptId: m3.id, quizId: multi.id, questionId: mqText.id, textAnswer: "queue" });
+  await expectReject(
+    "an answer can't be changed to the wrong kind afterwards",
+    (tx) => tx.update(schema.answers).set({ textAnswer: null, numberAnswer: 1 }).where(and(eq(schema.answers.attemptId, m3.id), eq(schema.answers.questionId, mqText.id))),
+    /type|kind/i,
+  );
+  // The app maps ON DELETE RESTRICT refusals (SQLSTATE 23001, not 23503) to a message.
+  const restrictErr = await db.delete(schema.questionCategories).where(eq(schema.questionCategories.id, catA.id)).then(() => null, (e: unknown) => e);
+  check("a RESTRICT refusal (category with questions) is recognised as a foreign key violation", restrictErr !== null && isForeignKeyViolation(restrictErr), String((restrictErr as Error | null)?.message ?? "was ACCEPTED").slice(0, 120));
+
+  // Correlated counts must bind to the OUTER row (single-table selects render a bare "id").
+  const bankDept = (await db.insert(schema.departments).values({ name: `Bank dept ${tag}` }).returning())[0];
+  await db.insert(schema.programmes).values({ departmentId: bankDept.id, name: `Prog ${tag}`, semesters: 8 });
+  await db.update(schema.courses).set({ departmentId: bankDept.id }).where(inArray(schema.courses.id, [courseA.id, courseB.id]));
+  const [deptRow] = await listDepartments([bankDept.id]);
+  check("departments count their programmes and courses", deptRow?.programmes === 1 && deptRow?.courses === 2, JSON.stringify(deptRow));
   const [pool2] = await db.select().from(schema.questions).where(eq(schema.questions.id, mqPool.id));
   check("pool question is still the snapshot after the bank changes", pool2.numericAnswer === 2);
   await db.update(schema.bankQuestions).set({ numericAnswer: 99 }).where(eq(schema.bankQuestions.id, bq1.id));

@@ -104,6 +104,8 @@ ALTER TABLE "quizzes" ADD CONSTRAINT "quizzes_opens_check" CHECK ("quizzes"."ope
 -- 1. Random slots are frozen together with the questions once anyone has started.
 CREATE TRIGGER quiz_slots_frozen BEFORE INSERT OR UPDATE OR DELETE ON quiz_slots FOR EACH ROW EXECUTE FUNCTION eduwave_questions_frozen();--> statement-breakpoint
 -- 2. Attempt numbers stay within the quiz's maximum, and nobody starts before the quiz opens.
+--    Once given, an attempt's number and quiz never change (renumbering would move it above
+--    the maximum or swap which attempt counts as "first"/"last").
 CREATE FUNCTION eduwave_attempt_rules() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   q record;
@@ -112,12 +114,18 @@ BEGIN
   IF NEW.attempt_number > q.max_attempts THEN
     RAISE EXCEPTION 'attempt % exceeds the maximum of % attempts for this quiz', NEW.attempt_number, q.max_attempts USING ERRCODE = 'P0001';
   END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.attempt_number IS DISTINCT FROM OLD.attempt_number OR NEW.quiz_id IS DISTINCT FROM OLD.quiz_id THEN
+      RAISE EXCEPTION 'an attempt''s number and quiz can''t be changed' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF q.opens_at IS NOT NULL AND NEW.started_at < q.opens_at THEN
     RAISE EXCEPTION 'this quiz has not opened yet' USING ERRCODE = 'P0001';
   END IF;
   RETURN NEW;
 END $$;--> statement-breakpoint
-CREATE TRIGGER attempts_rules BEFORE INSERT ON attempts FOR EACH ROW EXECUTE FUNCTION eduwave_attempt_rules();--> statement-breakpoint
+CREATE TRIGGER attempts_rules BEFORE INSERT OR UPDATE OF attempt_number, quiz_id ON attempts FOR EACH ROW EXECUTE FUNCTION eduwave_attempt_rules();--> statement-breakpoint
 -- 3. The maximum number of attempts can't drop below an attempt number already used.
 CREATE FUNCTION eduwave_max_attempts_used() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -140,4 +148,25 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;--> statement-breakpoint
-CREATE TRIGGER answers_in_attempt BEFORE INSERT OR UPDATE OF question_id, attempt_id ON answers FOR EACH ROW EXECUTE FUNCTION eduwave_answer_in_attempt();
+CREATE TRIGGER answers_in_attempt BEFORE INSERT OR UPDATE OF question_id, attempt_id ON answers FOR EACH ROW EXECUTE FUNCTION eduwave_answer_in_attempt();--> statement-breakpoint
+-- 5. An answer's kind matches its question's type: an option index for single choice and
+--    true/false, option indexes for multiple answer, text for short answer, a number for
+--    numerical. (answers_one_response_check makes sure there is exactly one.)
+CREATE FUNCTION eduwave_answer_kind() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  t question_type;
+BEGIN
+  SELECT type INTO t FROM questions WHERE id = NEW.question_id;
+  -- No response or several: answers_one_response_check refuses the row with its own message.
+  IF t IS NOT NULL AND num_nonnulls(NEW.selected_index, NEW.selected_indexes, NEW.text_answer, NEW.number_answer) = 1 AND NOT (CASE t
+      WHEN 'single' THEN NEW.selected_index IS NOT NULL
+      WHEN 'true_false' THEN NEW.selected_index IS NOT NULL
+      WHEN 'multiple' THEN NEW.selected_indexes IS NOT NULL
+      WHEN 'short_answer' THEN NEW.text_answer IS NOT NULL
+      WHEN 'numerical' THEN NEW.number_answer IS NOT NULL
+    END) THEN
+    RAISE EXCEPTION 'this kind of answer does not match the question type (%)', t USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER answers_kind BEFORE INSERT OR UPDATE OF question_id, selected_index, selected_indexes, text_answer, number_answer ON answers FOR EACH ROW EXECUTE FUNCTION eduwave_answer_kind();

@@ -22,6 +22,7 @@
     "test:institution": "node tests/institution.mjs",
     "test:attendance": "node tests/attendance.mjs",
     "test:qbank": "node tests/qbank.mjs",
+    "test:qbank-attacks": "node tests/qbank-attacks.mjs",
     "test:a11y": "node tests/a11y.mjs",
     "create-admin": "tsx scripts/create-admin.ts"
   },
