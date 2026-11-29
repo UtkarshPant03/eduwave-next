@@ -1,5 +1,52 @@
 # Changelog
 
+## 5.0.0: Phase 4a, self-hosted Jitsi with JWT, server-side live-class attendance, session history (2026-11-29, built, in QA)
+
+**Off by default (decision D5 is open: there is no university Jitsi server yet).** With no Jitsi token settings, live classes work exactly as before: public meet.jit.si links (or `JITSI_DOMAIN` without tokens), and no participation is captured. **Nothing here was tested against a real Jitsi server**; the token claims, lobby settings and event format come from the official Jitsi documentation and from reading the Prosody plugin source code (sources in `DEPLOYMENT.md`, "Self-hosted Jitsi"). The whole flow was exercised locally with fake events.
+
+**Database (migration `0012_live_attendance`, additive)**
+- New tables `live_events` (server events as received; a duplicate-detection key built by eduWave, stored once; can't be edited) and `live_participation` (one row per time a user entered the room or a breakout room: join time, leave time and how the leave time was learned).
+- `attendance_sessions.live_min_minutes` / `live_min_percent`: the minimum staff chose when proposing marks from a live class (at most one; no default). An index on `lower(live_sessions.room)`.
+- **Rules in the database:** an event is stored once (UNIQUE key) and never edited; an interval's user is enrolled in or teaching the course; an interval never moves to another class, room, user or join time, and its leave time is set once and never before the join time; an attendance session taken from a live class belongs to the same course. Deleting a live class still works (its events and intervals go with it; saved attendance marks stay). Plan and rollback: `DATABASE.md`.
+
+**Configuration (`src/lib/env.ts`, `src/lib/jitsi/config.ts`)**
+- New optional settings: `JITSI_APP_ID`, `JITSI_APP_SECRET` (HS256 signing secret, at least 32 characters), `JITSI_EVENTS_SECRET` (bearer secret of incoming events, at least 32 characters, different from the signing secret), `JITSI_AUDIENCE` (default `jitsi`), `JITSI_STAFF_LOBBY_BYPASS` (`true`/`false`, default `false`). Together with `JITSI_DOMAIN` they turn the feature on.
+- Production refuses to start half-configured: some but not all of the three secrets, any of them without `JITSI_DOMAIN`, `JITSI_DOMAIN` pointing at a public service (`*.jit.si`, `8x8.vc`), or the same value for both secrets. In development a half-configured setup is treated as not configured (with one warning in the log).
+
+**Joining with a token**
+- When configured, course pages link live classes to `/live/[id]/join`. The server makes the meeting URL **at click time** (never in a page), only for students enrolled in the published course (and only if the activity's restrictions let them open it) and for the course's staff; admins get none. **The joining window (15 minutes before the start to the scheduled end) is now enforced on the server** for both the new route and the student "open" route; outside it the user goes back to the course page.
+- The token (HS256): `iss` = app id, `aud`, `sub` = the Jitsi domain, `room` = that one room (lower case), `exp` = scheduled end + 15 minutes, `nbf` = a minute in the past, `context.user` = eduWave user id, name and `affiliation` (`owner` for course staff, `member` for students); `lobby_bypass: true` for staff only with `JITSI_STAFF_LOBBY_BYPASS=true`. No email is sent. New capability `live.moderate` (coordinators, instructors and teaching assistants).
+- New live classes get lower-case room names (`eduwave-` + 24 hex characters, still 96 random bits), because Jitsi lower-cases room names. Existing rooms keep their names and are matched case-insensitively.
+
+**Attendance from server events**
+- `POST /api/live/events/{room/created, room/destroyed, occupant/joined, occupant/left}` receives the jitsi-contrib `event_sync` plugin's webhooks. Off (404) unless configured; `Authorization: Bearer <JITSI_EVENTS_SECRET>` compared in constant time (401 otherwise); unknown rooms 404; malformed bodies 400 (the plugin doesn't retry 4xx). The payload parsing is isolated in one adapter module (`src/lib/jitsi/event-sync.ts`) with its assumptions marked.
+- Idempotent: the plugin sends no event id, so eduWave builds one from the fields that identify an event; a retried or replayed event is stored once and changes nothing. Arrival order doesn't matter (a "left" event carries the join time too); a lost "left" is filled in from the room-closed report's list of occupants.
+- Participants are identified by the token's user id, never the display name. Only members of the course become intervals; others stay in the raw event only.
+
+**Session history and attendance proposals**
+- New **Live classes** page per course (staff with `attendance.mark`, button on the course page) and a **history page per live class**: when it started and ended, who joined (students and staff), every join/leave time, total time, minutes inside the scheduled class and % of the class, with **CSV export** (one row per interval).
+- **Take attendance from this class**: staff choose a minimum (minutes or % of the scheduled class; **no default**, D3); an attendance sheet opens with students who reached it proposed as present and everyone else as absent, with each student's minutes shown. Nothing is saved until staff press Save in the existing sheet, so the history and correction requests apply as before.
+- Students see **only their own** participation (Attendance tab, "Your live-class participation").
+- Without a configured Jitsi, these places say that attendance capture needs the university's own Jitsi server.
+
+**Tests and tools**
+- `tests/unit/live.test.ts` (29 tests): token claims and signature verified independently with `jose`, expiry, moderator flag, configuration rules, bearer authentication, the event adapter on the documented payloads, duplicate keys, interval merging, open intervals, in-class minutes and the minimum.
+- `npm run live:fake-events -- --room <room> --join <userId>@<from>-<to> ...`: sends fake events (optionally duplicated and shuffled, with a room-closed report) to a running eduWave, so the whole flow can be tested without a Jitsi server.
+- New dev dependency: `jose` (MIT), used only by the unit tests.
+
+**Seed (CS201, sample data)**
+- A past live class "Recap: deleting from a BST" with sample participation (Meera Iyer and nine students, one who dropped and reconnected, one whose leave time came from the room-closed report). No Jitsi server was involved.
+
+**Verified by Dev 1:** typecheck, lint, build, unit tests, from-scratch migrate + seed, `drizzle-kit generate` reporting no pending change; a scripted check of the database rules on seeded data (event edit, interval move, second leave time, non-member interval, cross-course link and two minimums all refused; deleting a live class with participation works); a local run with test Jitsi settings: fake events (duplicated and shuffled, a breakout move, a non-member, an unknown id, a room-closed report filling a lost leave) recorded as expected, wrong secret 401, unknown room 404; a browser smoke run (history page, CSV, proposal sheet saved, staff and student tokens verified with `jose`, token not in the page, non-enrolled student / other instructor / admin 404, outside the window back to the course, student's own participation card, staff pages refused to a student).
+
+**Limitations**
+- **Never tested with a real Jitsi server.** Unconfirmed points (also in `DEPLOYMENT.md`): whether the official `mod_token_affiliation` ships in stable packages; whether boolean `lobby_bypass` breaks other modules (hence off by default); what happens to a running meeting when `exp` passes; whether any clock-skew leeway exists; whether `aud` arrays fail; Jicofo's `enable-auto-owner` default; `muc_wait_for_host`/`persistent_lobby` behaviour with JWT moderators; whether `occupant_jid` changes on reconnect; whether missing identity fields are omitted or null; that timestamps are epoch seconds; docker-jitsi-meet equivalents; other webhook mechanisms (e.g. 8x8 JaaS).
+- The webhook's only authentication is a static bearer secret (the plugin can't sign requests): anyone who learns it can post events for known rooms. Use HTTPS and keep the secret private.
+- Events the plugin drops (timeouts, Prosody restarts, all retries failed) are lost; a lost "left" is filled from the room-closed report; a lost room-closed report leaves an interval open, counted up to the class end plus 15 minutes and marked "estimated".
+- Time in the lobby isn't reported by the plugin, so it doesn't count. Breakout-room time counts (breakout rooms themselves are out of scope).
+- The join window still closes at the scheduled end (as before), so nobody can get a fresh token for a class that overruns; existing tokens stay valid 15 minutes past the end.
+- No browser suite for this feature yet (QA). Not verified as an upgrade of a seeded 0011 database, nor on PostgreSQL.
+
 ## 4.10.0: Phase 4, pages, folders and labels, quiz review options, overrides and extensions, participation reports (2026-11-29, built, in QA)
 
 Nothing changes for existing courses: every existing material keeps its link or file, every quiz gets review options that reproduce the pre-4.10 behaviour exactly, and no override, extension or activity event exists after the upgrade, so every deadline, timer, attempt limit, gradebook value and progress figure is unchanged.

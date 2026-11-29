@@ -8,7 +8,11 @@ Browser ──HTTPS──▶ reverse proxy (Caddy/Nginx) ──▶ Next.js serve
                                                      ├─ optional: SMTP server (email)
                                                      ├─ optional: Ollama (AI, server-side only)
                                                      └─ link-out: Jitsi (video, opens in a new tab)
+                                                          optional (5.0): the university's own Jitsi
+                                                          ◀── event_sync webhooks (POST /api/live/events/...)
 ```
+
+**Live classes (5.0).** Without Jitsi token settings, pages link straight to a public Jitsi room, as before. With them, pages link to `GET /live/[id]/join`, which re-checks membership, restrictions and the joining window and redirects to `https://<JITSI_DOMAIN>/<room>?jwt=<token>` (an HS256 token made at that moment, `src/lib/jitsi/token.ts`). The Jitsi server's `event_sync` plugin posts room and occupant events to `/api/live/events/...` (bearer secret); one adapter module (`src/lib/jitsi/event-sync.ts`) turns them into typed events, `src/lib/data/live.ts` stores each once and builds participation intervals, and pure functions (`src/lib/jitsi/participation.ts`) compute minutes and attendance proposals. Nothing a browser sends counts as attendance.
 
 ## Request path
 
@@ -34,6 +38,7 @@ Browser ──HTTPS──▶ reverse proxy (Caddy/Nginx) ──▶ Next.js serve
 | `src/lib/grading.ts`, `src/lib/data/gradebook.ts` | Grade policy (pure functions) and the gradebook matrix |
 | `src/lib/uploads.ts`, `src/app/files/[fileId]/route.ts` | Upload validation (extension, magic bytes, OOXML structure) and access-controlled download |
 | `src/lib/audit.ts`, `src/lib/notify.ts` | Audit log (with actor and trusted IP); in-app and email notifications |
+| `src/lib/live.ts`, `src/lib/jitsi/*`, `src/lib/data/live.ts` | Live classes: joining window, Jitsi configuration, join tokens, the event_sync adapter (all webhook-format assumptions in one file), participation maths (5.0) |
 | `src/app/{admin,instructor,student}` | Role areas; each has `loading.tsx`, `error.tsx` and `not-found.tsx` |
 | `src/components/ui.tsx`, `src/app/globals.css` | Design system: tokens and primitives |
 | `scripts/` | migrate, seed (development only), create-admin, backup, restore |
@@ -48,6 +53,7 @@ Browser ──HTTPS──▶ reverse proxy (Caddy/Nginx) ──▶ Next.js serve
 | PGlite for development | Zero-install teaching labs | One process per data directory; never allowed in production. |
 | Partial prerendering (`cacheComponents`) | Fast navigation; static shells | `notFound()` inside a streamed page returns HTTP 200 with `noindex`; the CSP needs `'unsafe-inline'` (see `docs/SECURITY.md`). |
 | Database-level integrity | Rules hold regardless of code paths | Schema changes need hand-checked migrations (`docs/DATABASE.md`). |
+| Live-class attendance from server webhooks, not the browser (5.0) | Clients can't fake presence; the Jitsi server is the only witness | Depends on a self-hosted Jitsi with the contrib event_sync plugin (static bearer secret, no signing, lost events not replayed); off until D5 provides one. |
 
 ## Target module boundaries (modular monolith)
 
@@ -63,7 +69,7 @@ eduWave stays **one deployable application**. Code is organised progressively in
 | Gradebook | `grading.ts`, `data/gradebook.ts` | `modules/gradebook` |
 | Attendance | — | `modules/attendance` (Phase 3) |
 | Communication | `actions/community.ts`, `notify.ts` | `modules/communication` |
-| Live classroom / whiteboard | `live.ts`, `actions/boards.ts` | `modules/classroom` |
+| Live classroom / whiteboard | `live.ts`, `lib/jitsi/*`, `data/live.ts`, `actions/live.ts`, `actions/boards.ts` | `modules/classroom` |
 | AI | `lib/ai.ts`, `api/ai/chat` | `modules/ai` (service interface; Ollama adapter) |
 
 **Moving code.** A domain moves when it is next changed for a feature, with its tests. There is no big-bang refactor, and each move keeps the public action names, so the UI and tests don't change.

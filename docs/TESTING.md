@@ -7,7 +7,7 @@ All tests use free tools: Playwright driving an installed browser (Edge by defau
 | Command | What it proves | Checks |
 |---|---|---|
 | `npm run lint`, `npm run typecheck`, `npm run build` | Static correctness; the production build compiles | n/a |
-| `npm run test:unit` | Pure logic: grade bands and rounding, totals, submission windows, quiz timing and grace, shuffling, upload validation (PDF, OOXML, WebP, text), download disposition, CSV formula escaping and filenames, course-staff capabilities, attendance arithmetic (policy passed in, never assumed); question types (answer checking per type, all-or-nothing multiple answer, short-answer normalisation, numerical tolerance), attempt scoring, grading methods, question validation, random-slot picks, reading typed numbers (commas only as digit grouping: `1,024` is 1024, `1,5` is refused) (`tests/unit/questions.test.ts`); ZIP writer (CRC-32, read-back), safe archive names and path traversal, multi-file upload limits (`tests/unit/submissions.test.ts`); gradebook: the default path equals the pre-4.6 calculation on 2,000 random gradebooks, weighted totals and re-normalisation, scales as data and their validation, course-total overrides (`tests/unit/gradebook.test.ts`); completion and access (4.7): default conditions equal the pre-4.7 behaviour, each condition's result/time/reason, restriction evaluation and reasons (dates, completion, grade, all/any), cycle detection, course completion (`tests/unit/completion.test.ts`); groups (4.8): random splits and naming, group restriction conditions (`tests/unit/groups.test.ts`); marking (4.9): rubric/guide maxima, scaling and halves-up rounding, crafted levels and criteria refused, guide score ranges, scheme validation, workflow moves and who may release, student visibility (item release AND workflow release) (`tests/unit/marking.test.ts`); review options and overrides (4.10): the default review options equal the pre-4.10 behaviour, the grace period, unreleased grades, overrides applied field by field and to the timer, extensions never move a due date earlier (`tests/unit/resources.test.ts`) | 144 |
+| `npm run test:unit` | Pure logic: grade bands and rounding, totals, submission windows, quiz timing and grace, shuffling, upload validation (PDF, OOXML, WebP, text), download disposition, CSV formula escaping and filenames, course-staff capabilities, attendance arithmetic (policy passed in, never assumed); question types (answer checking per type, all-or-nothing multiple answer, short-answer normalisation, numerical tolerance), attempt scoring, grading methods, question validation, random-slot picks, reading typed numbers (commas only as digit grouping: `1,024` is 1024, `1,5` is refused) (`tests/unit/questions.test.ts`); ZIP writer (CRC-32, read-back), safe archive names and path traversal, multi-file upload limits (`tests/unit/submissions.test.ts`); gradebook: the default path equals the pre-4.6 calculation on 2,000 random gradebooks, weighted totals and re-normalisation, scales as data and their validation, course-total overrides (`tests/unit/gradebook.test.ts`); completion and access (4.7): default conditions equal the pre-4.7 behaviour, each condition's result/time/reason, restriction evaluation and reasons (dates, completion, grade, all/any), cycle detection, course completion (`tests/unit/completion.test.ts`); groups (4.8): random splits and naming, group restriction conditions (`tests/unit/groups.test.ts`); marking (4.9): rubric/guide maxima, scaling and halves-up rounding, crafted levels and criteria refused, guide score ranges, scheme validation, workflow moves and who may release, student visibility (item release AND workflow release) (`tests/unit/marking.test.ts`); review options and overrides (4.10): the default review options equal the pre-4.10 behaviour, the grace period, unreleased grades, overrides applied field by field and to the timer, extensions never move a due date earlier (`tests/unit/resources.test.ts`); live classes (5.0): Jitsi token claims and HS256 signature verified independently with `jose` (issuer, audience, one lower-case room, expiry at the scheduled end + 15 minutes, staff as `owner`, no email, lobby bypass only when enabled), the joining window, configuration rules (half setups and public Jitsi refused), bearer authentication, the event_sync adapter on the documented payloads, duplicate keys, interval merging, open intervals, in-class minutes and the staff-set minimum (`tests/unit/live.test.ts`) | 173 |
 | `npm run test:db` | Database-enforced integrity (cross-course and cross-quiz references, value ranges, grade limits, frozen answers and questions, completion-tick validity, append-only history, RESTRICT deletes, attendance enrolment check, history and one-open-request rule; question bank: answer kind matches the question type, attempt numbers within the maximum and never renumbered, RESTRICT refusals recognised by the app, correlated counts bound to the outer row) plus **real concurrency** between answer saving and finalisation | 74 |
 | `npm run test:e2e` | Full course lifecycle for all three roles, plus core security (headers, redirects, cross-user access, grading limits, deactivation, lockout) | 42 |
 | `npm run test:stability` | Data safety: graded work can't be deleted, edit rules, the quiz timer auto-submits, abandoned attempts are closed, email delivery, malformed URLs | 15 |
@@ -35,6 +35,24 @@ npm run test:qbank-attacks && npm run test:a11y
 ```
 
 The suites up to `test:qbank` run in that order against one database. Each creates its own users and courses with unique names, so they can be re-run. `test:qbank-attacks` expects the untouched seed (`test:qbank` adds to the CS201 bank), so CI restarts the server on a fresh database before it.
+
+### Live classes without a Jitsi server (5.0)
+
+The attendance flow can be exercised end to end with fake Jitsi events:
+
+```bash
+# Start the server with TEST Jitsi settings (any values; nothing contacts meet.example.edu)
+JITSI_DOMAIN=meet.example.edu JITSI_APP_ID=eduwave-test \
+JITSI_APP_SECRET=local-test-app-secret-0123456789abcdef \
+JITSI_EVENTS_SECRET=local-test-events-secret-0123456789abcdef \
+EDUWAVE_ENV=local npm start -- -p 3100
+# The room is shown on the live class's history page (Course → Live classes → the class)
+BASE_URL=http://localhost:3100 JITSI_EVENTS_SECRET=local-test-events-secret-0123456789abcdef \
+  npm run live:fake-events -- --room <room> --start <class start ISO> \
+  --join <student user id>@0-45 --join <other id>@5-20 --breakout --join <other id>@20-30 --destroy 62 --duplicate --shuffle
+```
+
+Each event prints its HTTP status and whether it was recorded or recognised as a duplicate. The join route's redirect (`/live/<id>/join`) carries the token in `?jwt=`; decode it with any JWT tool and check it against `JITSI_APP_SECRET`. No browser suite covers this yet.
 
 ## Results, 4.4.0 QA fix round 2 (2026-11-29, Windows 11, Node 22, Edge, branch `p3-integration`)
 
@@ -96,6 +114,7 @@ Not run for this round: PostgreSQL 18 (PGlite only), upgrade from an older datab
 - **Browsers:** Firefox and Safari. Only Chromium-based Edge is tested.
 - **AI:** AI features against a real model. The AI tutor is off by default.
 - **Whiteboards:** real-time multi-user collaboration.
+- **Jitsi (5.0):** a real Jitsi server (tokens accepted by Prosody, moderator rights, lobby, real event_sync webhooks). Only fake events and independently verified tokens are tested.
 - **Load:** performance at large scale. Thousands of users have not been load-tested.
 - **Screen readers:** manual NVDA or VoiceOver runs. Automated checks catch only part of accessibility problems.
 - **Docker:** the image and the CI workflow itself. Both run only on GitHub; locally the same commands were run individually.

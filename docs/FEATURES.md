@@ -201,6 +201,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | SCH-03 | Live classes (Jitsi) | Standard | ✅ | Unguessable room names; join opens 15 min before start; students notified. |
 | SCH-04 | iCal export / subscribe | Advanced | ⬜ | Per-user secret feed URL. |
 | SCH-05 | Attendance | Advanced | ✅ | Staff mark present/late/absent/excused per class (optionally per section); percentages and CSV; optional per-course minimum (none by default); student correction requests approved by instructors; every change kept in history. |
+| SCH-06 | Self-hosted Jitsi with tokens, live-class attendance, session history | Advanced | 🟡 built, in QA (5.0) | Off by default (no university Jitsi server yet, D5). When configured: join link made by the server at click time with a signed token (enrolled students and course staff only, one room, inside the joining window, staff as moderators); the Jitsi server's participant events (bearer secret, stored once, order-independent) give a per-class history (who joined, join/leave times, minutes; CSV; students see only their own) and an attendance proposal from a staff-set minimum (no default, D3), saved through the normal attendance sheet. Never tested with a real Jitsi server. |
 
 ### 3.9 Learning tools (`TOOL`)
 
@@ -340,6 +341,7 @@ Add a row whenever a feature's status changes. Newest first.
 
 | Date | Version | Change | Feature IDs |
 |---|---|---|---|
+| 2026-11-29 | 5.0 | Self-hosted Jitsi with signed join tokens (off until the university has a server), live-class participation from server events, session history with CSV, attendance proposed from a live class. Built, in QA; never tested with a real Jitsi server (see docs/CHANGELOG.md) | SCH-06 |
 | 2026-11-29 | 4.10 | Pages, folders and labels; quiz review options; quiz overrides and assignment extensions per student or group with history; participation and activity reports with CSV. Built, in QA (see docs/CHANGELOG.md) | CRS-14, CRS-15, QZ-13, QZ-16 |
 | 2026-11-29 | 4.9 | Rubrics and marking guides (versioned, frozen once used, scaling to the assignment's maximum), per-criterion results, optional marking workflow with per-submission release and history. Built, in QA (see docs/CHANGELOG.md) | ASG-09 |
 | 2026-11-29 | 4.8 | Groups and group assignments: group sets, generate from sections or random split, one submission per group, individual grades with a reason, group filters, group conditions in restrict access. Built, in QA (see docs/CHANGELOG.md) | CRS-13, CRS-11 |
