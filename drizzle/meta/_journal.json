@@ -85,6 +85,13 @@
       "when": 1795936852977,
       "tag": "0011_resources_overrides",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795955428844,
+      "tag": "0012_live_attendance",
+      "breakpoints": true
     }
   ]
 }

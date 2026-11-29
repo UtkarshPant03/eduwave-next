@@ -1212,6 +1212,8 @@ export const liveSessions = pgTable(
     index().on(t.sectionId),
     sameCourseSection("live_sessions_section_same_course_fk", t),
     check("live_sessions_duration_check", sql`${t.durationMinutes} > 0`),
+    // 5.0: Jitsi lower-cases room names, so server events are matched case-insensitively.
+    index("live_sessions_room_lower_idx").on(sql`lower(${t.room})`),
   ],
 );
 
@@ -1643,7 +1645,7 @@ export const attendanceSessions = pgTable(
     courseId: courseRef(),
     // Optional: the class section this meeting was for (its roster comes from student_sections).
     sectionId: uuid().references(() => classSections.id, { onDelete: "restrict" }),
-    // Optional: the live class this meeting was held as (for future automatic capture).
+    // Optional: the live class this meeting was held as (5.0: attendance proposed from it).
     liveSessionId: uuid().references(() => liveSessions.id, { onDelete: "set null" }),
     heldAt: ts().notNull(),
     topic: text(),
@@ -1651,8 +1653,17 @@ export const attendanceSessions = pgTable(
       .notNull()
       .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
     createdAt: createdAt(),
+    // 5.0: the minimum staff chose when proposing marks from the live class (no default, D3).
+    liveMinMinutes: integer(),
+    liveMinPercent: integer(),
   },
-  (t) => [index().on(t.courseId, t.heldAt)],
+  (t) => [
+    index().on(t.courseId, t.heldAt),
+    check(
+      "attendance_sessions_live_min_check",
+      sql`num_nonnulls(${t.liveMinMinutes}, ${t.liveMinPercent}) <= 1 and (${t.liveMinMinutes} is null or ${t.liveMinMinutes} between 1 and 1440) and (${t.liveMinPercent} is null or ${t.liveMinPercent} between 1 and 100)`,
+    ),
+  ],
 );
 
 export const attendanceRecords = pgTable(
@@ -1722,5 +1733,67 @@ export const attendanceCorrections = pgTable(
     // At most one open request per student per session.
     uniqueIndex("attendance_corrections_one_pending_idx").on(t.sessionId, t.studentId).where(sql`${t.status} = 'pending'`),
     check("attendance_corrections_decision_check", sql`(${t.status} = 'pending') = (${t.decidedAt} is null)`),
+  ],
+);
+
+/* ======================= live classes: captured participation ======================= */
+/*
+ * Phase 4a (5.0). Filled only when a university Jitsi server is configured (D5): its
+ * event_sync plugin posts room and occupant events to /api/live/events/... Raw events are
+ * kept once each (dedup_key), intervals are built from them. Triggers in
+ * drizzle/0012_live_attendance.sql keep intervals consistent. See docs/DATABASE.md.
+ */
+
+export const liveEventKindEnum = pgEnum("live_event_kind", ["room_created", "room_destroyed", "occupant_joined", "occupant_left"]);
+export const liveLeaveSourceEnum = pgEnum("live_leave_source", ["event", "room_destroyed"]);
+
+/** Server events as received (append-only for updates; deleted with their live class). */
+export const liveEvents = pgTable(
+  "live_events",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    liveSessionId: uuid()
+      .notNull()
+      .references(() => liveSessions.id, { onDelete: "cascade" }),
+    // The plugin sends no event id: SHA-256 of the fields that identify one event.
+    dedupKey: text().notNull().unique(),
+    kind: liveEventKindEnum().notNull(),
+    meetingId: text(),
+    breakoutRoomId: text(),
+    occupantJid: text(),
+    // The token's context.user.id as sent (an eduWave user id when the token came from us).
+    participantId: text(),
+    occurredAt: ts().notNull(),
+    payload: jsonb().notNull(),
+    receivedAt: createdAt(),
+  },
+  (t) => [index().on(t.liveSessionId, t.occurredAt)],
+);
+
+/** One row per time a user entered the room (or a breakout room) of a live class. */
+export const liveParticipation = pgTable(
+  "live_participation",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    liveSessionId: uuid()
+      .notNull()
+      .references(() => liveSessions.id, { onDelete: "cascade" }),
+    userId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    meetingId: text(),
+    // '' = the main room.
+    breakoutRoomId: text().notNull().default(""),
+    occupantJid: text().notNull(),
+    joinedAt: ts().notNull(),
+    leftAt: ts(),
+    leftSource: liveLeaveSourceEnum(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("live_participation_occupancy_unique").on(t.liveSessionId, t.breakoutRoomId, t.occupantJid, t.joinedAt),
+    index().on(t.liveSessionId, t.userId),
+    index().on(t.userId),
+    check("live_participation_left_check", sql`(${t.leftAt} is null) = (${t.leftSource} is null) and (${t.leftAt} is null or ${t.leftAt} >= ${t.joinedAt})`),
   ],
 );

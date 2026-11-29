@@ -23,9 +23,54 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 | `0009_groups.sql` | Groups: group sets, groups, members (enrolled students only, one group per set), group assignments with one submission per group, individual grades with a reason, group restrictions (Phase 4; plan below). |
 | `0010_marking.sql` | Rubrics and marking guides (versioned, frozen once used), per-criterion results, the optional marking workflow with append-only state history (Phase 4; plan below). |
 | `0011_resources_overrides.sql` | Pages, folders and labels as resource kinds, quiz review options, per-student/per-group quiz overrides and assignment extensions with append-only history, students' course activity events (Phase 4; plan below). |
+| `0012_live_attendance.sql` | Live classes on a self-hosted Jitsi: received server events (deduplicated, append-only), participation intervals per live class and user, the minimum used to propose attendance from a live class (Phase 4a; plan below). |
 
 ```bash
 npm run db:migrate        # applies pending migrations; running it again is a no-op
+```
+
+### Plan for `0012_live_attendance` (Phase 4a, written before the change)
+
+**Status.** Implemented in 5.0.0 (in QA). Verified on PGlite as a fresh install (migrate + seed, `drizzle-kit generate` reports no pending change) and by a scripted check of the rules below on the seeded data (editing an event, moving an interval, setting a second leave time, an interval for a non-member, a live class of another course on an attendance session and two minimums all refused; deleting a live class with participation works). **Not yet verified as an upgrade of a seeded 0011 database, and not on PostgreSQL** (QA).
+
+**Design choices.**
+- **Nothing changes until a university Jitsi server is configured (D5).** With no Jitsi JWT settings, no event is ever accepted, so the new tables stay empty and live classes behave exactly as before.
+- **Raw events are kept as received** (`live_events`), one row per distinct event. The Jitsi `event_sync` plugin sends no event id, so eduWave builds its own duplicate-detection key (`dedup_key`, a SHA-256 of event kind, meeting id or room, breakout room, occupant JID and the event's own timestamps) and the database refuses a second row with the same key. A retried or replayed event is therefore stored once.
+- **Participation intervals** (`live_participation`): one row per time a user entered the room (or a breakout room) of a live class, keyed by `(live class, breakout room, occupant JID, joined at)`. Both the "joined" and the "left" event carry the join time, so whichever arrives first creates the row and the other completes it: arrival order doesn't matter. A missing "left" is filled from the room-destroyed event's list of all occupants (`left_source = 'room_destroyed'`). The user is the eduWave user id the token carried (`context.user.id`), never the display name.
+- **Minutes and the attendance proposal are computed, not stored** (src/lib/jitsi/participation.ts): intervals of one user are merged (reconnects and breakout moves overlap), and only time inside the scheduled class counts towards the class.
+- **The minimum used for a proposal is stored on the attendance session** it produced (`live_min_minutes` or `live_min_percent`, at most one; no default: D3), so the sheet shows the same proposal when it is reopened and a reviewer can see which rule was used.
+- **Deleting a live class** still works as before: its events and intervals are deleted with it (CASCADE), and an attendance session taken from it keeps its marks (the link becomes NULL, as in 0004).
+
+**Change.** Additive. Two new tables, two enums, one index, two columns on `attendance_sessions` (NULL for every existing row: no existing session had a live-class proposal) and triggers. No existing row changes.
+
+| Object | Change |
+|---|---|
+| `live_event_kind` (new enum) | `room_created`, `room_destroyed`, `occupant_joined`, `occupant_left` |
+| `live_leave_source` (new enum) | `event` (an "occupant left" event), `room_destroyed` (filled in from the room-destroyed occupant list) |
+| `live_events` (new) | `live_session_id` (FK, CASCADE), `dedup_key` UNIQUE, `kind`, `meeting_id`, `breakout_room_id`, `occupant_jid`, `participant_id` (the token's user id as sent), `occurred_at`, `payload` jsonb, `received_at`; index `(live_session_id, occurred_at)`; rows can't be edited |
+| `live_participation` (new) | `live_session_id` (FK, CASCADE), `user_id` (FK users, RESTRICT), `meeting_id`, `breakout_room_id` (`''` = main room), `occupant_jid`, `joined_at`, `left_at`, `left_source`, `created_at`; UNIQUE `(live_session_id, breakout_room_id, occupant_jid, joined_at)`; index `(live_session_id, user_id)` |
+| `live_sessions` | + index on `lower(room)` (Jitsi lower-cases room names; events are matched to a live class case-insensitively) |
+| `attendance_sessions` | + `live_min_minutes integer` (1–1440), + `live_min_percent integer` (1–100); at most one is set |
+
+**Rules enforced by the database:**
+- A received event is stored once (UNIQUE `dedup_key`) and can't be edited (append-only trigger on UPDATE; deleting is allowed so that deleting a live class still works).
+- An interval's user is enrolled in, or on the staff of, the live class's course (trigger). Its live class, room, occupant, user and join time never change; its leave time can only be set once, never before the join time, and only together with how it was learned (CHECKs + trigger).
+- An attendance session linked to a live class must be of the same course (trigger); its proposal minimum is in range, and at most one kind is set (CHECK).
+
+**Not enforced by the database (server):** that the request really came from the Jitsi server (bearer secret, checked in the endpoint), that the room is a known live class (checked before anything is stored), that tokens are issued only inside the join window and only to enrolled students and course staff (join route), and which students are proposed as present (computed on the server; staff review and save through the existing attendance flow, which writes the history).
+
+**Rollback.** Discards all captured live-class participation (take a backup first). Attendance marks already saved are kept.
+
+```sql
+DROP TRIGGER live_events_append_only ON live_events;
+DROP TRIGGER live_participation_rules ON live_participation;
+DROP TRIGGER attendance_sessions_live_course ON attendance_sessions;
+DROP FUNCTION eduwave_live_participation_rules(), eduwave_attendance_live_course();
+DROP TABLE live_participation, live_events;
+DROP INDEX live_sessions_room_lower_idx;
+ALTER TABLE attendance_sessions DROP CONSTRAINT attendance_sessions_live_min_check, DROP COLUMN live_min_minutes, DROP COLUMN live_min_percent;
+DROP TYPE live_leave_source, live_event_kind;
+-- then remove 0012 from drizzle.__drizzle_migrations and drizzle/meta/_journal.json
 ```
 
 ### Plan for `0011_resources_overrides` (Phase 4, written before the change)
