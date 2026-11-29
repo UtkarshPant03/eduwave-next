@@ -24,6 +24,8 @@
     "test:attendance": "node tests/attendance.mjs",
     "test:qbank": "node tests/qbank.mjs",
     "test:qbank-attacks": "node tests/qbank-attacks.mjs",
+    "test:assign": "node tests/assign.mjs",
+    "test:assign-attacks": "node tests/assign-attacks.mjs",
     "test:a11y": "node tests/a11y.mjs",
     "test:perf": "node tests/perf.mjs",
     "create-admin": "tsx scripts/create-admin.ts"
