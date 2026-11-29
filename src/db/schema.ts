@@ -451,6 +451,69 @@ export const gradeBands = pgTable(
   ],
 );
 
+/* ================================ groups ================================ */
+/*
+ * Phase 4 (4.8). A course has group sets ("Lab teams"), each with groups. A student is in
+ * at most one group of a set, and only enrolled students can be members (composite FK to
+ * enrollments: unenrolling removes the membership). See docs/DATABASE.md ("Plan for 0009").
+ */
+
+export const groupSets = pgTable(
+  "group_sets",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: courseRef(),
+    name: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.courseId, t.name),
+    unique("group_sets_id_course_unique").on(t.id, t.courseId),
+    check("group_sets_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
+  ],
+);
+
+export const courseGroups = pgTable(
+  "course_groups",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: courseRef(),
+    groupSetId: uuid().notNull(),
+    name: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // The group's set belongs to the same course; deleting a set deletes its groups.
+    foreignKey({ name: "course_groups_set_same_course_fk", columns: [t.groupSetId, t.courseId], foreignColumns: [groupSets.id, groupSets.courseId] }).onDelete("cascade"),
+    unique().on(t.groupSetId, t.name),
+    unique("course_groups_id_set_unique").on(t.id, t.groupSetId),
+    unique("course_groups_id_course_unique").on(t.id, t.courseId),
+    index().on(t.courseId),
+    check("course_groups_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
+  ],
+);
+
+export const groupMembers = pgTable(
+  "group_members",
+  {
+    groupId: uuid().notNull(),
+    groupSetId: uuid().notNull(),
+    courseId: uuid().notNull(),
+    userId: uuid().notNull(),
+    addedAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.groupId, t.userId] }),
+    // At most one group per set for each student.
+    unique("group_members_one_group_per_set").on(t.groupSetId, t.userId),
+    foreignKey({ name: "group_members_group_same_set_fk", columns: [t.groupId, t.groupSetId], foreignColumns: [courseGroups.id, courseGroups.groupSetId] }).onDelete("cascade"),
+    foreignKey({ name: "group_members_set_same_course_fk", columns: [t.groupSetId, t.courseId], foreignColumns: [groupSets.id, groupSets.courseId] }).onDelete("cascade"),
+    // Only students enrolled in the course (unenrolling removes the membership).
+    foreignKey({ name: "group_members_enrolled_fk", columns: [t.courseId, t.userId], foreignColumns: [enrollments.courseId, enrollments.userId] }).onDelete("cascade"),
+    index().on(t.userId),
+  ],
+);
+
 export const assignments = pgTable(
   "assignments",
   {
@@ -469,6 +532,8 @@ export const assignments = pgTable(
     gradeCategoryId: gradeCategoryRef(),
     // false = grades and feedback are hidden from students (true = the pre-4.6 behaviour).
     gradesReleased: boolean().notNull().default(true),
+    // Group submission (4.8): one submission per group of this set. NULL = individual (pre-4.8).
+    groupSetId: uuid(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -476,9 +541,39 @@ export const assignments = pgTable(
     index().on(t.sectionId),
     sameCourseSection("assignments_section_same_course_fk", t),
     sameCourseCategory("assignments_grade_category_same_course_fk", t),
+    // The group set belongs to the same course; a set used by an assignment can't be deleted.
+    foreignKey({ name: "assignments_group_set_same_course_fk", columns: [t.groupSetId, t.courseId], foreignColumns: [groupSets.id, groupSets.courseId] }),
     unique("assignments_id_course_unique").on(t.id, t.courseId),
     check("assignments_points_check", sql`${t.maxPoints} > 0 and ${t.lateDays} >= 0`),
     check("assignments_max_files_check", sql`${t.maxFiles} between 1 and 20`),
+  ],
+);
+
+/**
+ * One submission per group for a group assignment (4.8). Its versions are in
+ * submission_versions (group_submission_id); each member's own `submissions` row links
+ * here and carries that member's grade (the group's grade unless set individually).
+ */
+export const groupSubmissions = pgTable(
+  "group_submissions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    assignmentId: uuid()
+      .notNull()
+      .references(() => assignments.id, { onDelete: "restrict" }),
+    groupId: uuid()
+      .notNull()
+      .references(() => courseGroups.id, { onDelete: "restrict" }),
+    grade: integer(),
+    feedback: text(),
+    gradedAt: ts(),
+    gradedBy: uuid().references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.assignmentId, t.groupId),
+    index().on(t.groupId),
+    check("group_submissions_grade_check", sql`${t.grade} is null or ${t.grade} >= 0`),
   ],
 );
 
@@ -502,12 +597,18 @@ export const submissions = pgTable(
     feedback: text(),
     gradedAt: ts(),
     gradedBy: uuid().references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    // Group assignments (4.8): the group submission this member's row belongs to (never changes) ...
+    groupSubmissionId: uuid().references(() => groupSubmissions.id, { onDelete: "restrict" }),
+    // ... and whether this member's grade was set individually (otherwise it is the group's grade).
+    individualGrade: boolean().notNull().default(false),
   },
   (t) => [
     // One submission per student per assignment (resubmitting updates it).
     unique().on(t.assignmentId, t.studentId),
     index().on(t.studentId),
     index().on(t.fileId),
+    index().on(t.groupSubmissionId),
+    check("submissions_individual_grade_check", sql`not ${t.individualGrade} or ${t.groupSubmissionId} is not null`),
     // Grading queue: ungraded submissions only.
     index("submissions_ungraded_idx").on(t.assignmentId, t.submittedAt).where(sql`${t.grade} is null`),
     // grade <= max_points is a cross-table rule: enforced by a trigger (0001_integrity.sql).
@@ -523,16 +624,21 @@ export const submissionVersions = pgTable(
   "submission_versions",
   {
     id: uuid().primaryKey().defaultRandom(),
-    submissionId: uuid()
-      .notNull()
-      .references(() => submissions.id, { onDelete: "restrict" }),
+    // Exactly one of: an individual submission, or a group submission (4.8).
+    submissionId: uuid().references(() => submissions.id, { onDelete: "restrict" }),
+    groupSubmissionId: uuid().references(() => groupSubmissions.id, { onDelete: "restrict" }),
     versionNumber: integer().notNull(),
     text: text(),
     submittedAt: ts().notNull().defaultNow(),
+    // Who handed this version in (required for group versions; NULL = the submission's student).
+    submittedBy: uuid().references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
   },
   (t) => [
     unique("submission_versions_number_unique").on(t.submissionId, t.versionNumber),
+    unique("submission_versions_group_number_unique").on(t.groupSubmissionId, t.versionNumber),
     check("submission_versions_number_check", sql`${t.versionNumber} >= 1`),
+    check("submission_versions_owner_check", sql`num_nonnulls(${t.submissionId}, ${t.groupSubmissionId}) = 1`),
+    check("submission_versions_submitter_check", sql`${t.groupSubmissionId} is null or ${t.submittedBy} is not null`),
   ],
 );
 
@@ -588,9 +694,15 @@ export const gradeEvents = pgTable(
     oldGrade: integer(),
     newGrade: integer().notNull(),
     feedbackChanged: boolean().notNull(),
+    // Why (4.8: required by the app for a group member's individual grade). NULL before 4.8.
+    reason: text(),
     createdAt: createdAt(),
   },
-  (t) => [index().on(t.submissionId, t.createdAt), index().on(t.graderId)],
+  (t) => [
+    index().on(t.submissionId, t.createdAt),
+    index().on(t.graderId),
+    check("grade_events_reason_check", sql`${t.reason} is null or length(${t.reason}) <= 1000`),
+  ],
 );
 
 /* ============================ question bank ============================ */
@@ -948,7 +1060,8 @@ export const completionConditionEnum = pgEnum("completion_condition", ["manual",
 export const accessTargetKindEnum = pgEnum("access_target_kind", ["section", "resource", "assignment", "quiz", "live"]);
 export const accessCombineEnum = pgEnum("access_combine", ["all", "any"]);
 export const accessDisplayEnum = pgEnum("access_display", ["greyed", "hidden"]);
-export const accessConditionKindEnum = pgEnum("access_condition_kind", ["from_date", "until_date", "completion", "grade"]);
+// `group` / `group_set` (4.8): member of one group / of any group in a set.
+export const accessConditionKindEnum = pgEnum("access_condition_kind", ["from_date", "until_date", "completion", "grade", "group", "group_set"]);
 
 /** A non-default completion condition for one activity. */
 export const activityCompletionRules = pgTable(
@@ -1023,20 +1136,31 @@ export const accessConditions = pgTable(
     // completion (any activity) / grade (an assignment or quiz) of the same course
     itemId: uuid(),
     minPercent: integer(),
+    // group (4.8): a group of the same course; group_set: a set of the same course.
+    groupId: uuid(),
+    groupSetId: uuid(),
     position: integer().notNull().default(0),
   },
   (t) => [
     index().on(t.restrictionId),
     index().on(t.itemId),
+    index().on(t.groupId),
+    index().on(t.groupSetId),
     foreignKey({ name: "access_conditions_restriction_same_course_fk", columns: [t.restrictionId, t.courseId], foreignColumns: [accessRestrictions.id, accessRestrictions.courseId] }).onDelete("cascade"),
+    // A group or set used by a restriction can't be deleted (that would open the restricted item).
+    foreignKey({ name: "access_conditions_group_same_course_fk", columns: [t.groupId, t.courseId], foreignColumns: [courseGroups.id, courseGroups.courseId] }),
+    foreignKey({ name: "access_conditions_group_set_same_course_fk", columns: [t.groupSetId, t.courseId], foreignColumns: [groupSets.id, groupSets.courseId] }),
     check(
       "access_conditions_shape_check",
-      // coalesce: a NULL result (e.g. min_percent missing) must fail, not pass.
-      sql`coalesce(case ${t.kind}
-        when 'from_date' then ${t.at} is not null and ${t.itemId} is null and ${t.minPercent} is null
-        when 'until_date' then ${t.at} is not null and ${t.itemId} is null and ${t.minPercent} is null
-        when 'completion' then ${t.at} is null and ${t.itemId} is not null and ${t.minPercent} is null
-        when 'grade' then ${t.at} is null and ${t.itemId} is not null and ${t.minPercent} between 1 and 100
+      // coalesce: a NULL result (e.g. min_percent missing) must fail, not pass. Compared as
+      // text: 0009 adds the group kinds and this check in the same transaction.
+      sql`coalesce(case ${t.kind}::text
+        when 'from_date' then ${t.at} is not null and ${t.itemId} is null and ${t.minPercent} is null and ${t.groupId} is null and ${t.groupSetId} is null
+        when 'until_date' then ${t.at} is not null and ${t.itemId} is null and ${t.minPercent} is null and ${t.groupId} is null and ${t.groupSetId} is null
+        when 'completion' then ${t.at} is null and ${t.itemId} is not null and ${t.minPercent} is null and ${t.groupId} is null and ${t.groupSetId} is null
+        when 'grade' then ${t.at} is null and ${t.itemId} is not null and ${t.minPercent} between 1 and 100 and ${t.groupId} is null and ${t.groupSetId} is null
+        when 'group' then ${t.at} is null and ${t.itemId} is null and ${t.minPercent} is null and ${t.groupId} is not null and ${t.groupSetId} is null
+        when 'group_set' then ${t.at} is null and ${t.itemId} is null and ${t.minPercent} is null and ${t.groupId} is null and ${t.groupSetId} is not null
       end, false)`,
     ),
   ],

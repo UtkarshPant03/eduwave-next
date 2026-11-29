@@ -20,9 +20,64 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 | `0006_assignment_versions.sql` | Assignments: several files per submission, submission versions, feedback files (Phase 3; plan below). |
 | `0007_gradebook.sql` | Gradebook: total method, weighted categories, grade scale as data, overrides with append-only history, grade release (Phase 3; plan below). |
 | `0008_completion_access.sql` | Completion conditions, views, restrict access (activities and sections), course completion with a once-only completion record (Phase 3 P2; plan below). |
+| `0009_groups.sql` | Groups: group sets, groups, members (enrolled students only, one group per set), group assignments with one submission per group, individual grades with a reason, group restrictions (Phase 4; plan below). |
 
 ```bash
 npm run db:migrate        # applies pending migrations; running it again is a no-op
+```
+
+### Plan for `0009_groups` (Phase 4, written before the change)
+
+**Status.** Implemented in 4.8.0 (in QA). Verified on PGlite as a fresh install (migrate + seed). **Not yet verified as an upgrade of a seeded 0008 database, and not on PostgreSQL** (QA).
+
+**Design choices.**
+- **Groups are data of a course.** A course has group sets (`group_sets`, e.g. "Lab teams"); a set has groups (`course_groups`); `group_members` lists who is in each. Generating groups (from linked class sections, or a random split) only writes these rows: nothing is derived later.
+- **One submission per group, one grade row per member.** A group assignment (`assignments.group_set_id` set) gets one `group_submissions` row per group (UNIQUE assignment + group). Its versions are ordinary `submission_versions` rows with `group_submission_id` set instead of `submission_id`, and `submitted_by` records which member handed each one in. Every member also gets an ordinary `submissions` row linked to the group submission (`submissions.group_submission_id`). That row carries the member's grade and mirrors the latest version (text, first file, time), so the gradebook, completion, grade release, the student's grades page and the "graded" notifications keep reading `submissions` exactly as before.
+- **Same grade by default, individual grade with a reason.** Grading the group writes the group's grade and feedback to `group_submissions` and copies them to every linked member row whose `individual_grade` is false, with a `grade_events` row per member (same transaction). An individual grade sets `individual_grade = true` on one member's row and records the reason in `grade_events.reason` (new column). Reverting to the group's grade is another grade change with a reason.
+- **Membership changes never move work.** A member row's `group_submission_id` never changes (trigger), and no row is deleted. A student moved to another group after their old group submitted keeps the old group's submission and grade for that assignment (read-only for them); their new group's submission doesn't include them for that assignment. Students who join a group are linked to its submission at the group's next version or when it is graded.
+
+**Change.** Additive only.
+
+| Object | Change |
+|---|---|
+| `group_sets` (new) | `course_id`, `name` (1–80 chars, UNIQUE per course), `UNIQUE (id, course_id)` |
+| `course_groups` (new) | `course_id`, `group_set_id` (composite FK to the set of the same course, `ON DELETE CASCADE`), `name` (UNIQUE per set) |
+| `group_members` (new) | `(group_id, user_id)` primary key; `group_set_id` + `course_id` denormalised so the database can check them; `UNIQUE (group_set_id, user_id)`; composite FK `(course_id, user_id) → enrollments` `ON DELETE CASCADE` |
+| `group_submissions` (new) | `assignment_id` (RESTRICT), `group_id` (RESTRICT), `grade`, `feedback`, `graded_at`, `graded_by`; UNIQUE `(assignment_id, group_id)` |
+| `assignments` | + `group_set_id` (nullable; composite FK to a set of the same course). NULL = individual, so every existing assignment stays individual. |
+| `submissions` | + `group_submission_id` (nullable, RESTRICT), + `individual_grade boolean NOT NULL DEFAULT false` (CHECK: only on group rows) |
+| `submission_versions` | `submission_id` becomes nullable; + `group_submission_id` (RESTRICT), + `submitted_by` (RESTRICT); CHECK exactly one owner; group versions must name the submitter; UNIQUE `(group_submission_id, version_number)`. Existing rows keep `submission_id` and get `submitted_by` = NULL (meaning "the submission's student"). |
+| `grade_events` | + `reason` (nullable, ≤ 1000 chars). Existing rows: NULL. |
+| `access_condition_kind` | + values `group`, `group_set`; `access_conditions` + `group_id`, `group_set_id` (composite FKs to the same course, no cascade), shape CHECK extended |
+
+**Rules enforced by the database:**
+- A group and its set belong to the same course; a member is enrolled in the course (composite FKs); a student is in at most one group per set (UNIQUE).
+- A group assignment's set belongs to the assignment's course; the set (or a group with a submission) can't be deleted while used (FKs). An assignment can't switch between individual and group (or change set) once anyone has submitted (trigger).
+- A group submission's group belongs to the assignment's set; its grade is between 0 and the assignment's maximum, and the maximum can't drop below it (triggers).
+- A member's row is linked to a group submission exactly when the assignment is a group assignment, to a submission of the same assignment, and the link never changes (trigger).
+- A group version is added only by a current member of the group, never after the group submission is graded, with consecutive numbers (trigger). Its files belong to the course and were uploaded by the version's submitter or are kept from an earlier version of the same group submission; at most `max_files` (trigger). Versions stay append-only (existing trigger).
+- A restriction condition on a group or a set names one of the same course and can't be left dangling: the group or set can't be deleted while a condition uses it (composite FKs).
+
+**Not enforced by the database (server):** that non-individual member grades equal the group's grade (written together in one transaction by the app); that an individual grade has a reason (the app requires one; the column is nullable because older history has none); group membership changes are not logged in a history table (only in the audit log).
+
+**Rollback.** Discards every group, group submission (with its versions) and group restriction (take a backup first).
+
+```sql
+DELETE FROM access_conditions WHERE kind::text IN ('group', 'group_set');
+DELETE FROM submission_files WHERE version_id IN (SELECT id FROM submission_versions WHERE group_submission_id IS NOT NULL); -- needs the append-only maintenance switch
+DELETE FROM submission_versions WHERE group_submission_id IS NOT NULL;                                               -- idem
+-- member rows of group submissions are student grades: export them first, then delete (grade_events restrict) or keep as individual rows:
+UPDATE submissions SET group_submission_id = NULL, individual_grade = false;
+DROP TRIGGER ... (the 0009 triggers listed in drizzle/0009_groups.sql);
+ALTER TABLE access_conditions DROP COLUMN group_id, DROP COLUMN group_set_id;  -- and restore the 0008 shape CHECK
+ALTER TABLE grade_events DROP COLUMN reason;
+ALTER TABLE submission_versions DROP COLUMN group_submission_id, DROP COLUMN submitted_by, ALTER COLUMN submission_id SET NOT NULL;
+ALTER TABLE submissions DROP COLUMN group_submission_id, DROP COLUMN individual_grade;
+ALTER TABLE assignments DROP COLUMN group_set_id;
+DROP TABLE group_submissions, group_members, course_groups, group_sets;
+-- restore the 0006/0007 versions of eduwave_submission_version_rules(), eduwave_submission_file_rules(),
+-- eduwave_max_points_above_grades(); enum values can't be dropped in PostgreSQL (unused values are harmless)
+-- then remove 0009 from drizzle.__drizzle_migrations and drizzle/meta/_journal.json
 ```
 
 ### Plan for `0008_completion_access` (Phase 3 P2, written before the change)
