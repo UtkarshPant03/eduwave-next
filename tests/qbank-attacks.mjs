@@ -468,6 +468,96 @@ try {
     await s.context().close();
   }
 
+  // UI (r3): the Submit warning must name the value that is really graded, and a save that
+  // failed must not be submitted silently. saveAnswer requests are delayed / failed in the
+  // browser (a slow or flaky exam-hall network); the server is untouched.
+  const SAVE_ID = actionId("saveAnswer");
+  for (const [label, who] of [
+    ["the Submit warning names the value really graded while a save is still on its way", "24CS1001"],
+    ["an answer whose save failed isn't submitted as 'Not answered' without a prompt", "24CS1002"],
+  ]) {
+    const slow = who === "24CS1001";
+    await callAction(meera, "createQuiz", [baseQuiz(`NET-${who}-${run}`, { questions: [{ type: "numerical", prompt: "What is 7 / 2?", numericAnswer: 3.5, tolerance: 0 }, { type: "true_false", prompt: "The sky is blue", correctIndex: 0 }] })]);
+    const id = await quizIdOf(`NET-${who}-${run}`);
+    const s = await signIn(who);
+    let dialog = null;
+    s.on("dialog", async (d) => { dialog = d.message(); await d.accept(); });
+    let delay = 0, fail = false;
+    await s.route(/\/student\/quizzes\//, async (route) => {
+      const r = route.request();
+      if (r.method() === "POST" && r.headers()["next-action"] === SAVE_ID) {
+        if (fail) return route.abort();
+        if (delay) await new Promise((res) => setTimeout(res, delay));
+      }
+      return route.continue();
+    });
+    await s.goto(`${BASE}/student/quizzes/${id}`);
+    await s.getByRole("button", { name: "Start quiz" }).click();
+    const box = s.getByLabel("Your answer (a number)");
+    if (slow) {
+      await box.fill("3.5");
+      await s.waitForTimeout(1500); // saved
+      delay = 5000;
+      await box.fill("4");
+      await s.waitForTimeout(900); // the save of 4 is on its way
+      await box.fill("3,5"); // refused, so the runner thinks 3.5 is what counts
+      await s.waitForTimeout(900);
+    } else {
+      fail = true;
+      await box.fill("3.5");
+      await box.blur();
+      await s.getByText(/Couldn't save/).first().waitFor({ timeout: 5000 }).catch(() => {});
+      fail = false; // connection back
+    }
+    await s.getByRole("button", { name: /^Go to question 2/ }).click();
+    await s.getByText("True", { exact: true }).click();
+    await s.waitForTimeout(1200);
+    await s.getByRole("button", { name: "Submit" }).click();
+    await s.getByText(/Your score/).first().waitFor({ timeout: 20000 }).catch(() => {});
+    const t = await s.locator("body").innerText();
+    const graded = t.match(/Your answer: ([^\n]*)|Not answered\./)?.[0] ?? "";
+    const shown = `dialog: ${JSON.stringify(dialog)}; graded: ${graded}; ${t.match(/\d+ \/ \d+/)?.[0]}`;
+    if (slow) {
+      const claimed = dialog?.match(/last saved answer, ([^,]+), will be graded/)?.[1] ?? (dialog && /no answer/.test(dialog) ? "none" : null);
+      const real = graded.match(/Your answer: (.*)/)?.[1]?.trim() ?? "none";
+      check(`numerical: ${label}`, claimed === null || claimed === real, shown);
+    } else {
+      check(`numerical: ${label}`, dialog !== null || /Your answer: 3\.5/.test(graded), shown);
+    }
+    await s.context().close();
+  }
+  {
+    // The same for a choice answer: its save fails, the connection comes back, a later save on
+    // another question shows "Saved", and Submit must not quietly grade the choice as unanswered.
+    await callAction(meera, "createQuiz", [baseQuiz(`NETC-${run}`, { questions: [{ type: "numerical", prompt: "What is 7 / 2?", numericAnswer: 3.5, tolerance: 0 }, { type: "true_false", prompt: "The sky is blue", correctIndex: 0 }] })]);
+    const id = await quizIdOf(`NETC-${run}`);
+    const s = await signIn("24CS1003");
+    let dialog = null;
+    s.on("dialog", async (d) => { dialog = d.message(); await d.accept(); });
+    let fail = false;
+    await s.route(/\/student\/quizzes\//, (route) => (fail && route.request().method() === "POST" && route.request().headers()["next-action"] === SAVE_ID ? route.abort() : route.continue()));
+    await s.goto(`${BASE}/student/quizzes/${id}`);
+    await s.getByRole("button", { name: "Start quiz" }).click();
+    const box = s.getByLabel("Your answer (a number)");
+    await box.fill("3.5");
+    await s.waitForTimeout(1500);
+    await s.getByRole("button", { name: /^Go to question 2/ }).click();
+    fail = true;
+    await s.getByText("True", { exact: true }).click();
+    await s.getByText(/Couldn't save/).first().waitFor({ timeout: 5000 }).catch(() => {});
+    fail = false; // connection back
+    await s.getByRole("button", { name: /^Go to question 1/ }).click();
+    await box.fill("3.50");
+    await box.blur();
+    await s.waitForTimeout(1500);
+    await s.getByRole("button", { name: "Submit" }).click();
+    await s.getByText(/Your score/).first().waitFor({ timeout: 20000 }).catch(() => {});
+    const t = await s.locator("body").innerText();
+    const score = t.match(/\d+ \/ \d+/)?.[0];
+    check("choice: an answer whose save failed isn't submitted as 'Not answered' without a prompt", dialog !== null || score === "2 / 2", `dialog: ${JSON.stringify(dialog)}; ${score}; ${[...t.matchAll(/Your answer:[^\n]*|Not answered\./g)].map((m) => m[0]).join(" ; ")}`);
+    await s.context().close();
+  }
+
   // UI: the instructor's "Correct value" must follow the same rule as the student's box.
   // A student's "1,024" is read as 1024; an instructor's "1,024" must not become 1.024.
   await meera.goto(`${BASE}/instructor/courses/${cs201}/quizzes/new`);
