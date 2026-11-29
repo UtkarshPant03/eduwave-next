@@ -31,18 +31,20 @@ async function signIn(page, id) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((u) => !u.pathname.startsWith("/login"));
 }
-async function scan(page, path, theme, tab) {
+async function scan(page, path, theme, tab, prepare) {
   await page.goto(`${BASE}${path}`);
   await page.waitForLoadState("networkidle");
   // Inactive tab panels aren't rendered visibly, so tabs with their own content are opened first.
   if (tab) await page.getByRole("tab", { name: new RegExp(tab) }).click();
+  // Content inside closed <details> isn't rendered either: `prepare` opens what should be scanned.
+  if (prepare) await prepare(page);
   await page.addScriptTag({ path: AXE });
   const result = await page.evaluate(() =>
     axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }),
   );
   for (const v of result.violations) {
     const f = findings.get(v.id) ?? { impact: v.impact, help: v.help, pages: new Set(), samples: new Map() };
-    f.pages.add(`${path}${tab ? ` [${tab}]` : ""} (${theme})`);
+    f.pages.add(`${path}${tab ? ` [${tab}]` : ""}${prepare ? " [expanded]" : ""} (${theme})`);
     // Keep each distinct problem once (e.g. each colour pair), so one rule can't hide several causes.
     for (const n of v.nodes) {
       const why = (n.failureSummary ?? "").split("\n")[1]?.trim() ?? "";
@@ -75,7 +77,7 @@ for (const theme of ["light", "dark"]) {
   await ins.goto(`${BASE}/instructor/courses`);
   const course = await hrefOf(ins, "/instructor/courses/", "Data Structures");
   await ins.goto(BASE + course);
-  const lab2 = await hrefOf(ins, "/instructor/assignments/", "Lab 2");
+  const lab2 = await hrefOf(ins, "/instructor/assignments/", /Lab 2:/);
   const quiz1 = await hrefOf(ins, "/instructor/quizzes/", "Quiz 1");
   for (const p of [
     "/instructor", "/instructor/courses", course, `${course}/assignments/new`, `${course}/quizzes/new`, lab2, `${lab2}/edit`,
@@ -84,6 +86,16 @@ for (const theme of ["light", "dark"]) {
   await scan(ins, course, theme, "Attendance");
   const sheet = await ins.locator('a[href*="/attendance/"]:not([href$="/export"])').first().getAttribute("href");
   await scan(ins, sheet, theme);
+  // 4.5: grading view with a submission's version history and feedback files open (Lab 2,
+  // Ananya: 2 versions + a feedback file), and an ungraded one with the feedback upload box (Lab 4).
+  await scan(ins, lab2, theme, undefined, async (p) => {
+    const row = p.locator("details").filter({ hasText: "24CS1001" }).first();
+    await row.locator("summary").first().click();
+    await row.locator("details summary").filter({ hasText: "Submission history" }).first().click();
+  });
+  await ins.goto(BASE + course);
+  const lab4 = await hrefOf(ins, "/instructor/assignments/", /Lab 4:/);
+  await scan(ins, lab4, theme);
   // Question bank (4.4): own bank, a department colleague's bank, a filtered view, and the
   // analytics of the seeded random-slot quiz with two attempts.
   const otherCourse = await (async () => { await ins.goto(`${BASE}/instructor/courses`); return hrefOf(ins, "/instructor/courses/", "Database"); })();
@@ -97,7 +109,7 @@ for (const theme of ["light", "dark"]) {
   await stu.goto(`${BASE}/student/courses`);
   const sCourse = await hrefOf(stu, "/student/courses/", "Data Structures");
   await stu.goto(BASE + sCourse);
-  const sLab = await hrefOf(stu, "/student/assignments/", "Lab 5");
+  const sLab = await hrefOf(stu, "/student/assignments/", /Lab 5:/);
   const sQuiz = await hrefOf(stu, "/student/quizzes/", "Quiz 1");
   for (const p of [
     "/student", "/student/courses", sCourse, sLab, sQuiz, "/student/catalog", "/student/grades",
@@ -109,7 +121,17 @@ for (const theme of ["light", "dark"]) {
   const sQuiz3 = await hrefOf(stu, "/student/quizzes/", "Quiz 3");
   const sQuiz4 = await hrefOf(stu, "/student/quizzes/", "Quiz 4");
   for (const p of [sQuiz3, `${sQuiz3}?attempt=1`, sQuiz4]) await scan(stu, p, theme);
+  // 4.5: a graded multi-file submission with its version history open and a feedback file (seed).
+  await stu.goto(BASE + sCourse);
+  const sLab2 = await hrefOf(stu, "/student/assignments/", /Lab 2:/);
+  await scan(stu, sLab2, theme, undefined, (p) => p.locator("details summary").filter({ hasText: "Submission history" }).first().click());
   await stu.context().close();
+  // 4.5: an ungraded submission: the resubmission form (Lab 4, 24CS1002 submitted it in the seed).
+  const stu2 = await (await context(theme)).newPage();
+  await signIn(stu2, "24CS1002");
+  await stu2.goto(BASE + sCourse);
+  await scan(stu2, await hrefOf(stu2, "/student/assignments/", /Lab 4:/), theme);
+  await stu2.context().close();
 }
 await browser.close();
 

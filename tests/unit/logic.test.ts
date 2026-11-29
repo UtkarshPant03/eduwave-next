@@ -12,7 +12,9 @@ import { describe, it } from "node:test";
 import { assignmentWindow, courseTotal, letterFor } from "../../src/lib/grading";
 import { attemptEndsAt, buildLayout, GRACE_MS, isAttemptOpen } from "../../src/lib/quiz-engine";
 import { checkUpload, isInlineSafe, MAX_UPLOAD_BYTES } from "../../src/lib/uploads";
-import { csvResponse } from "../../src/lib/csv";
+import { csvResponse, csvString } from "../../src/lib/csv";
+import { checkUploads, MAX_FILES_LIMIT, MAX_REQUEST_UPLOAD_BYTES } from "../../src/lib/uploads";
+import { crc32, safeZipSegment, uniqueName, zipBytes, zipStream } from "../../src/lib/zip";
 import { staffCan } from "../../src/lib/auth/capabilities";
 import { attendancePercent, belowThreshold } from "../../src/lib/attendance";
 import { answerSummary, gradedResult, isCorrect, normalizeShortAnswer, parseTags, questionInput, scoreAttempt, type AnswerKey, type Response } from "../../src/lib/questions";
@@ -342,5 +344,162 @@ describe("random slots (criterion 6)", () => {
   });
   it("an attempt's layout decides which questions count", () => {
     assert.deepEqual(givenQuestionIds({ questionOrder: ["A2", "f0"], optionOrders: {} }, [{ id: "f0", slotId: null }, { id: "A2", slotId: "A" }]), ["A2", "f0"]);
+  });
+});
+
+/* ------------- spec 2 (4.5): several files, "download all" ZIP (QA, tester 1) ------------- */
+
+describe("multi-file uploads: count and request budget (spec 2, criterion 1)", () => {
+  const txt = (name: string, size: number) => new File([new Uint8Array(size).fill(65)], name, { type: "text/plain" });
+  it("the per-assignment maximum is bounded by 20 and all files of a request share the 8 MB budget", () => {
+    assert.equal(MAX_FILES_LIMIT, 20);
+    assert.ok(MAX_REQUEST_UPLOAD_BYTES <= 8 * 1024 * 1024, "must leave room under the 9 MB body limit");
+  });
+  it("accepts files totalling exactly the budget, refuses one byte more", async () => {
+    const half = MAX_REQUEST_UPLOAD_BYTES / 2;
+    const ok = await checkUploads([txt("a.txt", half), txt("b.txt", half)], 3);
+    assert.ok(Array.isArray(ok) && ok.length === 2);
+    const over = await checkUploads([txt("a.txt", half), txt("b.txt", half + 1)], 3);
+    assert.ok(!Array.isArray(over) && /8 MB or smaller in total/.test(over.error));
+  });
+  it("ignores non-file form values and empty file inputs; nothing chosen is an empty list", async () => {
+    assert.deepEqual(await checkUploads(["not a file", new File([], "")], 1), []);
+    const r = await checkUploads(["x", txt("a.txt", 3)], 1);
+    assert.ok(Array.isArray(r) && r.length === 1 && r[0].name === "a.txt");
+  });
+  it("a single file is checked on its own limits (8 MB) and its stored name is made safe", async () => {
+    const r = await checkUploads([txt("my report?.txt", 10)], 1);
+    assert.ok(Array.isArray(r) && r[0].name === "my report_.txt");
+    const big = await checkUploads([txt("big.txt", MAX_REQUEST_UPLOAD_BYTES + 1)], 1);
+    assert.ok(!Array.isArray(big) && /8 MB or smaller/.test(big.error));
+  });
+  it("the count is checked before any content is read (1 allowed, 2 sent)", async () => {
+    const r = await checkUploads([txt("a.txt", 1), new File([new Uint8Array([0])], "bad.exe")], 1);
+    assert.ok(!Array.isArray(r) && r.error === "You can attach at most 1 file.");
+  });
+});
+
+/** Parses a stored ZIP strictly: local headers, central directory and end record must agree. */
+function parseZip(zip: Uint8Array) {
+  const v = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const end = zip.length - 22;
+  assert.equal(v.getUint32(end, true), 0x06054b50);
+  const count = v.getUint16(end + 10, true);
+  assert.equal(v.getUint16(end + 8, true), count, "entries on this disk = total");
+  const cdSize = v.getUint32(end + 12, true);
+  const cdStart = v.getUint32(end + 16, true);
+  assert.equal(cdStart + cdSize, end, "central directory ends where the end record starts");
+  const entries: { name: string; data: Uint8Array; time: number; date: number }[] = [];
+  let p = cdStart;
+  let expectedLocal = 0;
+  for (let i = 0; i < count; i++) {
+    assert.equal(v.getUint32(p, true), 0x02014b50);
+    const flags = v.getUint16(p + 8, true);
+    const method = v.getUint16(p + 10, true);
+    const crc = v.getUint32(p + 16, true);
+    const csize = v.getUint32(p + 20, true);
+    const usize = v.getUint32(p + 24, true);
+    const nameLen = v.getUint16(p + 28, true);
+    const local = v.getUint32(p + 42, true);
+    assert.equal(local, expectedLocal, "entries are contiguous, in order");
+    assert.equal(flags & 0x0800, 0x0800, "UTF-8 names flag");
+    assert.equal(method, 0, "stored");
+    assert.equal(csize, usize);
+    // The local header repeats the same facts.
+    assert.equal(v.getUint32(local, true), 0x04034b50);
+    assert.equal(v.getUint32(local + 14, true), crc);
+    assert.equal(v.getUint32(local + 18, true), csize);
+    assert.equal(v.getUint16(local + 26, true), nameLen);
+    const start = local + 30 + nameLen + v.getUint16(local + 28, true);
+    const data = zip.subarray(start, start + csize);
+    assert.equal(crc32(data), crc, "CRC matches the stored bytes");
+    entries.push({ name: new TextDecoder().decode(zip.subarray(p + 46, p + 46 + nameLen)), data, time: v.getUint16(p + 12, true), date: v.getUint16(p + 14, true) });
+    expectedLocal = start + csize;
+    p += 46 + nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+  }
+  assert.equal(expectedLocal, cdStart, "central directory follows the last entry");
+  return entries;
+}
+
+describe("ZIP writer structure (spec 2, criterion 5)", () => {
+  it("local headers, central directory and end record agree; Node Buffers are accepted", async () => {
+    const entries = parseZip(
+      await zipBytes([
+        { path: "submissions.csv", data: () => new TextEncoder().encode("a,b") },
+        { path: "24CS1001/report.pdf", data: async () => Buffer.from("%PDF-1.4") },
+        { path: "24CS1001/online-text.txt", data: () => new Uint8Array() },
+      ]),
+    );
+    assert.deepEqual(entries.map((e) => e.name), ["submissions.csv", "24CS1001/report.pdf", "24CS1001/online-text.txt"]);
+    assert.equal(new TextDecoder().decode(entries[1].data), "%PDF-1.4");
+  });
+  it("stores the version's time as an MS-DOS date and time (local, 2-second steps)", async () => {
+    const at = new Date(2026, 10, 29, 18, 30, 43);
+    const [e] = parseZip(await zipBytes([{ path: "a.txt", data: () => new Uint8Array([1]), modified: at }]));
+    assert.equal(e.time, (18 << 11) | (30 << 5) | 21);
+    assert.equal(e.date, ((2026 - 1980) << 9) | (11 << 5) | 29);
+    const [old] = parseZip(await zipBytes([{ path: "b.txt", data: () => new Uint8Array([1]), modified: new Date(1970, 0, 1) }]));
+    assert.equal(old.date >> 9, 0, "dates before 1980 are clamped to 1980");
+  });
+  it("reads each file only when its entry is written (one file in memory at a time)", async () => {
+    const order: string[] = [];
+    const stream = zipStream(["a", "b", "c"].map((n) => ({ path: `${n}.txt`, data: () => (order.push(n), new Uint8Array([1])) })));
+    const reader = stream.getReader();
+    await reader.read(); // first local header
+    assert.deepEqual(order, ["a"]);
+    while (!(await reader.read()).done);
+    assert.deepEqual(order, ["a", "b", "c"]);
+  });
+  it("refuses more entries than a classic ZIP can hold instead of writing a corrupt archive", () => {
+    const many = Array.from({ length: 0x10000 }, (_, i) => ({ path: `${i}.txt`, data: () => new Uint8Array() }));
+    assert.throws(() => zipStream(many), /Too many files/);
+  });
+});
+
+describe("safe names inside the archive (spec 2, criterion 5)", () => {
+  const SAFE = /^[\p{L}\p{N}._\- ()]+$/u;
+  it("never yields a separator, a dot-name, a control character or an empty segment", () => {
+    const evil = ["../x", "..\\..\\x", "/etc/passwd", "C:\\boot.ini", "a\u0000b.txt", "line\nbreak.txt", "tab\there", "\u202Etxt.exe", "...", " . ", "", "%2e%2e", "~/.ssh/id_rsa", "a/../../b"];
+    for (const name of evil) {
+      const s = safeZipSegment(name);
+      assert.ok(s.length > 0 && SAFE.test(s), `${JSON.stringify(name)} -> ${JSON.stringify(s)}`);
+      assert.ok(!s.startsWith(".") && s !== "..", `${JSON.stringify(name)} -> ${JSON.stringify(s)}`);
+    }
+  });
+  it("prefixes every Windows device name, with or without an extension", () => {
+    for (const n of ["CON", "con.txt", "PRN.pdf", "aux", "NUL.tar.gz", "COM1", "com9.txt", "LPT1", "lpt9.doc"]) assert.ok(safeZipSegment(n).startsWith("_"), n);
+    assert.equal(safeZipSegment("console.txt"), "console.txt");
+  });
+  it("uses the fallback when nothing usable is left", () => {
+    assert.equal(safeZipSegment("///", "student-ab12cd34"), "student-ab12cd34");
+    assert.equal(safeZipSegment("....", "file"), "file");
+  });
+  it("normalises Unicode to NFC so the same name is written the same way", () => {
+    assert.equal(safeZipSegment("re\u0301sume\u0301.pdf"), "r\u00e9sum\u00e9.pdf");
+  });
+  it("a long stored name (uploads keep up to 120 characters) stays within 100 characters, keeps its extension and doesn't end with a dot or space", () => {
+    for (const name of ["a".repeat(110) + ".pdf", "b".repeat(99) + ". c.docx", "c".repeat(116) + ".txt"]) {
+      const s = safeZipSegment(name);
+      assert.ok(s.length <= 100, `${s.length} characters`);
+      assert.ok(!/[. ]$/.test(s), `ends with ${JSON.stringify(s.slice(-3))}`);
+      assert.equal(s.split(".").pop(), name.split(".").pop(), `extension lost: ${s.slice(-12)}`);
+    }
+  });
+  it("numbers duplicates case-insensitively, also without an extension and for dot-files", () => {
+    const used = new Set<string>(["submissions.csv"]);
+    assert.equal(uniqueName(used, "Submissions.CSV"), "Submissions (2).CSV");
+    assert.equal(uniqueName(used, "notes"), "notes");
+    assert.equal(uniqueName(used, "NOTES"), "NOTES (2)");
+    assert.equal(uniqueName(used, "notes"), "notes (3)");
+    assert.equal(uniqueName(used, "online-text.txt"), "online-text.txt");
+    assert.equal(uniqueName(used, "online-text.txt"), "online-text (2).txt");
+  });
+});
+
+describe("ZIP manifest CSV (spec 2, criterion 5)", () => {
+  it("starts with a BOM and neutralises formulas in names", () => {
+    const text = csvString([["Student ID", "Name"], ["24CS1001", '=HYPERLINK("http://evil")']]);
+    assert.ok(text.startsWith("\uFEFF"));
+    assert.equal(text.slice(1), `"Student ID","Name"\r\n"24CS1001","'=HYPERLINK(""http://evil"")"`);
   });
 });

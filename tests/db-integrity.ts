@@ -434,6 +434,50 @@ async function main() {
   const [pool3] = await db.select().from(schema.questions).where(eq(schema.questions.id, mqPool.id));
   check("editing a bank question never changes a quiz copy", pool3.numericAnswer === 2);
 
+  // ---- assignment versions, version files, feedback files (0006, spec 2) ---------------
+  const [asgMulti] = await db
+    .insert(schema.assignments)
+    .values({ courseId: courseA.id, sectionId: secA.id, title: "Multi", instructions: "x", dueAt: new Date(Date.now() + 86_400_000), maxPoints: 10, maxFiles: 2 })
+    .returning();
+  check("an assignment's maximum files defaults to 1", (await db.query.assignments.findFirst({ where: (a, { eq }) => eq(a.id, asg.id) }))?.maxFiles === 1);
+  await expectReject("maximum files above 20 refused", (tx) => tx.update(schema.assignments).set({ maxFiles: 21 }).where(eq(schema.assignments.id, asgMulti.id)), /max_files|check/i);
+  await expectReject("maximum files of 0 refused", (tx) => tx.update(schema.assignments).set({ maxFiles: 0 }).where(eq(schema.assignments.id, asgMulti.id)), /max_files|check/i);
+  const [subM] = await db.insert(schema.submissions).values({ assignmentId: asgMulti.id, studentId: student.id, text: "v1" }).returning();
+  const blob = (name: string, courseId: string, uploaderId: string) => ({ courseId, uploaderId, name, mimeType: "text/plain", size: 1, data: Buffer.from("x") });
+  const [fm1, fm2, fm3, fmB, fmI] = await db
+    .insert(schema.files)
+    .values([blob("1.txt", courseA.id, student.id), blob("2.txt", courseA.id, student.id), blob("3.txt", courseA.id, student.id), blob("b.txt", courseB.id, student.id), blob("i.txt", courseA.id, instructor.id)])
+    .returning();
+  await expectReject("a version must start at 1", (tx) => tx.insert(schema.submissionVersions).values({ submissionId: subM.id, versionNumber: 2, text: "x" }), /consecutive/i);
+  const [vm1] = await db.insert(schema.submissionVersions).values({ submissionId: subM.id, versionNumber: 1, text: "v1" }).returning();
+  await expectReject("version numbers can't repeat", (tx) => tx.insert(schema.submissionVersions).values({ submissionId: subM.id, versionNumber: 1, text: "again" }), /consecutive|unique|duplicate/i);
+  await expectReject("version numbers can't skip", (tx) => tx.insert(schema.submissionVersions).values({ submissionId: subM.id, versionNumber: 3, text: "skip" }), /consecutive/i);
+  await db.insert(schema.submissionFiles).values([{ versionId: vm1.id, fileId: fm1.id, position: 0 }, { versionId: vm1.id, fileId: fm2.id, position: 1 }]);
+  await expectReject("a version holds at most the assignment's maximum files", (tx) => tx.insert(schema.submissionFiles).values({ versionId: vm1.id, fileId: fm3.id, position: 2 }), /at most 2/i);
+  const [vm2] = await db.insert(schema.submissionVersions).values({ submissionId: subM.id, versionNumber: 2, text: "v2" }).returning();
+  await expectReject("a version file must come from the same course", (tx) => tx.insert(schema.submissionFiles).values({ versionId: vm2.id, fileId: fmB.id }), /same course/i);
+  await expectReject("a version file must be uploaded by the submitting student", (tx) => tx.insert(schema.submissionFiles).values({ versionId: vm2.id, fileId: fmI.id }), /uploaded by the student/i);
+  await db.insert(schema.submissionFiles).values({ versionId: vm2.id, fileId: fm1.id, position: 0 }); // a kept file is linked again, not copied
+  check("a file kept from the previous version is shared by both versions", (await db.$count(schema.submissionFiles, eq(schema.submissionFiles.fileId, fm1.id))) === 2);
+  await expectReject("a version's text can't be edited", (tx) => tx.update(schema.submissionVersions).set({ text: "rewritten" }).where(eq(schema.submissionVersions.id, vm1.id)), /append-only/i);
+  await expectReject("a version can't be deleted", (tx) => tx.delete(schema.submissionVersions).where(eq(schema.submissionVersions.id, vm1.id)), /append-only|foreign key|violates/i);
+  await expectReject("a version's file list can't be changed", (tx) => tx.delete(schema.submissionFiles).where(eq(schema.submissionFiles.versionId, vm1.id)), /append-only/i);
+  await expectReject("a file in a version can't be deleted (RESTRICT)", (tx) => tx.delete(schema.files).where(eq(schema.files.id, fm2.id)), /foreign key|violates/i);
+  await expectReject("a submission with versions can't be deleted (RESTRICT)", (tx) => tx.delete(schema.submissions).where(eq(schema.submissions.id, subM.id)), /foreign key|violates/i);
+  await expectReject("an assignment with versioned submissions can't be deleted", (tx) => tx.delete(schema.assignments).where(eq(schema.assignments.id, asgMulti.id)), /foreign key|violates/i);
+  await expectReject("lowering the maximum later never removes files", async (tx) => {
+    await tx.update(schema.assignments).set({ maxFiles: 1 }).where(eq(schema.assignments.id, asgMulti.id));
+    const n = await tx.$count(schema.submissionFiles, eq(schema.submissionFiles.versionId, vm1.id));
+    if (n !== 2) throw new Error(`files left: ${n}`);
+    throw new Error("kept");
+  }, /^kept$/);
+  await expectReject("a feedback file must belong to the submission's course", (tx) => tx.insert(schema.feedbackFiles).values({ submissionId: subM.id, fileId: fmB.id, uploadedBy: instructor.id }), /course/i);
+  const [fbRow] = await db.insert(schema.feedbackFiles).values({ submissionId: subM.id, fileId: fmI.id, uploadedBy: instructor.id }).returning();
+  await expectReject("a feedback file can't be moved to another course's file", (tx) => tx.update(schema.feedbackFiles).set({ fileId: fmB.id }).where(eq(schema.feedbackFiles.id, fbRow.id)), /course|unique/i);
+  await expectReject("a file used as feedback can't be deleted on its own (RESTRICT)", (tx) => tx.delete(schema.files).where(eq(schema.files.id, fmI.id)), /foreign key|violates/i);
+  await db.update(schema.submissions).set({ grade: 7 }).where(eq(schema.submissions.id, subM.id));
+  await expectReject("a graded submission accepts no new version", (tx) => tx.insert(schema.submissionVersions).values({ submissionId: subM.id, versionNumber: 3, text: "after grading" }), /graded/i);
+
   // ---- history ---------------------------------------------------------------------
   const [ev] =await db.insert(schema.auditLog).values({ userId: student.id, action: "login" }).returning();
   await expectReject("audit log rows can't be edited", (tx) => tx.update(schema.auditLog).set({ action: "x" }).where(eq(schema.auditLog.id, ev.id)), /append-only/i);
