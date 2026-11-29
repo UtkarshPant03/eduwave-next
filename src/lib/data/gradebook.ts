@@ -93,6 +93,7 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
         lateDays: assignments.lateDays,
         categoryId: assignments.gradeCategoryId,
         released: assignments.gradesReleased,
+        workflow: assignments.markingWorkflow,
       })
       .from(assignments)
       .where(eq(assignments.courseId, courseId))
@@ -142,7 +143,7 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
   const [subs, atts, overrides] = await Promise.all([
     asg.length && ids.length
       ? db
-          .select({ assignmentId: submissions.assignmentId, studentId: submissions.studentId, grade: submissions.grade })
+          .select({ assignmentId: submissions.assignmentId, studentId: submissions.studentId, grade: submissions.grade, state: submissions.markingState })
           .from(submissions)
           .where(and(inArray(submissions.assignmentId, asg.map((a) => a.id)), inArray(submissions.studentId, ids)))
       : [],
@@ -192,12 +193,15 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
     else if (!itemId) courseOverride.set(o.studentId, { percent: o.percent, letter: o.letter });
   }
   const knownCategory = new Set(categories.map((c) => c.id));
+  // 4.9 marking workflow: a student sees an assignment's value only once their submission is released.
+  const workflowOn = new Set(asg.filter((a) => a.workflow).map((a) => a.id));
 
   const rows = students.map((s) => {
     const cells: Record<string, BookCell> = {};
     for (const item of items) {
       const categoryId = item.categoryId && knownCategory.has(item.categoryId) ? item.categoryId : null;
-      if (forStudent && !item.released) {
+      const sub = item.kind === "assignment" ? subBy.get(`${item.id}:${s.id}`) : undefined;
+      if (forStudent && (!item.released || (sub && workflowOn.has(item.id) && sub.state !== "released"))) {
         // Nothing about the grade leaves the server: no value, no status, no override.
         cells[item.id] = { earned: null, possible: item.possible, counted: false, status: "unreleased", categoryId };
         continue;
@@ -206,7 +210,6 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
       const missing: GradeCell = { earned: closed ? 0 : null, possible: item.possible, counted: closed, status: closed ? "missing" : "upcoming" };
       let cell: GradeCell;
       if (item.kind === "assignment") {
-        const sub = subBy.get(`${item.id}:${s.id}`);
         cell = sub?.grade != null
           ? { earned: sub.grade, possible: item.possible, counted: true, status: "graded" }
           : sub

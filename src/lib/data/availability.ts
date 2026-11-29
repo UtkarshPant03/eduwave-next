@@ -40,6 +40,8 @@ export type CourseActivity = {
   possible: number;
   released: boolean;
   gradingMethod: GradingMethod | null;
+  /** Assignments (4.9): the marking workflow is on, so each submission is released on its own. */
+  workflow?: boolean;
 };
 
 export type AccessState = { open: boolean; hidden: boolean; reason: string | null };
@@ -57,7 +59,7 @@ export async function courseActivities(courseId: string): Promise<CourseActivity
   const [res, asg, qz, live] = await Promise.all([
     db.select({ id: resources.id, title: resources.title, sectionId: resources.sectionId }).from(resources).where(eq(resources.courseId, courseId)).orderBy(asc(resources.createdAt)),
     db
-      .select({ id: assignments.id, title: assignments.title, sectionId: assignments.sectionId, maxPoints: assignments.maxPoints, released: assignments.gradesReleased })
+      .select({ id: assignments.id, title: assignments.title, sectionId: assignments.sectionId, maxPoints: assignments.maxPoints, released: assignments.gradesReleased, workflow: assignments.markingWorkflow })
       .from(assignments)
       .where(eq(assignments.courseId, courseId))
       .orderBy(asc(assignments.dueAt)),
@@ -71,7 +73,7 @@ export async function courseActivities(courseId: string): Promise<CourseActivity
   const possible = await quizPossible(qz.map((q) => q.id));
   return [
     ...res.map((r) => ({ ...r, kind: "resource" as const, possible: 0, released: true, gradingMethod: null })),
-    ...asg.map((a) => ({ id: a.id, title: a.title, sectionId: a.sectionId, kind: "assignment" as const, possible: a.maxPoints, released: a.released, gradingMethod: null })),
+    ...asg.map((a) => ({ id: a.id, title: a.title, sectionId: a.sectionId, kind: "assignment" as const, possible: a.maxPoints, released: a.released, gradingMethod: null, workflow: a.workflow })),
     ...qz.map((q) => ({ id: q.id, title: q.title, sectionId: q.sectionId, kind: "quiz" as const, possible: possible.get(q.id) ?? 0, released: q.released, gradingMethod: q.gradingMethod })),
     ...live.map((l) => ({ ...l, kind: "live" as const, possible: 0, released: true, gradingMethod: null })),
   ];
@@ -156,6 +158,7 @@ async function loadEvidence(courseId: string, activities: CourseActivity[], stud
             userId: s.studentId,
             grade: s.grade,
             gradedAt: s.gradedAt,
+            state: s.markingState,
             // The first version is when the work was first handed in (resubmitting doesn't move it).
             // Group members (4.8): the group submission's first version.
             firstAt: sql<Date>`coalesce((select min(v.submitted_at) from submission_versions v where v.submission_id = ${s.id} or (${s.groupSubmissionId} is not null and v.group_submission_id = ${s.groupSubmissionId})), ${s.submittedAt})`.mapWith(
@@ -200,11 +203,17 @@ async function loadEvidence(courseId: string, activities: CourseActivity[], stud
     const e = get(v.userId, v.itemId);
     if (e) e.viewedAt = v.at;
   }
+  const unreleased = new Set<string>();
   for (const x of subs) {
     const item = byId.get(x.itemId);
     const e = get(x.userId, x.itemId);
     if (!item || !e) continue;
     e.submittedAt = x.firstAt;
+    // 4.9: with the marking workflow on, an unreleased submission's grade (and override) doesn't count yet.
+    if (item.workflow && x.state !== "released") {
+      unreleased.add(`${x.itemId}:${x.userId}`);
+      continue;
+    }
     if (item.released && x.grade != null) e.grades = [{ at: x.gradedAt ?? x.firstAt, percent: pct(x.grade, item.possible) }];
   }
   // Quizzes: replay finished attempts in order, so the grading method's value is known at each step.
@@ -229,7 +238,7 @@ async function loadEvidence(courseId: string, activities: CourseActivity[], stud
     const itemId = x.assignmentId ?? x.quizId;
     const item = itemId ? byId.get(itemId) : undefined;
     const e = itemId ? get(x.userId, itemId) : null;
-    if (!item || !e || !item.released || x.points == null) continue;
+    if (!item || !e || !item.released || x.points == null || unreleased.has(`${itemId}:${x.userId}`)) continue;
     e.grades = [{ at: x.at, percent: pct(x.points, item.possible) }];
   }
   return out;

@@ -1,5 +1,6 @@
-import { AlarmClock, Award, CheckCircle2, FileText, Files, MessageSquareQuote, UsersRound } from "lucide-react";
+import { AlarmClock, Award, CheckCircle2, FileText, Files, ListChecks, MessageSquareQuote, UsersRound } from "lucide-react";
 import { SubmissionForm } from "@/components/client/submission-form";
+import { ResultsView, SchemeView } from "@/components/course/marking";
 import { FileLinks, VersionHistory } from "@/components/course/submission-files";
 import { Markdown } from "@/components/markdown";
 import { Badge, Card, IconChip, PageHeader, ProgressRing } from "@/components/ui";
@@ -20,7 +21,7 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
   const gate = await studentActivityGate(user, "assignment", assignmentId);
   if (!gate.access.open) return <RestrictedActivity course={gate.course} title={gate.activity.title} eyebrow="Assignment" reason={gate.access.reason} />;
   const data = await getAssignmentForStudent(user, assignmentId);
-  const { course, assignment, submission, feedbackFiles, released } = data;
+  const { course, assignment, submission, feedbackFiles, released, scheme, marking } = data;
   // Group assignment (4.8): the group's submission and versions; the grade is this student's own.
   const work = assignment.groupSetId ? await studentGroupWork(assignment, user.id) : null;
   const versions = work ? work.versions : data.versions;
@@ -44,6 +45,16 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
             <Markdown text={assignment.instructions} className="prose-chat text-sm" />
           </Card>
 
+          {scheme && (
+            <Card
+              title={scheme.kind === "rubric" ? "Rubric" : "Marking guide"}
+              icon={<ListChecks />}
+              description={scheme.kind === "rubric" ? "How your work will be marked: one level is chosen for each criterion." : "How your work will be marked: each criterion is scored up to its maximum."}
+            >
+              <SchemeView scheme={scheme} maxPoints={assignment.maxPoints} />
+            </Card>
+          )}
+
           {!released && submission && (
             <p className="flex items-center gap-2 rounded-xl border border-border bg-surface-2 p-3 text-sm text-muted">
               <MessageSquareQuote className="size-4 shrink-0" aria-hidden /> Not released: grades and feedback for this assignment will appear here when your instructors release them.
@@ -58,6 +69,11 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
                   <p className="text-xs text-muted">Graded {submission.gradedAt && formatDateTime(submission.gradedAt)}</p>
                 </div>
               </div>
+              {marking?.scheme && (
+                <div className="mt-4">
+                  <ResultsView scheme={marking.scheme} results={marking.results} />
+                </div>
+              )}
               {submission.feedback && <div className="mt-4 rounded-xl bg-surface-2 p-4 text-sm"><Markdown text={submission.feedback} /></div>}
               {feedbackFiles.length > 0 && (
                 <div className="mt-4 space-y-2">

@@ -51,7 +51,8 @@ export type AuditAction =
   | "gradebook_changed"
   | "grade_overridden"
   | "access_changed"
-  | "groups_changed";
+  | "groups_changed"
+  | "marking_changed";
 
 /**
  * Records a security or academic event. `userId` is the account the event is about;

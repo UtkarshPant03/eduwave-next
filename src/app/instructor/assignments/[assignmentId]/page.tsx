@@ -1,11 +1,16 @@
 import Link from "next/link";
-import { CheckCircle2, ChevronDown, Clock, Download, FileText, Inbox, Pencil, Users } from "lucide-react";
+import { CheckCircle2, ChevronDown, ClipboardCheck, Clock, Download, FileText, Inbox, ListChecks, Pencil, Users } from "lucide-react";
 import { addFeedbackFiles, gradeSubmission, removeFeedbackFile } from "@/app/actions/instructor";
+import { markSubmission, releaseReadySubmissions, setMarkingState } from "@/app/actions/marking";
 import { ActionForm } from "@/components/action-form";
+import { MarkingFields, ResultsView, ScaleNote, SchemeView, StateBadge, StateHistory } from "@/components/course/marking";
 import { FileLinks, VersionHistory } from "@/components/course/submission-files";
 import { Markdown } from "@/components/markdown";
-import { Avatar, Badge, buttonClass, Card, Field, Input, PageHeader, StatTile, Textarea } from "@/components/ui";
+import { Avatar, Badge, buttonClass, Card, Field, Input, PageHeader, Select, StatTile, Textarea } from "@/components/ui";
+import { courseStaffRole } from "@/lib/access";
+import { staffCan } from "@/lib/auth/capabilities";
 import { requireInstructor } from "@/lib/auth/dal";
+import { allowedMoves, MARKING_STATE_LABEL, MARKING_STATES } from "@/lib/marking";
 import { getAssignmentForInstructor } from "@/lib/data/assessments";
 import { groupChoices, groupGradingView, groupMemberIds } from "@/lib/data/groups";
 import { GroupFilter } from "@/components/course/group-filter";
@@ -17,7 +22,9 @@ import { routeIds } from "@/lib/route-ids";
 export default async function GradeAssignmentPage({ params, searchParams }: PageProps<"/instructor/assignments/[assignmentId]">) {
   const { assignmentId } = routeIds(await params);
   const user = await requireInstructor();
-  const { course, assignment, rows: allRows } = await getAssignmentForInstructor(user, assignmentId);
+  const { course, assignment, scheme, rows: allRows } = await getAssignmentForInstructor(user, assignmentId);
+  // Setting up marking and releasing need course.manage (TAs grade and move states only).
+  const canManage = user.role === "admin" || staffCan(await courseStaffRole(user.id, course.id), "course.manage");
   // Filter by group (4.8): ?group=<id> (a group of this course).
   const groupParam = (await searchParams).group;
   const groupFilter = typeof groupParam === "string" && /^[0-9a-f-]{36}$/i.test(groupParam) ? groupParam : null;
@@ -39,6 +46,9 @@ export default async function GradeAssignmentPage({ params, searchParams }: Page
   const nextToGrade = rows.find((r) => r.submissionId && r.grade == null)?.studentId;
   const nextGroup = groupsShown.find((g) => g.submission && g.submission.grade == null)?.id;
   const avg = graded.length ? (graded.reduce((s, r) => s + (r.grade ?? 0), 0) / graded.length / assignment.maxPoints) * 100 : null;
+  // 4.9 workflow: how many submissions are in each state (of everyone, not just the filtered group).
+  const stateCounts = MARKING_STATES.map((s) => ({ state: s, n: allRows.filter((r) => r.submissionId && r.markingState === s).length }));
+  const ready = stateCounts.find((c) => c.state === "ready_for_release")?.n ?? 0;
 
   return (
     <>
@@ -54,6 +64,9 @@ export default async function GradeAssignmentPage({ params, searchParams }: Page
                 <Download className="size-4" /> Download all (ZIP)
               </a>
             )}
+            {canManage && !assignment.groupSetId && (
+              <Link href={`/instructor/assignments/${assignment.id}/marking`} className={buttonClass("secondary")}><ListChecks className="size-4" /> Rubric and workflow</Link>
+            )}
             <Link href={`/instructor/assignments/${assignment.id}/edit`} className={buttonClass("secondary")}><Pencil className="size-4" /> Edit</Link>
           </div>
         }
@@ -65,6 +78,24 @@ export default async function GradeAssignmentPage({ params, searchParams }: Page
         <StatTile label="Graded" value={graded.length} icon={<CheckCircle2 />} tone="success" />
         <StatTile label="Average" value={formatPercent(avg)} icon={<Clock />} tone="neutral" />
       </div>
+
+      {assignment.markingWorkflow && (
+        <Card title="Marking workflow" icon={<ClipboardCheck />} className="mb-6" description="Students see a grade, its rubric or guide results and feedback only once their submission is released (and the assignment's grades are released in the gradebook setup).">
+          <ul className="mb-3 flex flex-wrap gap-2 text-sm">
+            {stateCounts.map((c) => (
+              <li key={c.state} className="flex items-center gap-1.5"><StateBadge state={c.state} /> <span className="tabular-nums">{c.n}</span></li>
+            ))}
+          </ul>
+          {canManage ? (
+            <ActionForm action={releaseReadySubmissions} submitLabel={`Release ${ready} ready submission${ready === 1 ? "" : "s"}`} className="flex flex-wrap items-center gap-3">
+              <input type="hidden" name="assignmentId" value={assignment.id} />
+              <p className="text-sm text-muted">Releases every submission that is ready for release and notifies those students.</p>
+            </ActionForm>
+          ) : (
+            <p className="text-sm text-muted">Graders move submissions up to &quot;Ready for release&quot;; an instructor releases them.</p>
+          )}
+        </Card>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-[1fr_24rem] [&>*]:min-w-0">
         <section className="space-y-3">
@@ -97,6 +128,7 @@ export default async function GradeAssignmentPage({ params, searchParams }: Page
                     <span className="block text-xs text-muted">{r.universityId}{r.submittedAt && ` · submitted ${formatDateTime(r.submittedAt)}`}</span>
                   </span>
                   {late && <Badge tone="warning">Late</Badge>}
+                  {assignment.markingWorkflow && r.submissionId && r.markingState && <StateBadge state={r.markingState} />}
                   {!r.submissionId ? <Badge tone="danger">Not submitted</Badge> : r.grade != null ? <Badge tone="success">{r.grade}/{assignment.maxPoints}</Badge> : <Badge tone="accent">To grade</Badge>}
                   <ChevronDown className="size-4 text-muted transition group-open:rotate-180" />
                 </summary>
@@ -110,7 +142,15 @@ export default async function GradeAssignmentPage({ params, searchParams }: Page
                       <FileLinks files={r.versions.at(-1)?.files ?? []} />
                       <VersionHistory versions={r.versions} dueAt={assignment.dueAt} />
                       <div className="space-y-2 rounded-xl border border-border p-3">
-                        <p className="text-xs font-medium text-muted">Files for the student ({r.grade != null ? "visible now" : "visible once graded"})</p>
+                        <p className="text-xs font-medium text-muted">
+                          Files for the student (
+                          {!assignment.gradesReleased
+                            ? "visible once graded and the assignment's grades are released"
+                            : assignment.markingWorkflow
+                              ? r.grade != null && r.markingState === "released" ? "visible now" : "visible once graded and released"
+                              : r.grade != null ? "visible now" : "visible once graded"}
+                          )
+                        </p>
                         <FileLinks
                           files={r.feedbackFiles}
                           extra={(f) => {
@@ -133,23 +173,67 @@ export default async function GradeAssignmentPage({ params, searchParams }: Page
                         </ActionForm>
                       </div>
                     </div>
-                    <ActionForm action={gradeSubmission} submitLabel={r.grade != null ? "Update grade" : "Save grade"}>
-                      <input type="hidden" name="submissionId" value={r.submissionId} />
-                      {r.submittedAt && <input type="hidden" name="version" value={r.submittedAt.toISOString()} />}
-                      <Field label={`Points (out of ${assignment.maxPoints})`}>
-                        <Input name="grade" type="number" min={0} max={assignment.maxPoints} defaultValue={r.grade ?? ""} required />
-                      </Field>
-                      <Field label="Feedback"><Textarea name="feedback" defaultValue={r.feedback ?? ""} rows={4} maxLength={5000} /></Field>
-                    </ActionForm>
+                    <div className="space-y-4">
+                      {r.markedWith && r.results && r.markedWith.id !== scheme?.id && (
+                        <div className="space-y-2 rounded-xl border border-border p-3">
+                          <p className="text-xs font-medium text-muted">Marked with an earlier version{scheme ? ` (marking again uses version ${scheme.version})` : ""}</p>
+                          <ResultsView scheme={r.markedWith} results={r.results} />
+                        </div>
+                      )}
+                      {scheme ? (
+                        <ActionForm action={markSubmission} submitLabel={r.grade != null ? "Update marks" : "Save marks"}>
+                          <input type="hidden" name="submissionId" value={r.submissionId} />
+                          {r.submittedAt && <input type="hidden" name="version" value={r.submittedAt.toISOString()} />}
+                          <MarkingFields scheme={scheme} results={r.markedWith?.id === scheme.id ? r.results : null} idPrefix={r.submissionId} />
+                          <ScaleNote scheme={scheme} maxPoints={assignment.maxPoints} />
+                          <Field label="Overall feedback"><Textarea name="feedback" defaultValue={r.feedback ?? ""} rows={3} maxLength={5000} /></Field>
+                        </ActionForm>
+                      ) : (
+                        <ActionForm action={gradeSubmission} submitLabel={r.grade != null ? "Update grade" : "Save grade"}>
+                          <input type="hidden" name="submissionId" value={r.submissionId} />
+                          {r.submittedAt && <input type="hidden" name="version" value={r.submittedAt.toISOString()} />}
+                          <Field label={`Points (out of ${assignment.maxPoints})`}>
+                            <Input name="grade" type="number" min={0} max={assignment.maxPoints} defaultValue={r.grade ?? ""} required />
+                          </Field>
+                          <Field label="Feedback"><Textarea name="feedback" defaultValue={r.feedback ?? ""} rows={4} maxLength={5000} /></Field>
+                        </ActionForm>
+                      )}
+                      {assignment.markingWorkflow && r.markingState && (
+                        <div className="space-y-2 rounded-xl border border-border p-3">
+                          <p className="flex items-center gap-2 text-xs font-medium text-muted">Marking workflow: <StateBadge state={r.markingState} /></p>
+                          {(() => {
+                            const moves = allowedMoves(r.markingState, { graded: r.grade != null, canRelease: canManage });
+                            return moves.length > 0 ? (
+                              <ActionForm action={setMarkingState} submitLabel="Move" className="flex flex-wrap items-end gap-2">
+                                <input type="hidden" name="submissionId" value={r.submissionId} />
+                                <Field label={`Move ${r.name}'s submission to`}>
+                                  <Select name="state" defaultValue={moves.find((m) => m !== "released") ?? moves[0]} className="w-48">
+                                    {moves.map((m) => <option key={m} value={m}>{MARKING_STATE_LABEL[m]}</option>)}
+                                  </Select>
+                                </Field>
+                              </ActionForm>
+                            ) : null;
+                          })()}
+                          <StateHistory events={r.history} />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </details>
             );
           })}
         </section>
-        <Card title="Instructions" icon={<FileText />} className="h-fit xl:sticky xl:top-20">
-          <Markdown text={assignment.instructions} className="prose-chat text-sm" />
-        </Card>
+        <div className="h-fit space-y-6 xl:sticky xl:top-20">
+          <Card title="Instructions" icon={<FileText />}>
+            <Markdown text={assignment.instructions} className="prose-chat text-sm" />
+          </Card>
+          {scheme && (
+            <Card title={`${scheme.kind === "rubric" ? "Rubric" : "Marking guide"} (version ${scheme.version})`} icon={<ListChecks />}>
+              <SchemeView scheme={scheme} maxPoints={assignment.maxPoints} />
+            </Card>
+          )}
+        </div>
       </div>
     </>
   );

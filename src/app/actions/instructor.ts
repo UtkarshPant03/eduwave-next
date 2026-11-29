@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { courseForInstructor } from "@/lib/access";
@@ -425,6 +425,12 @@ export async function updateAssignment(input: z.input<typeof assignmentUpdate>):
   if ("error" in groupSet) return { error: groupSet.error };
   if (groupSet.id !== existing.groupSetId && submitted > 0)
     return { error: "Students have already submitted, so this assignment can't switch between individual and group submission (or change its group set)." };
+  // 4.9: rubrics, marking guides and the marking workflow are for individual assignments.
+  if (groupSet.id && !existing.groupSetId) {
+    const scheme = await db.$count(schema.markingSchemes, and(eq(schema.markingSchemes.assignmentId, existing.id), isNull(schema.markingSchemes.retiredAt)));
+    if (scheme > 0 || existing.markingWorkflow)
+      return { error: "This assignment uses a rubric, marking guide or the marking workflow, which are for individual assignments. Remove them on the Marking page first." };
+  }
 
   await db
     .update(schema.assignments)
@@ -478,24 +484,38 @@ export async function gradeSubmission(_: FormState, formData: FormData): Promise
     // Lock the submission AND its assignment: no resubmission, and no change to the
     // maximum points, can slip in between these checks and the update.
     const [current] = await tx
-      .select({ grade: schema.submissions.grade, feedback: schema.submissions.feedback, submittedAt: schema.submissions.submittedAt })
+      .select({ grade: schema.submissions.grade, feedback: schema.submissions.feedback, submittedAt: schema.submissions.submittedAt, state: schema.submissions.markingState })
       .from(schema.submissions)
       .where(eq(schema.submissions.id, row.s.id))
       .for("update");
     const [assignment] = await tx
-      .select({ maxPoints: schema.assignments.maxPoints })
+      .select({ maxPoints: schema.assignments.maxPoints, workflow: schema.assignments.markingWorkflow })
       .from(schema.assignments)
       .where(eq(schema.assignments.id, row.a.id))
       .for("share");
     if (!current || !assignment) return "Submission not found.";
+    // 4.9: an assignment with a rubric or marking guide is marked with it (markSubmission).
+    const scheme = await tx.$count(schema.markingSchemes, and(eq(schema.markingSchemes.assignmentId, row.a.id), isNull(schema.markingSchemes.retiredAt)));
+    if (scheme > 0) return "This assignment is marked with a rubric or marking guide. Reload the page to mark with it.";
     if (grade > assignment.maxPoints) return `Maximum is ${assignment.maxPoints} points.`;
     if (parsed.data.version && new Date(parsed.data.version).getTime() !== current.submittedAt.getTime())
       return "The student resubmitted while you were grading. Reload to see the latest version.";
     if (current.grade === grade && current.feedback === feedback) return null; // nothing changed
 
+    // Results of a removed rubric/guide go first (the submission can't drop its scheme while they exist).
+    await tx.delete(schema.markingResults).where(eq(schema.markingResults.submissionId, row.s.id));
     await tx
       .update(schema.submissions)
-      .set({ grade, feedback, gradedAt: sql`now()`, gradedBy: user.id })
+      .set({
+        grade,
+        feedback,
+        gradedAt: sql`now()`,
+        gradedBy: user.id,
+        // Points only from now on: rubric/guide results of an earlier marking no longer apply.
+        markingSchemeId: null,
+        // 4.9 workflow: grading starts marking ("in marking"); later states are kept.
+        ...(assignment.workflow && current.state === "not_marked" ? { markingState: "in_marking" as const, markingStateBy: user.id } : {}),
+      })
       .where(eq(schema.submissions.id, row.s.id));
     // Permanent history of every grade change, in the same transaction as the change.
     await tx.insert(schema.gradeEvents).values({
@@ -511,10 +531,19 @@ export async function gradeSubmission(_: FormState, formData: FormData): Promise
 
   // Unreleased grades never reach the student, notifications included: they hear about it
   // when the course releases the item's grades (saveGradeItems).
-  const [released] = await db.select({ released: schema.assignments.gradesReleased }).from(schema.assignments).where(eq(schema.assignments.id, row.a.id));
+  const [released] = await db
+    .select({ released: schema.assignments.gradesReleased, workflow: schema.assignments.markingWorkflow, state: schema.submissions.markingState })
+    .from(schema.assignments)
+    .innerJoin(schema.submissions, eq(schema.submissions.id, row.s.id))
+    .where(eq(schema.assignments.id, row.a.id));
   if (!released?.released) {
     refresh();
     return { success: "Grade saved. Grades for this assignment aren't released yet, so the student hasn't been notified." };
+  }
+  // 4.9 workflow: the student hears about it when their submission is released.
+  if (released.workflow && released.state !== "released") {
+    refresh();
+    return { success: "Grade saved. The student sees it once the submission is released (marking workflow)." };
   }
   await notifyUser(row.s.studentId, {
     title: `${course.code}: "${row.a.title}" graded`,
@@ -562,8 +591,9 @@ export async function addFeedbackFiles(_: FormState, formData: FormData): Promis
   });
   if (error) return { error };
 
-  // Before grading the student can't see feedback yet; they hear about it with the grade.
-  if (row.s.grade != null) {
+  // Before grading (or release: 4.6 item release, 4.9 workflow) the student can't see feedback
+  // yet; they hear about it with the grade.
+  if (row.s.grade != null && row.a.gradesReleased && (!row.a.markingWorkflow || row.s.markingState === "released")) {
     await notifyUser(row.s.studentId, {
       title: `${course.code}: feedback file added`,
       body: row.a.title,

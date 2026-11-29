@@ -117,6 +117,8 @@ export async function getFileForUser(user: CurrentUser, fileId: string) {
             eq(schema.submissions.studentId, user.id),
             isNotNull(schema.submissions.grade),
             eq(schema.assignments.gradesReleased, true),
+            // 4.9 marking workflow: only once this submission is released.
+            or(eq(schema.assignments.markingWorkflow, false), eq(schema.submissions.markingState, "released")),
           ),
         );
       if (!ownFeedback) return null;

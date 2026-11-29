@@ -10,8 +10,10 @@ import type { CurrentUser } from "@/lib/auth/dal";
 import { courseForInstructor, courseForStudent } from "@/lib/access";
 import { gradedResult, isCorrect, normalizeShortAnswer } from "@/lib/questions";
 import { finalizeExpiredAttempts, finalizeIfExpired, givenQuestionIds, GRACE_MS } from "@/lib/quiz-engine";
+import { gradeVisibleToStudent } from "@/lib/marking";
 import { staffOf } from "./sql";
 import { groupVersionsOf } from "./groups";
+import { currentScheme, loadSchemes, markingHistory, resultsOf, type MarkingEvent } from "./marking";
 
 const { users, questions, attempts, answers, assignments, submissions, files, enrollments } = schema;
 
@@ -278,16 +280,24 @@ export async function getAssignmentForStudent(user: CurrentUser, assignmentId: s
   if (!assignment) notFound();
   const course = await courseForStudent(user, assignment.courseId);
   const row = (await db.query.submissions.findFirst({ where: (s, { and, eq }) => and(eq(s.assignmentId, assignmentId), eq(s.studentId, user.id)) })) ?? null;
-  // Unreleased grades (4.6) never leave the server: the grade, feedback, grader and
-  // feedback files are removed here, before anything is rendered. `locked` still tells the
-  // page that the work can't be changed any more (it has been graded).
-  const released = assignment.gradesReleased;
-  const submission = row && !released ? { ...row, grade: null, feedback: null, gradedAt: null, gradedBy: null } : row;
+  // Unreleased grades (4.6 item release; 4.9 marking workflow: this submission's own release)
+  // never leave the server: the grade, feedback, grader, rubric/guide results and feedback
+  // files are removed here, before anything is rendered. `locked` still tells the page that
+  // the work can't be changed any more (it has been graded).
+  const released = gradeVisibleToStudent(assignment, row);
+  const submission = row && !released ? { ...row, grade: null, feedback: null, gradedAt: null, gradedBy: null, markingSchemeId: null, markingState: "not_marked" as const, markingStateBy: null, markingStateAt: null } : row;
   const locked = row?.grade != null;
   const versions = row ? ((await versionsOf([row])).get(row.id) ?? []) : [];
   // Feedback files reach the student only with the grade (like the feedback text).
   const feedbackFiles = released && row?.grade != null ? ((await feedbackFilesOf([row.id])).get(row.id) ?? []) : [];
-  return { course, assignment, submission, versions, feedbackFiles, released, locked };
+  // 4.9: the rubric or guide students see before submitting (no results), and the results of
+  // their own marking once released (with the scheme version it was marked with).
+  const scheme = await currentScheme(assignment.id);
+  const marked = released && row?.grade != null && row.markingSchemeId ? row.markingSchemeId : null;
+  const marking = marked
+    ? { scheme: (await loadSchemes([marked])).get(marked) ?? null, results: (await resultsOf([row!.id])).get(row!.id) ?? new Map() }
+    : null;
+  return { course, assignment, submission, versions, feedbackFiles, released, locked, scheme, marking };
 }
 
 /** Grading view: every enrolled student with their submission (if any), its versions and feedback files. */
@@ -307,6 +317,8 @@ export async function getAssignmentForInstructor(user: CurrentUser, assignmentId
       grade: submissions.grade,
       feedback: submissions.feedback,
       gradedAt: submissions.gradedAt,
+      markingSchemeId: submissions.markingSchemeId,
+      markingState: submissions.markingState,
     })
     .from(enrollments)
     .innerJoin(users, eq(users.id, enrollments.userId))
@@ -314,14 +326,27 @@ export async function getAssignmentForInstructor(user: CurrentUser, assignmentId
     .where(eq(enrollments.courseId, assignment.courseId))
     .orderBy(sql`${submissions.submittedAt} is null`, asc(users.name));
   const subs = rows.flatMap((r) => (r.submissionId && r.submittedAt ? [{ id: r.submissionId, text: r.text, fileId: r.fileId, submittedAt: r.submittedAt }] : []));
-  const [versions, feedback] = await Promise.all([versionsOf(subs), feedbackFilesOf(subs.map((s) => s.id))]);
+  const subIds = subs.map((s) => s.id);
+  // 4.9: the current rubric/guide, older versions some submissions were marked with, results, workflow history.
+  const [versions, feedback, scheme, results, history] = await Promise.all([
+    versionsOf(subs),
+    feedbackFilesOf(subIds),
+    currentScheme(assignment.id),
+    resultsOf(subIds),
+    assignment.markingWorkflow ? markingHistory(subIds) : new Map<string, MarkingEvent[]>(),
+  ]);
+  const older = await loadSchemes(rows.flatMap((r) => (r.markingSchemeId && r.markingSchemeId !== scheme?.id ? [r.markingSchemeId] : [])));
   return {
     course,
     assignment,
+    scheme,
     rows: rows.map((r) => ({
       ...r,
       versions: r.submissionId ? (versions.get(r.submissionId) ?? []) : [],
       feedbackFiles: r.submissionId ? (feedback.get(r.submissionId) ?? []) : [],
+      markedWith: r.markingSchemeId ? (r.markingSchemeId === scheme?.id ? scheme : (older.get(r.markingSchemeId) ?? null)) : null,
+      results: r.submissionId ? (results.get(r.submissionId) ?? null) : null,
+      history: r.submissionId ? (history.get(r.submissionId) ?? []) : [],
     })),
   };
 }
