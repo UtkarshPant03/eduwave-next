@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth/dal";
 import { Logo } from "./brand";
 import { CommandPalette, PaletteButton } from "./client/command-palette";
 import { NotificationBell } from "./client/notification-bell";
+import { BottomNav } from "./client/bottom-nav";
 import { ActiveNav, MobileNav, StaticNav, type NavItem } from "./client/sidebar-nav";
 import { ThemeToggle } from "./client/theme-toggle";
 import { UserMenu } from "./client/user-menu";
@@ -17,15 +18,18 @@ const ROLE_LABEL = { admin: "Administration", instructor: "Instructor", student:
  * only the user menu, the active highlight and the page content wait for the
  * request (each behind its own Suspense boundary).
  */
-export function AppShell({ role, links, children }: { role: keyof typeof ROLE_LABEL; links: NavItem[]; children: ReactNode }) {
+export function AppShell({ role, links, more, children }: { role: keyof typeof ROLE_LABEL; links: NavItem[]; more?: NavItem[]; children: ReactNode }) {
   const home = `/${role}`;
   const logoutForm = (
     <form action={logout}>
-      <button className="flex min-h-9 w-full items-center gap-3 rounded-control px-3 py-2 text-sm text-muted hover:bg-surface-2 hover:text-foreground">
-        <LogOut className="size-4" /> Sign out
+      <button className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-sm text-muted hover:bg-surface-2 hover:text-foreground">
+        <LogOut className="size-4" aria-hidden /> Sign out
       </button>
     </form>
   );
+  // Students get the phone bottom tab bar (`more` lists the pages behind "More"); staff keep
+  // the menu drawer.
+  const tabbar = Boolean(more);
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[16rem_1fr]">
@@ -41,12 +45,14 @@ export function AppShell({ role, links, children }: { role: keyof typeof ROLE_LA
         </nav>
       </aside>
 
-      <div className="flex min-w-0 flex-col">
+      <div className={`flex min-w-0 flex-col ${tabbar ? "ew-has-tabbar lg:pb-0" : ""}`}>
         {/* flex-wrap: at 320 px with text spacing or longer translated labels the controls wrap instead of scrolling the page. */}
         <header className="ew-sticky sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2.5 sm:px-6">
-          <Suspense fallback={<span className="size-9 lg:hidden" />}>
-            <MobileNav links={links} header={<Logo href={home} />} footer={logoutForm} />
-          </Suspense>
+          {!tabbar && (
+            <Suspense fallback={<span className="size-9 lg:hidden" />}>
+              <MobileNav links={links} header={<Logo href={home} />} footer={logoutForm} />
+            </Suspense>
+          )}
           <div className="lg:hidden">
             <Logo href={home} compact />
           </div>
@@ -62,6 +68,11 @@ export function AppShell({ role, links, children }: { role: keyof typeof ROLE_LA
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
           <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
         </main>
+        {more && (
+          <Suspense fallback={null}>
+            <BottomNav more={more} extras={<><ThemeToggle row />{logoutForm}</>} />
+          </Suspense>
+        )}
       </div>
       <CommandPalette links={links} />
     </div>
@@ -71,5 +82,5 @@ export function AppShell({ role, links, children }: { role: keyof typeof ROLE_LA
 async function HeaderUser({ role, logoutForm }: { role: string; logoutForm: ReactNode }) {
   const user = await getCurrentUser();
   if (!user) return null;
-  return <UserMenu avatar={<Avatar name={user.name} size="sm" />} name={user.name} role={user.role} accountHref={`/${role}/account`} logout={logoutForm} />;
+  return <UserMenu avatar={<Avatar name={user.name} id={user.id} size="sm" />} name={user.name} role={user.role} accountHref={`/${role}/account`} logout={logoutForm} />;
 }

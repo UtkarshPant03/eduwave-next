@@ -1,21 +1,26 @@
 import Link from "next/link";
-import { EyeOff, GraduationCap, Users } from "lucide-react";
+import { ArrowRight, EyeOff, GraduationCap, Users } from "lucide-react";
 import { courseKey } from "@/lib/course-colors";
+import { shortSectionTitle } from "@/lib/next-item";
 import { Badge, CourseChip, cx, Progress } from "./ui";
 
 /**
- * A course's identifying colour as a tinted band with the course code chip (catalogue
- * cards), or as a thin strip in the course's solid colour. Colour helps people scan a list;
- * the code and title identify the course. Colours come from `data-course` (globals.css),
- * so they follow the theme.
+ * A course's identifying colour as a tinted band with the course code chip and the
+ * course's pattern (catalogue cards), or as a solid swatch/strip in the course colour.
+ * Colour helps people scan a list; the code and title identify the course, and the pattern
+ * is a second, non-colour cue (DESIGN_PLAN.md §4.3). Colours come from `data-course`
+ * (globals.css), so they follow the theme.
  */
 export function CourseCover({ code, color, className, children }: { code: string; color: string; className?: string; children?: React.ReactNode }) {
   return (
-    <div data-course={courseKey(color)} className={cx("relative overflow-hidden", code ? "bg-course-tint" : "bg-course", className)} aria-hidden={!children}>
+    <div data-course={courseKey(color)} className={cx("relative", code ? "bg-course-tint" : "bg-course", className)} aria-hidden={!children}>
       {code && (
-        <span className="absolute left-4 top-4">
-          <CourseChip code={code} color={color} />
-        </span>
+        <>
+          <span className="ew-pattern" aria-hidden />
+          <span className="absolute left-4 top-4">
+            <CourseChip code={code} color={color} />
+          </span>
+        </>
       )}
       {children}
     </div>
@@ -38,34 +43,57 @@ export type CourseCardData = {
   toGrade?: number;
 };
 
+/** Where a student's Continue / Start link on the card goes (the first incomplete item). */
+export type CourseNext = { href: string; sectionTitle: string } | null;
+
 /**
- * Course card: code chip on its own line (with any status badges), the title, then one
- * wrapping row of facts. No term (every card on a page shares it) and no separator
- * characters, so nothing dangles when the row wraps.
+ * Course card (§5.1): a tinted header with the code chip, credits and the course pattern
+ * (min-height, never a fixed height), then the title and facts. For students, a bar in the
+ * course colour with an honest label ("3 of 11 activities done", "Not started") and a
+ * separate "Continue · Week 4" / "Start · Week 1" link to the first incomplete item. The
+ * card link and the Continue link are siblings (links can't nest).
  */
-export function CourseCard({ course, href }: { course: CourseCardData; href: string }) {
-  const progress = course.done != null && course.activities ? (course.done / course.activities) * 100 : null;
+export function CourseCard({ course, href, next }: { course: CourseCardData; href: string; next?: CourseNext }) {
+  const total = course.activities ?? 0;
+  const done = course.done ?? null;
+  const progressLabel = done == null ? null : total === 0 ? "No activities yet" : done === 0 ? "Not started" : done >= total ? `All ${total} activities done` : `${done} of ${total} activities done`;
   return (
-    <Link href={href} data-course={courseKey(course.color)} className="card-hover group block overflow-hidden rounded-card border border-border bg-surface shadow-e1">
-      <div className="h-1 bg-course" aria-hidden />
-      <div className="space-y-2 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <CourseChip code={course.code} color={course.color} />
-          {course.published === false && <Badge tone="warning" icon={<EyeOff aria-hidden />}>Hidden</Badge>}
-          {course.toGrade ? <Badge tone="accent">{course.toGrade} to grade</Badge> : null}
+    <div data-course={courseKey(course.color)} className="card-hover flex flex-col rounded-card border border-border bg-surface shadow-e1">
+      <Link href={href} className="group flex flex-1 flex-col rounded-card">
+        <div className="relative min-h-[4.75rem] rounded-t-[13px] bg-course-tint px-4 py-3.5">
+          <span className="ew-pattern w-[34%] rounded-tr-[13px]" aria-hidden />
+          <div className="relative flex flex-wrap items-center gap-2">
+            <CourseChip code={course.code} color={course.color} />
+            {course.published === false && <Badge tone="warning" icon={<EyeOff aria-hidden />}>Hidden</Badge>}
+            {course.toGrade ? <Badge tone="accent">{course.toGrade} to grade</Badge> : null}
+          </div>
+          <p className="relative mt-2 text-xs font-semibold text-course-ink">{course.credits} credits</p>
         </div>
-        <p className="line-clamp-2 font-semibold leading-snug group-hover:underline">{course.title}</p>
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          <span>{course.credits} credits</span>
-          {course.instructor && (
-            <span className="flex items-center gap-1"><GraduationCap className="size-3.5" aria-hidden /> {course.instructor}</span>
+        <div className="flex flex-1 flex-col gap-2 px-4 pb-3 pt-3.5">
+          <p className="line-clamp-2 text-title font-semibold group-hover:underline">{course.title}</p>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            {course.instructor && (
+              <span className="flex items-center gap-1"><GraduationCap className="size-3.5" aria-hidden /> {course.instructor}</span>
+            )}
+            {course.students != null && (
+              <span className="flex items-center gap-1"><Users className="size-3.5" aria-hidden /> {course.students} enrolled</span>
+            )}
+          </p>
+          {progressLabel && (
+            <div className="mt-auto space-y-1.5 pt-1">
+              <Progress value={total ? ((done ?? 0) / total) * 100 : 0} label={`${course.code} progress`} course={course.color} showValue={false} />
+              <p className="text-xs text-foreground">{progressLabel}</p>
+            </div>
           )}
-          {course.students != null && (
-            <span className="flex items-center gap-1"><Users className="size-3.5" aria-hidden /> {course.students} enrolled</span>
-          )}
-        </p>
-        {progress != null && <Progress value={progress} label={`${course.code} progress`} course={course.color} />}
-      </div>
-    </Link>
+        </div>
+      </Link>
+      {next && (
+        <div className="px-4 pb-3">
+          <Link href={next.href} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-accent underline underline-offset-4 hover:text-primary-hover sm:min-h-9">
+            {done ? "Continue" : "Start"} · {shortSectionTitle(next.sectionTitle)} <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
+        </div>
+      )}
+    </div>
   );
 }

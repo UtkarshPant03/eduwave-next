@@ -4,6 +4,7 @@ import { Bot, Send, Square, Trash2, User } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui";
+import { scrollBehavior } from "@/lib/motion";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -25,7 +26,7 @@ export function TutorChat() {
   // Braces matter: scrollIntoView returns a Promise in newer browsers, and an effect
   // must return nothing or a cleanup function (returning a Promise crashes React).
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    bottom.current?.scrollIntoView({ behavior: scrollBehavior(), block: "end" });
   }, [messages]);
 
   async function send(text: string) {

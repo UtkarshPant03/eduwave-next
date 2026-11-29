@@ -13,6 +13,7 @@ import {
   PenTool,
   ScrollText,
   ShieldCheck,
+  Timer,
   Users,
   X,
 } from "lucide-react";
@@ -35,8 +36,15 @@ const ICONS = {
   users: Users,
   school: GraduationCap,
   log: ScrollText,
+  tools: Timer,
 };
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; group?: string };
+
+/** A navigation icon by name (components can't cross the server/client boundary). */
+export function NavIcon({ icon, className }: { icon: NavItem["icon"]; className?: string }) {
+  const Icon = ICONS[icon];
+  return <Icon className={className} aria-hidden />;
+}
 
 function NavLinks({ links, pathname, onNavigate }: { links: NavItem[]; pathname: string | null; onNavigate?: () => void }) {
   return (
@@ -48,7 +56,7 @@ function NavLinks({ links, pathname, onNavigate }: { links: NavItem[]; pathname:
         const heading = l.group && l.group !== links[i - 1]?.group ? l.group : null;
         return (
           <li key={l.href}>
-            {heading && <p className="mb-1 mt-4 px-3 text-xs font-semibold text-muted">{heading}</p>}
+            {heading && <p className="mb-1 mt-4 px-3 text-floor font-semibold text-muted">{heading}</p>}
             <Link
               href={l.href}
               onClick={onNavigate}
@@ -59,7 +67,7 @@ function NavLinks({ links, pathname, onNavigate }: { links: NavItem[]; pathname:
               }`}
             >
               {active && <span className="ew-active-bar absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-primary" aria-hidden />}
-              <Icon className="size-4" aria-hidden />
+              <Icon className="size-5" aria-hidden />
               {l.label}
             </Link>
           </li>

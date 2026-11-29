@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { scrollBehavior } from "@/lib/motion";
 
 /**
  * Tabs whose panels are rendered on the server and passed in. Switching tabs is
@@ -15,13 +16,33 @@ export function Tabs({ tabs }: { tabs: { id: string; label: ReactNode; content: 
   const ids = tabs.map((t) => t.id).join(",");
   useEffect(() => {
     const valid = ids.split(",");
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const fromHash = () => {
-      const id = window.location.hash.slice(1);
-      if (valid.includes(id)) setActive(id);
+      const id = decodeURIComponent(window.location.hash.slice(1));
+      if (!id) return;
+      if (valid.includes(id)) return setActive(id);
+      // A link to something inside a panel (Continue: #item-<id>): open that tab and the
+      // item's <details>, then scroll to it, focus it and outline it briefly (§5.9).
+      const el = document.getElementById(id);
+      const tab = el?.closest('[role="tabpanel"]')?.id.replace(/^panel-/, "");
+      if (!el || !tab || !valid.includes(tab)) return;
+      setActive(tab);
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const details = el.closest("details");
+        if (details) details.open = true;
+        el.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+        el.focus({ preventScroll: true });
+        el.classList.add("ew-flash");
+        timer = setTimeout(() => el.classList.remove("ew-flash"), 1600);
+      }, 50);
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
-    return () => window.removeEventListener("hashchange", fromHash);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("hashchange", fromHash);
+    };
   }, [ids]);
 
   function select(id: string) {
@@ -36,7 +57,7 @@ export function Tabs({ tabs }: { tabs: { id: string; label: ReactNode; content: 
     <div>
       <div
         role="tablist"
-        className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-1 rounded-card border border-border-strong bg-surface-2 p-1 sm:flex sm:gap-1 sm:overflow-x-auto sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b sm:border-border sm:bg-transparent sm:p-0"
+        className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-1 rounded-card border border-border-strong bg-surface-2 p-1 sm:flex sm:gap-1 sm:overflow-x-auto sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b sm:border-border sm:bg-transparent sm:p-0"
       >
         {tabs.map((t, i) => (
           <button

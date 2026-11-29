@@ -188,7 +188,13 @@ try {
   await page.getByRole("checkbox", { name: "Mark as done" }).first().click();
   await page.waitForTimeout(800);
   await page.reload();
-  check("marking material done updates progress", await seen(page.getByRole("img", { name: /Course progress: [1-9]\d*%/ })));
+  // The redesign states progress as a count in the course hero ("1 of 9 activities done"),
+  // next to a bar named "Course progress" (it replaced the ring and its "Course progress: N%" name).
+  check(
+    "marking material done updates progress",
+    (await seen(page.getByText(/^[1-9]\d* of \d+ activities done$/))) &&
+      Number(await page.getByRole("progressbar", { name: "Course progress" }).getAttribute("aria-valuenow")) > 0,
+  );
 
   // Assignment submission with a file
   await page.goto(`${BASE}/student/assignments/${assignmentId}`);

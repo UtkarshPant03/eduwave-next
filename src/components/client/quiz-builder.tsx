@@ -9,6 +9,7 @@ import { answerSummary, GRADING_METHOD_LABEL, GRADING_METHODS, MAX_ATTEMPTS, QUE
 import { Dialog } from "./dialog";
 import { LocalDateTimeInput } from "./local-datetime-input";
 import { blankDraft, draftFromColumns, draftProblem, draftToInput, QuestionFields, type QuestionColumnsLike, type QuestionDraft } from "./question-fields";
+import { scrollBehavior } from "@/lib/motion";
 
 type DraftQuestion = QuestionDraft & { kind: "question"; key: number; bankQuestionId: string | null };
 type DraftSlot = { kind: "slot"; key: number; categoryId: string; pickCount: string; points: string };
@@ -124,7 +125,7 @@ export function QuizBuilder({
     const p = locked ? null : problem();
     if (p) {
       setError(p.message);
-      document.getElementById(`item-${items[p.index].key}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById(`item-${items[p.index].key}`)?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
       return;
     }
     setError(undefined);

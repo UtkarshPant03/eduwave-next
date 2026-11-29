@@ -1,4 +1,4 @@
-import { CalendarCheck, ClipboardCheck, Info, LayoutList, Megaphone, MessagesSquare } from "lucide-react";
+import { AlarmClock, CalendarCheck, ClipboardCheck, Info, LayoutList, Megaphone, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { Tabs } from "@/components/client/tabs";
 import { CourseHero } from "@/components/course/course-hero";
@@ -15,6 +15,7 @@ import { courseOutline, studentCourseColors } from "@/lib/data/courses";
 import { gradebook } from "@/lib/data/gradebook";
 import { formatDateTime, formatPercent, formatRelative, requestTime } from "@/lib/format";
 import { jitsiLink } from "@/lib/live";
+import { nextItem } from "@/lib/next-item";
 import { routeIds } from "@/lib/route-ids";
 
 export default async function StudentCoursePage({ params }: PageProps<"/student/courses/[courseId]">) {
@@ -31,13 +32,25 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
     studentCourseColors(user.id),
   ]);
   const items = outline.flatMap((s) => s.items);
-  const progress = items.length ? (items.filter((i) => i.done).length / items.length) * 100 : 0;
+  const next = nextItem(outline, now);
+  const color = colors.get(course.id) ?? course.color;
+  // Due in this course: open deadlines (including a late window still open), soonest first.
+  const dueHere = items
+    .filter((i) => (i.kind === "assignment" || i.kind === "quiz") && !i.done && i.date && (i.closesAt ?? i.date).getTime() >= now)
+    .sort((a, b) => a.date!.getTime() - b.date!.getTime())
+    .slice(0, 4);
   const liveLinks = Object.fromEntries(live.map((l) => [l.id, jitsiLink(l, user.name, now)]).filter(([, v]) => v)) as Record<string, string>;
   const mine = book.rows[0];
 
   return (
     <>
-      <CourseHero course={{ ...course, color: colors.get(course.id) ?? course.color }} instructor={instructor?.name} progress={progress} breadcrumbs={[{ label: "My courses", href: "/student/courses" }, { label: course.code }]} />
+      <CourseHero
+        course={{ ...course, color }}
+        instructor={instructor?.name}
+        progress={{ done: items.filter((i) => i.done).length, total: items.length }}
+        next={next ? { itemId: next.item.id, sectionTitle: next.sectionTitle } : null}
+        breadcrumbs={[{ label: "My courses", href: "/student/courses" }, { label: course.code }]}
+      />
 
       <Tabs
         tabs={[
@@ -46,14 +59,50 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
             label: <><LayoutList className="size-4" /> Content</>,
             content: (
               <div className="grid gap-6 xl:grid-cols-[1fr_20rem] [&>*]:min-w-0">
-                <CourseOutline courseId={course.id} sections={outline} mode="student" now={now} liveLinks={liveLinks} />
-                <div className="space-y-6">
+                <CourseOutline courseId={course.id} sections={outline} mode="student" now={now} liveLinks={liveLinks} currentSectionId={next ? next.sectionId : undefined} color={color} />
+                <div className="space-y-4">
+                  <Card title="Due in this course" icon={<AlarmClock />}>
+                    {dueHere.length === 0 ? (
+                      <p className="text-sm text-muted">Nothing is due in this course.</p>
+                    ) : (
+                      <ul className="divide-y divide-border">
+                        {dueHere.map((i) => {
+                          const late = i.date!.getTime() < now;
+                          return (
+                            <li key={i.id}>
+                              <Link href={`/student/${i.kind === "assignment" ? "assignments" : "quizzes"}/${i.id}`} className="group -mx-2 block rounded-control px-2 py-2.5 focus-visible:outline-offset-[-2px]">
+                                <span className="block text-sm font-semibold group-hover:underline">{i.title}</span>
+                                <span className="block text-xs text-muted">
+                                  {late
+                                    ? `Late submissions until ${formatDateTime(i.closesAt!)} · ${formatRelative(i.closesAt!, now)}`
+                                    : `${formatDateTime(i.date!)} · ${formatRelative(i.date!, now)}`}
+                                </span>
+                              </Link>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </Card>
                   {announcement && (
-                    <Link href={`/student/courses/${course.id}/discussions/${announcement.id}`} className="card-hover block rounded-card border border-primary bg-primary-tint p-4 text-sm">
-                      <p className="flex items-center gap-2 text-xs font-medium text-accent"><Megaphone className="size-3.5" /> Latest announcement · {formatRelative(announcement.createdAt, now)}</p>
-                      <p className="mt-1 font-medium">{announcement.title}</p>
-                      <p className="mt-0.5 line-clamp-3 text-muted">{plainText(announcement.body)}</p>
-                    </Link>
+                    <Card title="Latest announcement" icon={<Megaphone />}>
+                      <Link href={`/student/courses/${course.id}/discussions/${announcement.id}`} className="group block rounded-control text-sm">
+                        <span className="block font-semibold group-hover:underline">{announcement.title}</span>
+                        <span className="mt-0.5 line-clamp-3 text-muted">{plainText(announcement.body)}</span>
+                        <span className="mt-1 block text-xs text-muted">Posted {formatRelative(announcement.createdAt, now)}</span>
+                      </Link>
+                    </Card>
+                  )}
+                  {mine?.total.letter && (
+                    <Card title="Grade so far (provisional)" icon={<ClipboardCheck />}>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        {/* nowrap: "O 90%" is one short token and must not split across lines (P5). */}
+                        <span className="whitespace-nowrap rounded-control border border-transparent bg-primary-tint px-3 py-1.5 text-title font-bold text-primary-ink">
+                          {mine.total.letter.letter} <span className="font-semibold">{formatPercent(mine.total.percent)}</span>
+                        </span>
+                        <a href="#grades" className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline underline-offset-4 sm:min-h-0">View grades</a>
+                      </div>
+                    </Card>
                   )}
                   {course.description && (
                     <Card title="About this course" icon={<Info />}>

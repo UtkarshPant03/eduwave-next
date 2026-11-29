@@ -2,11 +2,11 @@
  * Time-based views: calendar events and "what's due" lists.
  */
 import "server-only";
-import { and, eq, gt, gte, inArray, lt, lte } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { assignmentWindow } from "@/lib/grading";
 
-const { assignments, quizzes, liveSessions, courses, submissions, attempts } = schema;
+const { assignments, quizzes, liveSessions, courses, submissions, attempts, users } = schema;
 
 export type CalendarEvent = {
   id: string;
@@ -62,7 +62,7 @@ export async function calendarEvents(courseIds: string[], from: Date, to: Date, 
  * the same rule as assignmentWindow() in lib/grading.ts) is still open at `now`, and that the
  * student hasn't submitted. Read-only; the submission rules themselves are unchanged.
  */
-export async function lateWindowAssignments(courseIds: string[], before: Date, now: Date, studentId: string): Promise<(CalendarEvent & { closesAt: Date })[]> {
+export async function lateWindowAssignments(courseIds: string[], before: Date, now: Date, studentId: string): Promise<(CalendarEvent & { kind: "assignment"; closesAt: Date })[]> {
   if (!courseIds.length) return [];
   // No lower bound on dueAt: the database only requires lateDays >= 0 (the 30-day cap is the
   // form's), so the window itself (assignmentWindow) decides what is still open.
@@ -84,3 +84,43 @@ export async function lateWindowAssignments(courseIds: string[], before: Date, n
     .sort((x, y) => x.closesAt.getTime() - y.closesAt.getTime());
 }
 
+
+/** Quizzes that open (opensAt) within [from, to]: the "opens" rows on the dashboard. */
+export async function quizOpenings(courseIds: string[], from: Date, to: Date) {
+  if (!courseIds.length) return [];
+  return db
+    .select({ id: quizzes.id, title: quizzes.title, opensAt: quizzes.opensAt, deadline: quizzes.deadline, courseId: courses.id, courseCode: courses.code, color: courses.color })
+    .from(quizzes)
+    .innerJoin(courses, eq(courses.id, quizzes.courseId))
+    .where(and(inArray(quizzes.courseId, courseIds), gte(quizzes.opensAt, from), lte(quizzes.opensAt, to)))
+    .then((rows) => rows.flatMap((r) => (r.opensAt ? [{ ...r, opensAt: r.opensAt }] : [])));
+}
+
+/**
+ * The student's most recently graded assignment (the dashboard's "Recent feedback"): the
+ * same grade and comment the assignment page already shows the student once it is graded.
+ */
+export async function latestFeedback(courseIds: string[], studentId: string) {
+  if (!courseIds.length) return null;
+  const [row] = await db
+    .select({
+      assignmentId: assignments.id,
+      title: assignments.title,
+      maxPoints: assignments.maxPoints,
+      grade: submissions.grade,
+      feedback: submissions.feedback,
+      gradedAt: submissions.gradedAt,
+      grader: users.name,
+      courseId: courses.id,
+      courseCode: courses.code,
+      color: courses.color,
+    })
+    .from(submissions)
+    .innerJoin(assignments, eq(assignments.id, submissions.assignmentId))
+    .innerJoin(courses, eq(courses.id, assignments.courseId))
+    .leftJoin(users, eq(users.id, submissions.gradedBy))
+    .where(and(eq(submissions.studentId, studentId), inArray(assignments.courseId, courseIds), isNotNull(submissions.grade)))
+    .orderBy(sql`${submissions.gradedAt} desc nulls last`, desc(submissions.submittedAt))
+    .limit(1);
+  return row ?? null;
+}

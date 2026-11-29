@@ -84,7 +84,7 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
             label: label(LayoutList, "Content"),
             content: (
               <div className="grid gap-6 xl:grid-cols-[1fr_24rem] [&>*]:min-w-0">
-                <CourseOutline courseId={course.id} sections={outline} mode="instructor" canManage={canManage} now={now} liveLinks={liveLinks} />
+                <CourseOutline courseId={course.id} sections={outline} mode="instructor" canManage={canManage} now={now} liveLinks={liveLinks} color={course.color} />
                 {canManage && (
                 <div className="space-y-6">
                   <Card title="Add section" icon={<FolderPlus />}>

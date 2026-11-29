@@ -39,3 +39,22 @@ export function formatRelative(d: Date, now: number) {
  * that response. Client Components should use state/effects instead.
  */
 export const requestTime = () => Date.now();
+
+const dayLabel = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: TIME_ZONE });
+const longDay = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: TIME_ZONE });
+const ymd = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: TIME_ZONE });
+
+/** "2026-11-29": the calendar day in the app's time zone (for grouping). */
+export const dayKey = (d: Date) => ymd.format(d);
+/** "Sun, 29 Nov". */
+export const formatDay = (d: Date) => dayLabel.format(d);
+/** "Sunday, 29 November" (greeting row). */
+export const formatLongDay = (d: Date) => longDay.format(d);
+
+/** "Today", "Tomorrow" or "Sun, 29 Nov" relative to `now`, in the app's time zone. */
+export function dayName(d: Date, now: number) {
+  const k = dayKey(d);
+  if (k === dayKey(new Date(now))) return "Today";
+  if (k === dayKey(new Date(now + 86_400_000))) return "Tomorrow";
+  return formatDay(d);
+}

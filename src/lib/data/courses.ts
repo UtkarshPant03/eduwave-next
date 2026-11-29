@@ -5,6 +5,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { displayColors } from "@/lib/course-colors";
+import { nextItem } from "@/lib/next-item";
 import { finalizeExpiredAttempts } from "@/lib/quiz-engine";
 import { countOf, outer, staffOf } from "./sql";
 
@@ -134,12 +135,20 @@ export type OutlineItem = {
   meta?: string | null;
   file?: { name: string; size: number; mimeType: string } | null;
   done?: boolean;
+  /** Assignments: when the late window closes (dueAt + lateDays, as assignmentWindow()). */
+  closesAt?: Date | null;
+  /** Quizzes: the opening time, if the quiz opens later. */
+  opensAt?: Date | null;
 };
 export type OutlineSection = { id: string | null; title: string; summary: string | null; position: number; items: OutlineItem[] };
 
-/** Course page structure. Pass `studentId` to include that student's completion state. */
-export async function courseOutline(courseId: string, studentId?: string): Promise<OutlineSection[]> {
-  if (studentId) await finalizeExpiredAttempts({ studentId });
+/**
+ * Course page structure. Pass `studentId` to include that student's completion state.
+ * `finalize: false` skips closing the student's expired quiz attempts first (for read-only
+ * summaries such as the dashboard, which call this once per course).
+ */
+export async function courseOutline(courseId: string, studentId?: string, opts: { finalize?: boolean } = {}): Promise<OutlineSection[]> {
+  if (studentId && opts.finalize !== false) await finalizeExpiredAttempts({ studentId });
   const [secs, res, asg, qz, live] = await Promise.all([
     db.select().from(sections).where(eq(sections.courseId, courseId)).orderBy(asc(sections.position)),
     db
@@ -184,14 +193,52 @@ export async function courseOutline(courseId: string, studentId?: string): Promi
       meta: r.url ? new URL(r.url).hostname : null,
       file: r.fileId && fileName ? { name: fileName, size: fileSize ?? 0, mimeType: mimeType ?? "" } : null,
     })),
-    ...asg.map((a) => ({ kind: "assignment" as const, id: a.id, sectionId: a.sectionId, title: a.title, date: a.dueAt, meta: `${a.maxPoints} pts` })),
-    ...qz.map((q) => ({ kind: "quiz" as const, id: q.id, sectionId: q.sectionId, title: q.title, date: q.deadline, meta: `${q.timeLimitMinutes} min` })),
+    ...asg.map((a) => ({ kind: "assignment" as const, id: a.id, sectionId: a.sectionId, title: a.title, date: a.dueAt, meta: `${a.maxPoints} pts`, closesAt: new Date(a.dueAt.getTime() + a.lateDays * 86_400_000) })),
+    ...qz.map((q) => ({ kind: "quiz" as const, id: q.id, sectionId: q.sectionId, title: q.title, date: q.deadline, meta: `${q.timeLimitMinutes} min`, opensAt: q.opensAt })),
     ...live.map((l) => ({ kind: "live" as const, id: l.id, sectionId: l.sectionId, title: l.title, date: l.startsAt, meta: `${l.durationMinutes} min` })),
   ].map((i) => ({ ...i, done: studentId ? done.has(i.id) : undefined }));
 
   const general: OutlineSection = { id: null, title: "General", summary: null, position: -1, items: items.filter((i) => !i.sectionId) };
   const result = secs.map((s) => ({ id: s.id, title: s.title, summary: s.summary, position: s.position, items: items.filter((i) => i.sectionId === s.id) }));
   return general.items.length ? [general, ...result] : result;
+}
+
+/**
+ * For each course, where the student's "Continue" goes (nextItem(), lib/next-item.ts): the
+ * first incomplete item in the first section that still has one. Read-only (no attempt
+ * finalisation); one outline query set per course.
+ */
+export async function studentNextItems(userId: string, courseIds: string[], now: number) {
+  const outlines = await Promise.all(courseIds.map((id) => courseOutline(id, userId, { finalize: false })));
+  return new Map(courseIds.map((id, i) => [id, nextItem(outlines[i], now)] as const));
+}
+
+/**
+ * When the student last did something in each course (ticked an item, submitted work or
+ * started a quiz attempt): decides which course "Continue where you left off" points to.
+ */
+export async function lastStudentActivity(userId: string) {
+  const [c, s, a] = await Promise.all([
+    db.select({ courseId: completions.courseId, at: sql<Date>`max(${completions.completedAt})`.mapWith(completions.completedAt) }).from(completions).where(eq(completions.userId, userId)).groupBy(completions.courseId),
+    db
+      .select({ courseId: assignments.courseId, at: sql<Date>`max(${submissions.submittedAt})`.mapWith(submissions.submittedAt) })
+      .from(submissions)
+      .innerJoin(assignments, eq(assignments.id, submissions.assignmentId))
+      .where(eq(submissions.studentId, userId))
+      .groupBy(assignments.courseId),
+    db
+      .select({ courseId: quizzes.courseId, at: sql<Date>`max(${attempts.startedAt})`.mapWith(attempts.startedAt) })
+      .from(attempts)
+      .innerJoin(quizzes, eq(quizzes.id, attempts.quizId))
+      .where(eq(attempts.studentId, userId))
+      .groupBy(quizzes.courseId),
+  ]);
+  const last = new Map<string, Date>();
+  for (const r of [...c, ...s, ...a]) {
+    const prev = last.get(r.courseId);
+    if (r.at && (!prev || r.at > prev)) last.set(r.courseId, r.at);
+  }
+  return last;
 }
 
 export function listSections(courseId: string) {
