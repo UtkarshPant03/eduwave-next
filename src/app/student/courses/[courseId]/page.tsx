@@ -1,4 +1,4 @@
-import { Award, CalendarCheck, CheckCircle2, CircleDashed, ClipboardCheck, Info, LayoutList, Megaphone, MessagesSquare } from "lucide-react";
+import { Award, CalendarCheck, CheckCircle2, CircleDashed, ClipboardCheck, Info, LayoutList, Megaphone, MessagesSquare, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { Tabs } from "@/components/client/tabs";
 import { CourseHero } from "@/components/course/course-hero";
@@ -14,6 +14,7 @@ import { recentAnnouncements } from "@/lib/data/community";
 import { courseOutline } from "@/lib/data/courses";
 import { studentCourseCompletion } from "@/lib/data/course-completion";
 import { gradebook } from "@/lib/data/gradebook";
+import { studentGroups } from "@/lib/data/groups";
 import { formatDateTime, formatPercent, formatRelative, requestTime } from "@/lib/format";
 import { jitsiLink } from "@/lib/live";
 import { routeIds } from "@/lib/route-ids";
@@ -23,7 +24,7 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
   const user = await requireStudent();
   const course = await courseForStudent(user, courseId);
   const now = requestTime();
-  const [outline, book, instructor, live, [announcement], completion] = await Promise.all([
+  const [outline, book, instructor, live, [announcement], completion, groups] = await Promise.all([
     courseOutline(course.id, user.id),
     // Student view: unreleased items carry no value (see lib/data/gradebook.ts).
     gradebook(course.id, { audience: "student", studentId: user.id }),
@@ -31,6 +32,8 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
     db.query.liveSessions.findMany({ where: (l, { eq }) => eq(l.courseId, course.id) }),
     recentAnnouncements([course.id], 1),
     studentCourseCompletion(course.id, user.id),
+    // Own groups only, with fellow members' names (4.8).
+    studentGroups(course.id, user.id),
   ]);
   // Required activities the student can't see are never named (restrict access, 4.7).
   const visibleIds = new Set(outline.flatMap((s) => s.items.map((i) => i.id)));
@@ -86,6 +89,19 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
                       <p className="mt-1 font-medium">{announcement.title}</p>
                       <p className="mt-0.5 line-clamp-3 text-muted">{plainText(announcement.body)}</p>
                     </Link>
+                  )}
+                  {groups.length > 0 && (
+                    <Card title="Your groups" icon={<UsersRound />}>
+                      <ul className="space-y-3 text-sm">
+                        {groups.map((g) => (
+                          <li key={g.groupId}>
+                            <span className="block font-medium">{g.groupName}</span>
+                            <span className="block text-xs text-muted">{g.setName}</span>
+                            <span className="mt-1 block text-muted">{g.members.map((m) => (m.you ? `${m.name} (you)` : m.name)).join(", ")}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </Card>
                   )}
                   {course.description && (
                     <Card title="About this course" icon={<Info />}>

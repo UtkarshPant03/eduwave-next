@@ -11,6 +11,7 @@ import { courseForInstructor, courseForStudent } from "@/lib/access";
 import { gradedResult, isCorrect, normalizeShortAnswer } from "@/lib/questions";
 import { finalizeExpiredAttempts, finalizeIfExpired, givenQuestionIds, GRACE_MS } from "@/lib/quiz-engine";
 import { staffOf } from "./sql";
+import { groupVersionsOf } from "./groups";
 
 const { users, questions, attempts, answers, assignments, submissions, files, enrollments } = schema;
 
@@ -246,7 +247,7 @@ async function versionsOf(subs: SubmissionRow[]) {
   ]);
   const filesBy = new Map<string, SubmissionFile[]>();
   for (const { versionId, ...f } of fileRows) filesBy.set(versionId, [...(filesBy.get(versionId) ?? []), f]);
-  for (const v of versions) out.set(v.submissionId, [...(out.get(v.submissionId) ?? []), { id: v.id, versionNumber: v.versionNumber, text: v.text, submittedAt: v.submittedAt, files: filesBy.get(v.id) ?? [] }]);
+  for (const v of versions) if (v.submissionId) out.set(v.submissionId, [...(out.get(v.submissionId) ?? []), { id: v.id, versionNumber: v.versionNumber, text: v.text, submittedAt: v.submittedAt, files: filesBy.get(v.id) ?? [] }]);
 
   const legacy = subs.filter((s) => !out.has(s.id));
   if (legacy.length) {
@@ -332,13 +333,16 @@ export async function getAssignmentForInstructor(user: CurrentUser, assignmentId
  */
 export async function latestSubmissionsForDownload(assignmentId: string) {
   const rows = await db
-    .select({ id: submissions.id, text: submissions.text, fileId: submissions.fileId, submittedAt: submissions.submittedAt, userId: users.id, name: users.name, universityId: users.studentId })
+    .select({ id: submissions.id, text: submissions.text, fileId: submissions.fileId, submittedAt: submissions.submittedAt, groupSubmissionId: submissions.groupSubmissionId, userId: users.id, name: users.name, universityId: users.studentId })
     .from(submissions)
     .innerJoin(users, eq(users.id, submissions.studentId))
     .where(eq(submissions.assignmentId, assignmentId))
     .orderBy(asc(users.studentId), asc(users.name));
-  const versions = await versionsOf(rows);
-  return rows.map((r) => ({ ...r, latest: versions.get(r.id)?.at(-1) ?? null }));
+  // Group assignments (4.8): each member's folder holds their group's latest version.
+  const own = rows.filter((r) => !r.groupSubmissionId);
+  const groupIds = [...new Set(rows.flatMap((r) => (r.groupSubmissionId ? [r.groupSubmissionId] : [])))];
+  const [versions, groupVersions] = await Promise.all([versionsOf(own), groupVersionsOf(groupIds)]);
+  return rows.map((r) => ({ ...r, latest: (r.groupSubmissionId ? groupVersions.get(r.groupSubmissionId) : versions.get(r.id))?.at(-1) ?? null }));
 }
 
 /** Contents of one file (used while streaming an archive). */
@@ -374,11 +378,19 @@ export async function getAssignmentForEdit(user: CurrentUser, assignmentId: stri
   const assignment = await db.query.assignments.findFirst({ where: (a, { eq }) => eq(a.id, assignmentId) });
   if (!assignment) notFound();
   const course = await courseForInstructor(user, assignment.courseId);
-  const [{ topGrade, submitted }] = await db
-    .select({ topGrade: sql<string | null>`max(${submissions.grade})`, submitted: count() })
-    .from(submissions)
-    .where(eq(submissions.assignmentId, assignment.id));
-  return { course, assignment, topGrade: topGrade == null ? null : Number(topGrade), submitted };
+  const [[{ topGrade, submitted }], [{ topGroup }]] = await Promise.all([
+    db
+      .select({ topGrade: sql<string | null>`max(${submissions.grade})`, submitted: count() })
+      .from(submissions)
+      .where(eq(submissions.assignmentId, assignment.id)),
+    // Group grades (4.8) limit the maximum too.
+    db
+      .select({ topGroup: sql<string | null>`max(${schema.groupSubmissions.grade})` })
+      .from(schema.groupSubmissions)
+      .where(eq(schema.groupSubmissions.assignmentId, assignment.id)),
+  ]);
+  const top = topGrade == null && topGroup == null ? null : Math.max(Number(topGrade ?? 0), Number(topGroup ?? 0));
+  return { course, assignment, topGrade: top, submitted };
 }
 
 /**

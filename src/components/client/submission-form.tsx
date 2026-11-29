@@ -23,6 +23,7 @@ export function SubmissionForm({
   maxBytes,
   accept,
   resubmit,
+  group,
 }: {
   assignmentId: string;
   defaultText: string;
@@ -31,6 +32,8 @@ export function SubmissionForm({
   maxBytes: number;
   accept: string;
   resubmit: boolean;
+  /** Group assignment (4.8): the group this submission is for. */
+  group?: string;
 }) {
   // Files the student unticked. Tracked this way (not as "kept") so a new latest version,
   // arriving after a successful submit, starts with all of its files ticked.
@@ -51,14 +54,14 @@ export function SubmissionForm({
   const limitText = `${maxFiles === 1 ? "1 file" : `Up to ${maxFiles} files`} · ${formatBytes(maxBytes)} in total per upload · PDF, images, Office documents, TXT, CSV`;
 
   return (
-    <ActionForm action={submitAssignment} submitLabel={resubmit ? "Update submission" : "Submit assignment"}>
+    <ActionForm action={submitAssignment} submitLabel={group ? (resubmit ? "Update group submission" : "Submit for my group") : resubmit ? "Update submission" : "Submit assignment"}>
       <input type="hidden" name="assignmentId" value={assignmentId} />
       <Field label="Online text" hint="Optional if you attach a file. Supports Markdown.">
         <Textarea name="text" defaultValue={defaultText} rows={6} maxLength={50000} />
       </Field>
       {currentFiles.length > 0 && (
         <fieldset className="grid gap-1.5 text-sm">
-          <legend className="mb-1 font-medium">Files in your latest version</legend>
+          <legend className="mb-1 font-medium">{group ? "Files in your group's latest version" : "Files in your latest version"}</legend>
           {currentFiles.map((f) => (
             <label key={f.id} className="flex items-center gap-2">
               <input
@@ -112,7 +115,9 @@ export function SubmissionForm({
       </label>
       {problem && <p role="alert" className="text-sm text-danger">{problem}</p>}
       <p className="text-xs text-muted">
-        You can update your submission until the deadline (or late window), unless it has been graded. Each update is saved as a new version; earlier versions stay visible to you and your instructors.
+        {group
+          ? `You submit for ${group}: every member sees this submission and can update it until the deadline (or late window), unless it has been graded. Each update is saved as a new version with your name; earlier versions stay visible to your group and your instructors.`
+          : "You can update your submission until the deadline (or late window), unless it has been graded. Each update is saved as a new version; earlier versions stay visible to you and your instructors."}
       </p>
     </ActionForm>
   );

@@ -1,4 +1,4 @@
-import { AlarmClock, Award, CheckCircle2, FileText, Files, MessageSquareQuote } from "lucide-react";
+import { AlarmClock, Award, CheckCircle2, FileText, Files, MessageSquareQuote, UsersRound } from "lucide-react";
 import { SubmissionForm } from "@/components/client/submission-form";
 import { FileLinks, VersionHistory } from "@/components/course/submission-files";
 import { Markdown } from "@/components/markdown";
@@ -7,6 +7,7 @@ import { RestrictedActivity } from "@/components/course/restricted-activity";
 import { requireStudent } from "@/lib/auth/dal";
 import { studentActivityGate } from "@/lib/data/activity-gate";
 import { getAssignmentForStudent } from "@/lib/data/assessments";
+import { studentGroupWork } from "@/lib/data/groups";
 import { formatDateTime, formatRelative, requestTime } from "@/lib/format";
 import { assignmentWindow } from "@/lib/grading";
 import { ACCEPT_ATTR, MAX_REQUEST_UPLOAD_BYTES } from "@/lib/uploads";
@@ -18,8 +19,14 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
   // Restrict access (4.7): hidden = 404; greyed = title and reason only.
   const gate = await studentActivityGate(user, "assignment", assignmentId);
   if (!gate.access.open) return <RestrictedActivity course={gate.course} title={gate.activity.title} eyebrow="Assignment" reason={gate.access.reason} />;
-  const { course, assignment, submission, versions, feedbackFiles, released, locked } = await getAssignmentForStudent(user, assignmentId);
+  const data = await getAssignmentForStudent(user, assignmentId);
+  const { course, assignment, submission, feedbackFiles, released } = data;
+  // Group assignment (4.8): the group's submission and versions; the grade is this student's own.
+  const work = assignment.groupSetId ? await studentGroupWork(assignment, user.id) : null;
+  const versions = work ? work.versions : data.versions;
+  const locked = work ? work.groupSubmission?.grade != null : data.locked;
   const latest = versions.at(-1) ?? null;
+  const groupSubmitted = Boolean(work?.groupSubmission && versions.length);
   const now = requestTime();
   const win = assignmentWindow(assignment, now);
   const graded = released && submission?.grade != null;
@@ -61,12 +68,37 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
             </Card>
           )}
 
-          <Card title={submission ? "Your submission" : "Submit your work"}>
-            {submission && (
+          {work && (
+            <Card title={work.group ? `Your group: ${work.group.name}` : "Group submission"} icon={<UsersRound />}>
+              {work.group ? (
+                <>
+                  <p className="text-sm text-muted">One submission per group: any member can hand in a new version, and every version records who submitted it.</p>
+                  <ul className="mt-3 flex flex-wrap gap-2 text-sm">
+                    {work.members.map((m) => (
+                      <li key={m.id} className="rounded-full border border-border px-2.5 py-1">{m.name}{m.id === user.id ? " (you)" : ""}</li>
+                    ))}
+                  </ul>
+                  {work.moved && (
+                    <p role="note" className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+                      You moved to {work.currentGroup ? work.currentGroup.name : "no group"} after {work.group.name} handed this assignment in. Your work and grade for it stay with {work.group.name} and are read-only for you. Contact your course staff if this needs to change.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p role="note" className="text-sm">
+                  You aren&apos;t in a group for this assignment, so you can&apos;t submit it. Contact your course staff to be added to a group.
+                </p>
+              )}
+            </Card>
+          )}
+
+          <Card title={work ? (groupSubmitted ? "Your group's submission" : "Submit for your group") : submission ? "Your submission" : "Submit your work"}>
+            {(work ? groupSubmitted && latest : submission) && (
               <div className="mb-4 space-y-3 rounded-xl border border-border p-4 text-sm">
                 <p className="flex flex-wrap items-center gap-2">
-                  <CheckCircle2 className="size-4 text-success" /> Submitted {formatDateTime(submission.submittedAt)}
-                  {submission.submittedAt > assignment.dueAt && <Badge tone="warning">Late</Badge>}
+                  <CheckCircle2 className="size-4 text-success" /> Submitted {formatDateTime(latest?.submittedAt ?? submission!.submittedAt)}
+                  {work && latest && "submittedBy" in latest && latest.submittedBy ? ` by ${latest.submittedBy}` : ""}
+                  {(latest?.submittedAt ?? submission!.submittedAt) > assignment.dueAt && <Badge tone="warning">Late</Badge>}
                   {latest && versions.length > 1 && <Badge tone="accent">Version {latest.versionNumber}</Badge>}
                 </p>
                 {latest?.text && <div className="rounded-lg bg-surface-2/60 p-3"><Markdown text={latest.text} /></div>}
@@ -78,6 +110,8 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
               <p className="text-sm text-muted">This submission has been graded and is now final.</p>
             ) : locked ? (
               <p className="text-sm text-muted">Your instructors have started marking this submission, so it can no longer be changed. Grades are not released yet.</p>
+            ) : work && !work.canSubmit ? (
+              <p className="text-sm text-muted">{work.moved ? "Your previous group's submission is read-only for you." : "Join a group (ask your course staff) to submit."}</p>
             ) : win.open ? (
               <SubmissionForm
                 assignmentId={assignment.id}
@@ -86,7 +120,8 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
                 maxFiles={assignment.maxFiles}
                 maxBytes={MAX_REQUEST_UPLOAD_BYTES}
                 accept={ACCEPT_ATTR}
-                resubmit={Boolean(submission)}
+                resubmit={work ? groupSubmitted : Boolean(submission)}
+                group={work?.group?.name}
               />
             ) : (
               <p className="text-sm text-muted">Submissions closed on {formatDateTime(win.closesAt)}.</p>

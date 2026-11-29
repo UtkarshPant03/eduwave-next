@@ -17,6 +17,7 @@ export type AssignmentInitial = {
   lateDays: number;
   maxFiles: number;
   gradeCategoryId: string | null;
+  groupSetId: string | null;
 };
 
 /** The course's gradebook categories, and whether the course total uses them (then one is required). */
@@ -32,6 +33,8 @@ export function AssignmentBuilder({
   initial,
   minPoints = 1,
   gradeCategories = { categories: [], weighted: false },
+  groupSets = [],
+  groupLocked = false,
 }: {
   courseId: string;
   sections: { id: string; title: string }[];
@@ -39,6 +42,10 @@ export function AssignmentBuilder({
   /** The highest grade already awarded: the maximum can't go below it. */
   minPoints?: number;
   gradeCategories?: GradeCategoryChoice;
+  /** The course's group sets (4.8), for "group submission". */
+  groupSets?: { id: string; name: string }[];
+  /** Work has been submitted: individual/group can no longer change. */
+  groupLocked?: boolean;
 }) {
   const [error, setError] = useState<string>();
   const [text, setText] = useState(initial?.instructions ?? "");
@@ -63,6 +70,8 @@ export function AssignmentBuilder({
             maxFiles: Number(fd.get("maxFiles")),
             // Not sent when the course has no categories (an edit then keeps the current one).
             gradeCategoryId: fd.has("gradeCategoryId") ? String(fd.get("gradeCategoryId")) : undefined,
+            // Not sent when locked (an edit then keeps the current setting).
+            groupSetId: fd.has("groupSetId") ? String(fd.get("groupSetId")) : undefined,
           };
           // On success both actions redirect; a value comes back only on failure.
           const res = initial ? await updateAssignment({ id: initial.id, ...fields }) : await createAssignment({ courseId, ...fields });
@@ -108,6 +117,21 @@ export function AssignmentBuilder({
               <Input name="maxFiles" type="number" min={1} max={20} defaultValue={initial?.maxFiles ?? 1} required />
             </Field>
             <GradeCategorySelect choice={gradeCategories} current={initial?.gradeCategoryId ?? null} />
+            {(groupSets.length > 0 || initial?.groupSetId) && (
+              <Field
+                label="Submission"
+                hint={
+                  groupLocked
+                    ? "Students have already submitted, so this can no longer change."
+                    : "Group submission: one submission per group of the set; every member gets the group's grade unless you set theirs individually."
+                }
+              >
+                <Select name={groupLocked ? undefined : "groupSetId"} defaultValue={initial?.groupSetId ?? ""} disabled={groupLocked}>
+                  <option value="">Individual (each student submits)</option>
+                  {groupSets.map((g) => <option key={g.id} value={g.id}>Group submission: {g.name}</option>)}
+                </Select>
+              </Field>
+            )}
           </div>
         </Card>
         <FormMessage state={{ error }} />

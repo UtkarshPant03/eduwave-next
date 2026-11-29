@@ -355,7 +355,16 @@ const assignmentInput = z.object({
   maxFiles: z.coerce.number().int("Whole numbers only.").min(1, "Allow at least 1 file.").max(MAX_FILES_LIMIT, `At most ${MAX_FILES_LIMIT} files.`).default(1),
   // Gradebook category (4.6). Omitted = none (or unchanged when editing).
   gradeCategoryId: optionalUuid.optional(),
+  // Group submission (4.8): a group set of the course. Omitted = individual (or unchanged when editing).
+  groupSetId: optionalUuid.optional(),
 });
+
+/** A group set id from the client must belong to the course. */
+async function checkGroupSet(courseId: string, setId: string | null): Promise<{ id: string | null } | { error: string }> {
+  if (!setId) return { id: null };
+  const set = await db.query.groupSets.findFirst({ where: (s, { and, eq }) => and(eq(s.id, setId), eq(s.courseId, courseId)), columns: { id: true } });
+  return set ? { id: set.id } : { error: "That group set doesn't exist in this course." };
+}
 
 export async function createAssignment(input: z.input<typeof assignmentInput>): Promise<FormState> {
   const parsed = assignmentInput.safeParse(input);
@@ -365,9 +374,11 @@ export async function createAssignment(input: z.input<typeof assignmentInput>): 
   if (a.dueAt.getTime() <= Date.now()) return { error: "The due date must be in the future." };
   const category = await resolveGradeCategory(course.id, a.gradeCategoryId);
   if ("error" in category) return { error: category.error };
+  const groupSet = await checkGroupSet(course.id, a.groupSetId ?? null);
+  if ("error" in groupSet) return { error: groupSet.error };
   const [row] = await db
     .insert(schema.assignments)
-    .values({ ...a, courseId: course.id, sectionId: await checkSection(course.id, a.sectionId), gradeCategoryId: category.id })
+    .values({ ...a, courseId: course.id, sectionId: await checkSection(course.id, a.sectionId), gradeCategoryId: category.id, groupSetId: groupSet.id })
     .returning({ id: schema.assignments.id, sectionId: schema.assignments.sectionId });
   await notifyCourse(course.id, { title: `${course.code}: new assignment`, body: `${a.title} · due ${formatDateTime(a.dueAt)}`, link: `/student/assignments/${row.id}` }, undefined, seeing(course.id, row));
   redirect(`/instructor/assignments/${row.id}`);
@@ -388,22 +399,32 @@ export async function updateAssignment(input: z.input<typeof assignmentUpdate>):
   if (!existing) return { error: "Assignment not found." };
   const course = await courseForInstructor(user, existing.courseId);
 
-  const [[{ top }], [{ topOverride }]] = await Promise.all([
+  const [[{ top: topMember, submitted }], [{ topOverride }], [{ topGroup }]] = await Promise.all([
     db
-      .select({ top: sql<string | null>`max(${schema.submissions.grade})` })
+      .select({ top: sql<string | null>`max(${schema.submissions.grade})`, submitted: sql<number>`count(*)`.mapWith(Number) })
       .from(schema.submissions)
       .where(eq(schema.submissions.assignmentId, existing.id)),
     db
       .select({ topOverride: sql<string | null>`max(${schema.gradeOverrides.points})` })
       .from(schema.gradeOverrides)
       .where(eq(schema.gradeOverrides.assignmentId, existing.id)),
+    db
+      .select({ topGroup: sql<string | null>`max(${schema.groupSubmissions.grade})` })
+      .from(schema.groupSubmissions)
+      .where(eq(schema.groupSubmissions.assignmentId, existing.id)),
   ]);
+  const top = topMember == null && topGroup == null ? null : Math.max(Number(topMember ?? 0), Number(topGroup ?? 0));
   if (top != null && a.maxPoints < Number(top))
     return { error: `A student already has ${top} points, so the maximum can't be lower than that.` };
   if (topOverride != null && a.maxPoints < Number(topOverride))
     return { error: `A gradebook override gives a student ${Number(topOverride)} points, so the maximum can't be lower than that.` };
   const category = await resolveGradeCategory(course.id, a.gradeCategoryId, existing.gradeCategoryId);
   if ("error" in category) return { error: category.error };
+  // Individual vs group (4.8): fixed once anyone has submitted (the database refuses it too).
+  const groupSet = await checkGroupSet(course.id, a.groupSetId === undefined ? existing.groupSetId : a.groupSetId);
+  if ("error" in groupSet) return { error: groupSet.error };
+  if (groupSet.id !== existing.groupSetId && submitted > 0)
+    return { error: "Students have already submitted, so this assignment can't switch between individual and group submission (or change its group set)." };
 
   await db
     .update(schema.assignments)
@@ -417,6 +438,7 @@ export async function updateAssignment(input: z.input<typeof assignmentUpdate>):
       // Lowering it never touches versions already submitted (they keep their files).
       maxFiles: a.maxFiles,
       gradeCategoryId: category.id,
+      groupSetId: groupSet.id,
     })
     .where(eq(schema.assignments.id, existing.id));
 
@@ -447,6 +469,8 @@ export async function gradeSubmission(_: FormState, formData: FormData): Promise
     .where(eq(schema.submissions.id, parsed.data.submissionId));
   if (!row) return { error: "Submission not found." };
   const course = await courseForInstructor(user, row.a.courseId, "grade.edit");
+  // A group member's grade comes from the group, or is set individually with a reason (4.8).
+  if (row.s.groupSubmissionId) return { error: "This is a group submission: grade the group, or set an individual grade with a reason." };
   const { grade } = parsed.data;
   const feedback = parsed.data.feedback || null;
 

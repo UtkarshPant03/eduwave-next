@@ -102,6 +102,8 @@ export async function getFileForUser(user: CurrentUser, fileId: string) {
       // A material restricted for this student (4.7) can't be downloaded either.
       const access = await Promise.all(asResource.map((r) => studentItemAccess(r.courseId, user.id, r)));
       if (!access.some((a) => a.open)) return null;
+    } else if (await groupFileVisible(user.id, fileId)) {
+      // A file of their own group's submission (4.8), handed in by a fellow member.
     } else {
       const [ownFeedback] = await db
         .select({ id: schema.feedbackFiles.id })
@@ -124,4 +126,33 @@ export async function getFileForUser(user: CurrentUser, fileId: string) {
   return file ? { ...file, uploaderRole: meta.uploaderRole } : null;
 }
 
-export const fileMeta = { id: files.id, name: files.name, size: files.size, mimeType: files.mimeType };
+/**
+ * Group submission files (4.8): a student may read the files of the group submission they
+ * see on the assignment page (src/lib/data/groups.ts, studentGroupWork): the one their own
+ * row is linked to, or, without a row yet, that of the group they are in now. Never another
+ * group's files, and not while the assignment is restricted for them.
+ */
+async function groupFileVisible(userId: string, fileId: string): Promise<boolean> {
+  const rows = await db
+    .select({ assignmentId: schema.groupSubmissions.assignmentId, courseId: schema.assignments.courseId, sectionId: schema.assignments.sectionId })
+    .from(schema.submissionFiles)
+    .innerJoin(schema.submissionVersions, eq(schema.submissionVersions.id, schema.submissionFiles.versionId))
+    .innerJoin(schema.groupSubmissions, eq(schema.groupSubmissions.id, schema.submissionVersions.groupSubmissionId))
+    .innerJoin(schema.assignments, eq(schema.assignments.id, schema.groupSubmissions.assignmentId))
+    .where(
+      and(
+        eq(schema.submissionFiles.fileId, fileId),
+        or(
+          sql`exists (select 1 from submissions s where s.group_submission_id = ${schema.groupSubmissions.id} and s.student_id = ${userId})`,
+          sql`(exists (select 1 from group_members m where m.group_id = ${schema.groupSubmissions.groupId} and m.user_id = ${userId})
+            and not exists (select 1 from submissions s where s.assignment_id = ${schema.groupSubmissions.assignmentId} and s.student_id = ${userId}))`,
+        ),
+      ),
+    )
+    .limit(1);
+  const row = rows[0];
+  if (!row) return false;
+  return (await studentItemAccess(row.courseId, userId, { id: row.assignmentId, sectionId: row.sectionId })).open;
+}
+
+export const fileMeta ={ id: files.id, name: files.name, size: files.size, mimeType: files.mimeType };

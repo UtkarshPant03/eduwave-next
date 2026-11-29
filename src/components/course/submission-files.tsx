@@ -25,7 +25,7 @@ export function FileLinks({ files, extra }: { files: SubmissionFile[]; extra?: (
  * Every version of a submission, newest first. The latest one is the version that is
  * graded; earlier ones are read-only history. Late = submitted after the due date.
  */
-export function VersionHistory({ versions, dueAt }: { versions: SubmissionVersion[]; dueAt: Date }) {
+export function VersionHistory({ versions, dueAt }: { versions: (SubmissionVersion & { submittedBy?: string | null })[]; dueAt: Date }) {
   if (versions.length < 2) return null;
   const latest = versions.at(-1)!.versionNumber;
   return (
@@ -38,7 +38,7 @@ export function VersionHistory({ versions, dueAt }: { versions: SubmissionVersio
           <li key={v.versionNumber} className="space-y-2 rounded-lg bg-surface-2/50 p-3">
             <p className="flex flex-wrap items-center gap-2">
               <span className="font-medium">Version {v.versionNumber}</span>
-              <span className="text-xs text-muted">{formatDateTime(v.submittedAt)}</span>
+              <span className="text-xs text-muted">{formatDateTime(v.submittedAt)}{v.submittedBy ? ` · by ${v.submittedBy}` : ""}</span>
               {v.submittedAt > dueAt && <Badge tone="warning">Late</Badge>}
               {v.versionNumber === latest && <Badge tone="accent">Latest</Badge>}
             </p>

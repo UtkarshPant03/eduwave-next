@@ -1,4 +1,4 @@
-import { Award, CalendarCheck, ClipboardCheck, ClipboardList, Download, FolderPlus, LayoutList, Library, ListChecks, MessagesSquare, NotebookPen, PenLine, Settings2, SlidersHorizontal, Upload, Users, Video } from "lucide-react";
+import { Award, CalendarCheck, ClipboardCheck, ClipboardList, Download, FolderPlus, LayoutList, Library, ListChecks, MessagesSquare, NotebookPen, PenLine, Settings2, SlidersHorizontal, Upload, Users, UsersRound, Video } from "lucide-react";
 import Link from "next/link";
 import { addSection, updateCourseSettings } from "@/app/actions/instructor";
 import { ActionForm } from "@/components/action-form";
@@ -8,6 +8,8 @@ import { UnenrolButton } from "@/components/client/unenrol-button";
 import { CourseHero } from "@/components/course/course-hero";
 import { Discussions } from "@/components/course/discussions";
 import { GradebookTable } from "@/components/course/gradebook-table";
+import { GroupFilter } from "@/components/course/group-filter";
+import { groupChoices, groupMemberIds } from "@/lib/data/groups";
 import { CourseOutline } from "@/components/course/outline";
 import { Badge, Avatar, buttonClass, Card, Empty, Field, Input, Table, Textarea, Select } from "@/components/ui";
 import { courseForInstructor, courseStaffRole } from "@/lib/access";
@@ -25,8 +27,11 @@ import { jitsiLink } from "@/lib/live";
 import { ACCEPT_ATTR } from "@/lib/uploads";
 import { routeIds } from "@/lib/route-ids";
 
-export default async function InstructorCoursePage({ params }: PageProps<"/instructor/courses/[courseId]">) {
+export default async function InstructorCoursePage({ params, searchParams }: PageProps<"/instructor/courses/[courseId]">) {
   const { courseId } = routeIds(await params);
+  // Gradebook filtered by group (4.8): ?group=<id>.
+  const groupParam = (await searchParams).group;
+  const groupFilter = typeof groupParam === "string" && /^[0-9a-f-]{36}$/i.test(groupParam) ? groupParam : null;
   const user = await requireInstructor();
   const course = await courseForInstructor(user, courseId, "course.view");
   // Teaching assistants can view, grade and moderate, but not change the course.
@@ -39,14 +44,17 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
   const canEditGrades = user.role === "admin" || staffCan(myRole, "grade.edit");
   const canViewGrades = user.role === "admin" || staffCan(myRole, "grade.view");
   const now = requestTime();
-  const [outline, sections, participants, book, live, staff] = await Promise.all([
+  const [outline, sections, participants, fullBook, live, staff, groupOptions, filterMembers] = await Promise.all([
     courseOutline(course.id),
     listSections(course.id),
     courseParticipants(course.id),
     gradebook(course.id, { audience: "staff" }),
     db.query.liveSessions.findMany({ where: (l, { eq }) => eq(l.courseId, course.id) }),
     courseStaffList(course.id),
+    groupChoices(course.id),
+    groupFilter ? groupMemberIds(course.id, groupFilter) : null,
   ]);
+  const book = filterMembers ? { ...fullBook, rows: fullBook.rows.filter((r) => filterMembers.has(r.student.id)) } : fullBook;
   const liveLinks = Object.fromEntries(live.map((l) => [l.id, jitsiLink(l, user.name, now)]).filter(([, v]) => v)) as Record<string, string>;
   const label = (Icon: typeof Users, text: string, n?: number) => (
     <>
@@ -74,6 +82,9 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
             )}
             <Link href={`/instructor/courses/${course.id}/bank`} className={buttonClass("secondary")}>
               <Library className="size-4" /> Question bank
+            </Link>
+            <Link href={`/instructor/courses/${course.id}/groups`} className={buttonClass("secondary")}>
+              <UsersRound className="size-4" /> Groups
             </Link>
             {canManage && (
               <Link href={`/instructor/courses/${course.id}/access`} className={buttonClass("secondary")}>
@@ -220,6 +231,12 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
                   </span>
                 }
               >
+                <GroupFilter
+                  groups={groupOptions.groups}
+                  current={filterMembers ? groupFilter : null}
+                  href={(id) => (id ? `/instructor/courses/${course.id}?group=${id}#gradebook` : `/instructor/courses/${course.id}#gradebook`)}
+                  label="Filter the gradebook by group"
+                />
                 <GradebookTable book={book} />
               </Card>
             ),

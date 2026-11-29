@@ -11,6 +11,7 @@ import { rateLimit } from "@/lib/auth/throttle";
 import { firstIssue, type FormState } from "@/lib/form";
 import { studentItemAccess } from "@/lib/data/availability";
 import { assignmentWindow } from "@/lib/grading";
+import { submitForGroup } from "@/lib/group-work";
 import { notifyUser } from "@/lib/notify";
 import { attemptEndsAt, buildLayout, chooseQuestions, finalizeAttempt, finalizeExpiredAttempts, isAttemptOpen } from "@/lib/quiz-engine";
 import { checkUploads } from "@/lib/uploads";
@@ -103,6 +104,22 @@ export async function submitAssignment(_: FormState, formData: FormData): Promis
   if ("error" in uploads) return { error: uploads.error };
   const text = parsed.data.text || null;
   const max = assignment.maxFiles;
+
+  // Group assignment (4.8): one submission per group, handed in by any current member.
+  if (assignment.groupSetId) {
+    const res = await submitForGroup(user, assignment, { text, keep: keepParsed.data, uploads });
+    if ("error" in res) return { error: res.error };
+    if (res.first) {
+      await notifyUser(course.instructorId, {
+        title: `${course.code}: new group submission`,
+        body: `${res.groupName} (by ${user.name}) · ${assignment.title}${window.late ? " (late)" : ""}`,
+        link: `/instructor/assignments/${assignment.id}`,
+      });
+    }
+    refresh();
+    const what = res.first ? `Submitted for ${res.groupName}.` : `Group submission updated: version ${res.versionNumber} saved.`;
+    return { success: window.late ? `${what} (late)` : what };
+  }
 
   let result: { first: boolean; versionNumber: number } | { error: string };
   try {

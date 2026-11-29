@@ -7,18 +7,37 @@ import { Markdown } from "@/components/markdown";
 import { Avatar, Badge, buttonClass, Card, Field, Input, PageHeader, StatTile, Textarea } from "@/components/ui";
 import { requireInstructor } from "@/lib/auth/dal";
 import { getAssignmentForInstructor } from "@/lib/data/assessments";
+import { groupChoices, groupGradingView, groupMemberIds } from "@/lib/data/groups";
+import { GroupFilter } from "@/components/course/group-filter";
+import { GroupGrading } from "@/components/course/group-grading";
 import { formatDateTime, formatPercent } from "@/lib/format";
 import { ACCEPT_ATTR } from "@/lib/uploads";
 import { routeIds } from "@/lib/route-ids";
 
-export default async function GradeAssignmentPage({ params }: PageProps<"/instructor/assignments/[assignmentId]">) {
+export default async function GradeAssignmentPage({ params, searchParams }: PageProps<"/instructor/assignments/[assignmentId]">) {
   const { assignmentId } = routeIds(await params);
   const user = await requireInstructor();
-  const { course, assignment, rows } = await getAssignmentForInstructor(user, assignmentId);
+  const { course, assignment, rows: allRows } = await getAssignmentForInstructor(user, assignmentId);
+  // Filter by group (4.8): ?group=<id> (a group of this course).
+  const groupParam = (await searchParams).group;
+  const groupFilter = typeof groupParam === "string" && /^[0-9a-f-]{36}$/i.test(groupParam) ? groupParam : null;
+  const [choices, filterMembers, groupView] = await Promise.all([
+    groupChoices(course.id),
+    groupFilter ? groupMemberIds(course.id, groupFilter) : null,
+    assignment.groupSetId ? groupGradingView({ id: assignment.id, courseId: course.id, groupSetId: assignment.groupSetId }) : null,
+  ]);
+  // A group assignment filters by its own set's groups; an individual one by any group of the course.
+  const filterGroups = assignment.groupSetId ? choices.groups.filter((g) => g.setId === assignment.groupSetId) : choices.groups;
+  const activeFilter = filterMembers && filterGroups.some((g) => g.id === groupFilter) ? groupFilter : null;
+  const rows = activeFilter && filterMembers ? allRows.filter((r) => filterMembers.has(r.studentId)) : allRows;
+  const groupsShown = groupView ? groupView.groups.filter((g) => !activeFilter || g.id === activeFilter) : [];
+  const setName = assignment.groupSetId ? choices.sets.find((s) => s.id === assignment.groupSetId)?.name : null;
+
   const submitted = rows.filter((r) => r.submissionId);
   const graded = submitted.filter((r) => r.grade != null);
   // Open only the first ungraded submission: the instructor lands where grading should continue.
   const nextToGrade = rows.find((r) => r.submissionId && r.grade == null)?.studentId;
+  const nextGroup = groupsShown.find((g) => g.submission && g.submission.grade == null)?.id;
   const avg = graded.length ? (graded.reduce((s, r) => s + (r.grade ?? 0), 0) / graded.length / assignment.maxPoints) * 100 : null;
 
   return (
@@ -27,7 +46,7 @@ export default async function GradeAssignmentPage({ params }: PageProps<"/instru
         breadcrumbs={[{ label: "My courses", href: "/instructor/courses" }, { label: course.code, href: `/instructor/courses/${course.id}` }, { label: assignment.title }]}
         eyebrow="Assignment"
         title={assignment.title}
-        subtitle={`Due ${formatDateTime(assignment.dueAt)} · ${assignment.maxPoints} points · late window ${assignment.lateDays} day(s) · up to ${assignment.maxFiles} file(s) per submission`}
+        subtitle={`Due ${formatDateTime(assignment.dueAt)} · ${assignment.maxPoints} points · late window ${assignment.lateDays} day(s) · up to ${assignment.maxFiles} file(s) per submission${setName ? ` · group submission (${setName})` : ""}`}
         action={
           <div className="flex flex-wrap gap-2">
             {submitted.length > 0 && (
@@ -49,8 +68,25 @@ export default async function GradeAssignmentPage({ params }: PageProps<"/instru
 
       <div className="grid gap-6 xl:grid-cols-[1fr_24rem] [&>*]:min-w-0">
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold text-muted">Submissions</h2>
-          {rows.map((r) => {
+          <h2 className="text-sm font-semibold text-muted">{groupView ? "Group submissions" : "Submissions"}</h2>
+          <GroupFilter
+            groups={filterGroups}
+            current={activeFilter}
+            href={(id) => (id ? `/instructor/assignments/${assignment.id}?group=${id}` : `/instructor/assignments/${assignment.id}`)}
+            label="Filter submissions by group"
+          />
+          {groupView && (
+            <>
+              <GroupGrading groups={groupsShown} maxPoints={assignment.maxPoints} dueAt={assignment.dueAt} openGroupId={nextGroup} />
+              {!activeFilter && groupView.ungrouped.length > 0 && (
+                <p className="rounded-xl border border-border bg-surface-2 p-3 text-sm text-muted">
+                  Not in any group of {setName ?? "this set"} (can&apos;t submit): {groupView.ungrouped.map((s) => s.name).join(", ")}.{" "}
+                  <Link href={`/instructor/courses/${course.id}/groups`} className="text-accent hover:underline">Manage groups</Link>
+                </p>
+              )}
+            </>
+          )}
+          {!groupView && rows.map((r) => {
             const late = r.submittedAt && r.submittedAt > assignment.dueAt;
             return (
               <details key={r.studentId} className="group rounded-2xl border border-border bg-surface shadow-card" open={r.studentId === nextToGrade}>
