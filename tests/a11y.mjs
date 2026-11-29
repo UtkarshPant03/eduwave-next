@@ -1,28 +1,35 @@
 /**
  * Automated accessibility scan with axe-core (the engine behind most a11y browser
  * extensions) over every main page, for all three roles, in light AND dark theme.
- * Checks WCAG 2.1 A/AA rules: colour contrast, labels, names, landmarks, ARIA, etc.
+ * Checks WCAG 2.0/2.1/2.2 A/AA rules: colour contrast, labels, names, landmarks, ARIA,
+ * target size, etc. The pages whose layout changes on phones are also scanned at 360 px.
  *
  * Fails on "serious" or "critical" findings; "moderate"/"minor" ones are listed only.
  * Automated tools find roughly a third of accessibility problems: also test with a
  * keyboard only, and with a screen reader (NVDA is free on Windows).
+ *
+ * After the axe scans, tests/a11y-extra.mjs runs the checks axe doesn't do (reflow with
+ * text spacing and a Hindi pseudo-locale, focus-ring clipping, focus obscured when zoomed,
+ * reduced motion). A11Y_EXTRA=0 skips them.
  *
  *   npm run build && npm start -- -p 3100     (seeded database)
  *   npm run test:a11y
  */
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
+import { runExtraChecks } from "./a11y-extra.mjs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3100";
 const AXE = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 const FAIL_ON = new Set(["serious", "critical"]);
+const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? "msedge", headless: true });
 const findings = new Map(); // rule id → { impact, help, pages: Set, samples: Map }
 
-async function context(theme) {
+async function context(theme, width = 1366) {
   // Reduced motion: entrance animations would otherwise be caught mid-fade (false contrast errors).
-  return browser.newContext({ viewport: { width: 1366, height: 900 }, colorScheme: theme, reducedMotion: "reduce" });
+  return browser.newContext({ viewport: { width, height: width < 640 ? 800 : 900 }, colorScheme: theme, reducedMotion: "reduce" });
 }
 async function signIn(page, id) {
   await page.goto(`${BASE}/login`);
@@ -37,12 +44,11 @@ async function scan(page, path, theme, tab) {
   // Inactive tab panels aren't rendered visibly, so tabs with their own content are opened first.
   if (tab) await page.getByRole("tab", { name: new RegExp(tab) }).click();
   await page.addScriptTag({ path: AXE });
-  const result = await page.evaluate(() =>
-    axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }),
-  );
+  const result = await page.evaluate((values) => axe.run(document, { runOnly: { type: "tag", values } }), TAGS);
+  const width = page.viewportSize()?.width ?? 1366;
   for (const v of result.violations) {
     const f = findings.get(v.id) ?? { impact: v.impact, help: v.help, pages: new Set(), samples: new Map() };
-    f.pages.add(`${path}${tab ? ` [${tab}]` : ""} (${theme})`);
+    f.pages.add(`${path}${tab ? ` [${tab}]` : ""} (${theme}${width < 640 ? `, ${width}px` : ""})`);
     // Keep each distinct problem once (e.g. each colour pair), so one rule can't hide several causes.
     for (const n of v.nodes) {
       const why = (n.failureSummary ?? "").split("\n")[1]?.trim() ?? "";
@@ -110,7 +116,15 @@ for (const theme of ["light", "dark"]) {
   const sQuiz4 = await hrefOf(stu, "/student/quizzes/", "Quiz 4");
   for (const p of [sQuiz3, `${sQuiz3}?attempt=1`, sQuiz4]) await scan(stu, p, theme);
   await stu.context().close();
+
+  // Phone width (DESIGN_PLAN.md §7 "scoped matrix"): only the pages whose layout changes on phones.
+  const phone = await (await context(theme, 360)).newPage();
+  await signIn(phone, "24CS1001");
+  for (const p of ["/student", sCourse, sLab, sQuiz, "/student/grades", "/student/calendar"]) await scan(phone, p, theme);
+  await phone.context().close();
 }
+
+const extra = process.env.A11Y_EXTRA === "0" ? { failures: 0 } : await runExtraChecks(browser, BASE);
 await browser.close();
 
 let blocking = 0;
@@ -122,5 +136,5 @@ for (const [id, f] of [...findings].sort((a, b) => order[a[1].impact] - order[b[
   for (const sample of [...f.samples.values()].slice(0, 15)) console.log(`      - ${sample}`);
   console.log(`      on ${f.pages.size} page(s): ${[...f.pages].slice(0, 4).join(", ")}${f.pages.size > 4 ? ", …" : ""}`);
 }
-console.log(findings.size ? `\n${blocking} blocking rule(s), ${findings.size - blocking} advisory` : "\nNo WCAG 2.1 A/AA violations found.");
-process.exit(blocking ? 1 : 0);
+console.log(findings.size ? `\n${blocking} blocking rule(s), ${findings.size - blocking} advisory` : "\nNo WCAG 2.2 A/AA violations found by axe.");
+process.exit(blocking || extra.failures ? 1 : 0);

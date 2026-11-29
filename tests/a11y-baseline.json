@@ -1,0 +1,3 @@
+{
+  "$comment": "Known findings of tests/a11y-extra.mjs on the UI before the redesign (key -> reason). New findings fail; fixed ones are reported so they can be removed."
+}
