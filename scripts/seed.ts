@@ -465,6 +465,89 @@ async function main() {
       { courseId: ds.id, itemId: q1.id, itemKind: "quiz" as const },
     ]);
 
+    // Groups (4.8): SAMPLE data. CS201 "Lab teams" made from the course's students (4 teams of
+    // 3 in roll-number order), and one group assignment: Lab team 1 handed in two versions (by
+    // two members) and was graded, with one member's grade set individually with a reason;
+    // Lab team 2 has handed in and awaits grading. Due in 6 days, so teams that haven't
+    // submitted don't count as missing yet. Order matters: versions before grades (database rule).
+    const [labTeams] = await tx.insert(schema.groupSets).values({ courseId: ds.id, name: "Lab teams" }).returning();
+    const teamRows = await tx
+      .insert(schema.courseGroups)
+      .values([1, 2, 3, 4].map((n) => ({ courseId: ds.id, groupSetId: labTeams.id, name: `Lab team ${n}` })))
+      .returning();
+    const team = (n: number) => teamRows.find((t) => t.name === `Lab team ${n}`)!;
+    await tx.insert(schema.groupMembers).values(students.map((s, i) => ({ groupId: team(Math.floor(i / 3) + 1).id, groupSetId: labTeams.id, courseId: ds.id, userId: s.id })));
+    const [lab3] = await tx
+      .insert(schema.assignments)
+      .values({
+        courseId: ds.id,
+        sectionId: sec[ds.id][2].id,
+        title: "Lab 3 (group): Stack-based expression evaluator",
+        instructions: "### Objective\nAs a lab team, evaluate postfix expressions with a stack and convert infix to postfix (shunting-yard).\n\n### Deliverables\n- Source code\n- A short note saying who did what\n\nOne submission per team: any member can hand in or update it.",
+        dueAt: at(6),
+        maxPoints: 20,
+        lateDays: 1,
+        maxFiles: 2,
+        gradeCategoryId: labsCat.id,
+        groupSetId: labTeams.id,
+      })
+      .returning();
+    const lab3Versions = async (n: number, versions: { by: number; text: string; at: Date; file?: string }[]) => {
+      const [gs] = await tx.insert(schema.groupSubmissions).values({ assignmentId: lab3.id, groupId: team(n).id }).returning();
+      let last: { text: string; at: Date; fileId: string | null } = { text: "", at: new Date(), fileId: null };
+      for (const [i, v] of versions.entries()) {
+        const [row] = await tx
+          .insert(schema.submissionVersions)
+          .values({ groupSubmissionId: gs.id, versionNumber: i + 1, text: v.text, submittedAt: v.at, submittedBy: students[v.by].id })
+          .returning();
+        let fileId: string | null = null;
+        if (v.file) {
+          const [f] = await tx
+            .insert(schema.files)
+            .values({ courseId: ds.id, uploaderId: students[v.by].id, name: v.file, mimeType: "text/plain", ...sized(Buffer.from("// Postfix evaluator (C++), sample team code\n#include <stack>\n")) })
+            .returning({ id: schema.files.id });
+          await tx.insert(schema.submissionFiles).values({ versionId: row.id, fileId: f.id, position: 0 });
+          fileId = f.id;
+        }
+        last = { text: v.text, at: v.at, fileId };
+      }
+      // Each member's own row mirrors the latest version and will carry their grade.
+      const members = students.slice((n - 1) * 3, n * 3);
+      const rows = await tx
+        .insert(schema.submissions)
+        .values(members.map((s) => ({ assignmentId: lab3.id, studentId: s.id, groupSubmissionId: gs.id, text: last.text, fileId: last.fileId, submittedAt: last.at })))
+        .returning();
+      return { gs, rows };
+    };
+    const team1 = await lab3Versions(1, [
+      { by: 1, text: "Draft: postfix evaluation works; infix conversion still to do.", at: at(-3, 18, 0) },
+      { by: 0, text: "Final: postfix evaluation and shunting-yard conversion. Ananya wrote the parser, Arjun the evaluator, Diya the tests.", at: at(-2, 20, 0), file: "evaluator.txt" },
+    ]);
+    await lab3Versions(2, [{ by: 3, text: "Postfix evaluator with error handling for malformed input.", at: at(-1, 17, 30) }]);
+    // Grade Lab team 1: the group's grade for every member, each change in the grade history ...
+    const groupFeedback = "Correct evaluator and clean conversion. Add tests for unary minus.";
+    const gradedAt = new Date(now - DAY);
+    await tx.update(schema.groupSubmissions).set({ grade: 16, feedback: groupFeedback, gradedAt, gradedBy: meera.id }).where(eq(schema.groupSubmissions.id, team1.gs.id));
+    for (const r of team1.rows) {
+      await tx.update(schema.submissions).set({ grade: 16, feedback: groupFeedback, gradedAt, gradedBy: meera.id }).where(eq(schema.submissions.id, r.id));
+      await tx.insert(schema.gradeEvents).values({ submissionId: r.id, graderId: meera.id, oldGrade: null, newGrade: 16, feedbackChanged: true, createdAt: gradedAt });
+    }
+    // ... and one member's grade set individually, with the reason kept in the history.
+    const diya = team1.rows.find((r) => r.studentId === students[2].id)!;
+    await tx
+      .update(schema.submissions)
+      .set({ grade: 12, feedback: "Sample data: individual grade.", individualGrade: true, gradedAt: new Date(now - DAY + 3_600_000), gradedBy: meera.id })
+      .where(eq(schema.submissions.id, diya.id));
+    await tx.insert(schema.gradeEvents).values({
+      submissionId: diya.id,
+      graderId: meera.id,
+      oldGrade: 16,
+      newGrade: 12,
+      feedbackChanged: true,
+      reason: "Sample data: the team's note says this member joined the work late and wrote only the tests.",
+      createdAt: new Date(now - DAY + 3_600_000),
+    });
+
     // Discussions.
     const [ann] = await tx
       .insert(schema.threads)
@@ -491,7 +574,7 @@ async function main() {
     );
   });
 
-  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria), live classes and discussions.");
+  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade), live classes and discussions.");
 }
 
 main()
