@@ -2,6 +2,50 @@
 
 ## 4.6.0 (unreleased)
 
+### Redesign: "Bright Notebook", phases 1b and 2 (2026-11-29, branch `p3-design`, not yet in QA)
+
+Visual redesign only: no database migration, and no change to Server Actions, permissions or the rules for what a student may see or do. New read-only queries feed the dashboard (below). `DESIGN_SYSTEM.md` describes what is built.
+
+**Student dashboard**
+- A greeting row with the date, the term and a factual summary ("One assignment is still open for late submission, and 3 deadlines fall in the next 7 days.").
+- **Up next** shows one item with one primary button, ranked: overdue work whose late window is still open, then work due within 48 hours, then a quiz opening within 24 hours, then "Continue where you left off", then the next deadline. When a deadline leads, a second row offers **Continue where you left off** (course, week and the next item).
+- **Coming up** is now the only deadline list: the next 7 days grouped by day ("Tomorrow", "Tue, 1 Dec"), with live classes, quiz openings and deadlines, the course code on every row, relative times that always say the direction ("in 16 hours") next to the absolute time, a warning badge only within 72 hours, and without the item already shown in Up next.
+- **Recent feedback**: the latest graded assignment with its score and the grader's comment at reading size (the same grade and comment the assignment page already shows the student).
+- The latest **announcement**, and **My courses** (below).
+- Removed from the dashboard: the four number tiles, the study timer and the task list. The timer and the task list are unchanged on a new **Focus timer and tasks** page (`/student/tools`, in the sidebar under Tools and in the phone More sheet).
+- "Continue where you left off" points to the course the student last worked in (ticked an item, submitted, or started a quiz), at the first item they can still act on: a material, a live class until two hours after its start, an assignment while its late window is open, or a quiz before its deadline. Missed work never pins it to an old week.
+
+**Course cards and course page**
+- Course cards have a tinted header with the code chip, credits and the course's pattern (a second, non-colour identity cue: wave, dots, zigzag, diagonal, circles, grid, chevron, plus), an honest progress label ("3 of 11 activities done", "Not started") under a bar in the course colour, and a separate "Continue · Week 4" or "Start · Week 1" link.
+- The course hero uses the course tint and pattern, the title as a 2 rem H1, then staff and term. Students get a progress card ("3 of 11 activities done", the percentage as small text) with one primary **Continue · Week N** button. Continue opens the Content tab and the item's week, scrolls to the item (instantly under reduced motion), moves focus to it and outlines it briefly. The small progress ring is gone.
+- The outline opens the current week (the one holding the next item) with a "This week" badge, a raised card and its number chip in the course colour; other weeks are collapsed to "1 of 2" with small segments. Rows are at least 64 px, with a status badge and the detail on the meta line ("Late window open" + "late submissions until ..."; "Opens in 2 days" + "opens ..."). Rows round their own corners (cards don't clip focus rings) and use the inset focus ring. On phones the status moves under the title and the tick stays on the right.
+- Right rail: **Due in this course** (with directional relative times), the latest announcement, and **Grade so far (provisional)** as a pill ("O 90%") with "View grades".
+- The "Mark as done" tick is a 24 px box inside a 44 px target; ticking fills it with the course colour and draws the check in 160 ms (no motion under reduced motion). The week's count updates when the page refreshes after the save.
+
+**Navigation (phones)**
+- Students get a bottom tab bar below 1024 px: Home, Courses, Calendar, Grades and More, 56 px targets with labels always visible. The active tab has a 3 px primary bar, a filled icon, bold text and `aria-current="page"`. **More** opens a sheet (a native modal dialog) with the course catalogue, Focus timer and tasks, Whiteboards, the AI tutor when enabled, Profile & security, the theme and Sign out. On short or zoomed screens (under 500 px tall) the bar sits at the end of the page instead of covering it. Staff keep the menu drawer.
+
+**Type, radius and tints (phase 1b)**
+- Type in rem: 13 px is the smallest running text (`text-xs` was 12 px), 12.5 px only for badges, code chips, tab labels and counts (`text-floor`); the 12 sites at 10-11 px are gone; H1 2 rem (1.625 on phones), section headings 1.375 rem; no negative letter-spacing; extra line height for Devanagari text in content.
+- Radius by meaning: `rounded-control` 10 px, `rounded-card` 14 px, `rounded-chip` 4 px, `rounded-sheet` 20 px; all 128 old `rounded-lg/xl/2xl` uses were converted and the old overrides removed.
+- Status alpha fills (`bg-success/10`, `border-danger/50`, ...) became tint/ink pairs with tested contrast.
+- `Card` gets an `emphasis` option (raised); `Empty` has a solid border on the surface; initials avatars use six quiet tints chosen from the user id (never a course colour).
+- `lint:design` now also fails on the old radius names, text under 12.5 px, negative tracking and alpha status fills.
+- JavaScript scrolling (quiz builder, AI tutor, Continue) respects reduced motion (`lib/motion.ts`).
+
+**Tests**
+- New `tests/unit/design.test.ts` (Up next ranking, Coming up grouping and de-duplication, Continue's next item); `tokens.test.ts` also checks the avatar ramp and that every course has a pattern. `test:unit`: 91 checks.
+- `test:e2e` step "marking material done updates progress" now reads the hero's "N of M activities done" and the "Course progress" bar (`aria-valuenow`) instead of the removed ring's "Course progress: N%" name. Still 42 checks, 42 passed on a fresh seed.
+- `test:a11y` (axe WCAG 2.2 AA in both themes, 360 px student pages, reflow/focus/motion checks): 0 violations, 0 failing extra checks, 2 advisory notes (the sign-in "Show password" button at 683 x 384 and 320 x 256), on a fresh seed. A transient axe finding during an earlier run (the loading skeleton's `aria-label` on a plain `div`) was fixed with `role="status"`.
+
+**Limitations**
+- The phone course tabs wrap into two rows of two at 360 px instead of one 4-segment row with abbreviated labels.
+- The bottom bar's large-font behaviour (labels in the More sheet at Android font scale 2.0) is not built; labels wrap instead.
+- The More sheet has no "Notifications" entry (the bell in the app bar remains); there are no per-type notification controls.
+- Collapsed weeks show "1 of 2" but not the plan's one-line score summary ("Quiz 1 · 4/5").
+- Up next and the course cards don't show points; the week's count updates after the server refresh, not instantly.
+- Not checked by hand: NVDA/TalkBack, Windows Contrast themes, 200%/400% zoom and Android font scaling beyond what `test:a11y` automates. `test:stability`, `test:security`, `test:institution`, `test:attendance` and the question-bank suites were not re-run on this branch.
+
 ### Redesign: "Bright Notebook", phases 0, 0.5 and 1a (2026-11-29, branch `p3-design`, not yet in QA)
 
 A visual redesign only: no database migration, and no change to Server Actions, permissions or what data a page loads, except the read-only late-window list on the student dashboard (below). The design system is documented in `DESIGN_SYSTEM.md`.

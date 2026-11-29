@@ -193,7 +193,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | ID | Feature | Tier | Status | Acceptance criteria |
 |---|---|---|---|---|
 | SCH-01 | Calendar (month view) | Standard | ✅ | Deadlines and live classes across all courses; done items marked. |
-| SCH-02 | Upcoming deadlines list | Core | ✅ | Next 14 days on the dashboard, urgency highlighted. |
+| SCH-02 | Upcoming deadlines list | Core | ✅ | Next 14 days on the dashboard, urgency highlighted. Since 4.6 (redesign, in progress): "Up next" shows the most urgent item (late window open, due within 48 h, opening within 24 h, else Continue where you left off) and "Coming up" lists the next 7 days by day without repeating it; the calendar has the rest. |
 | SCH-03 | Live classes (Jitsi) | Standard | ✅ | Unguessable room names; join opens 15 min before start; students notified. |
 | SCH-04 | iCal export / subscribe | Advanced | ⬜ | Per-user secret feed URL. |
 | SCH-05 | Attendance | Advanced | ✅ | Staff mark present/late/absent/excused per class (optionally per section); percentages and CSV; optional per-course minimum (none by default); student correction requests approved by instructors; every change kept in history. |
@@ -203,7 +203,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | ID | Feature | Tier | Status | Acceptance criteria |
 |---|---|---|---|---|
 | TOOL-01 | Personal to-do list with due dates | Standard | ✅ | Optimistic UI updates. |
-| TOOL-02 | Study timer (Pomodoro) | Standard | ✅ | Runs client-side; respects reduced motion. |
+| TOOL-02 | Study timer (Pomodoro) | Standard | ✅ | Runs client-side; respects reduced motion. Since 4.6 (redesign): on the student's "Focus timer and tasks" page with the task list, no longer on the dashboard. |
 | TOOL-03 | Whiteboards (autosave, share read-only with a course) | Advanced | ✅ | Self-hosted assets (works offline / on campus LAN). |
 | TOOL-04 | AI tutor (local open model) | Advanced | ✅ | Streams replies; hints over answers; rate-limited; hidden if not configured; no student data sent to third parties. |
 | TOOL-05 | Course search / command palette (Ctrl+K) | Standard | ✅ | Only shows courses the user can access. |
@@ -218,7 +218,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | UI-04 | Toasts & inline form errors | Standard | ✅ | Form input kept when validation fails. |
 | UI-05 | Accessibility basics | Core | ✅ | Labels on every input, keyboard reachable controls, visible focus, ARIA on custom widgets, colour never the only signal. An automated axe-core scan of every main page (light **and** dark theme) finds no WCAG 2.1 A/AA violations. Since 4.5: the scan uses WCAG 2.2 AA too and covers the main student pages at 360 px; extra automated checks for reflow with text spacing, clipped focus rings, focus hidden when zoomed and reduced motion; every colour pairing is contrast-tested in both themes (`docs/DESIGN_SYSTEM.md`). |
 | UI-06 | Charts with accessible fallbacks | Standard | ✅ | Every chart has a table view or text equivalent. |
-| UI-07 | Breadcrumbs & clear navigation | Standard | ✅ | |
+| UI-07 | Breadcrumbs & clear navigation | Standard | ✅ | Since 4.6 (redesign): students get a bottom tab bar on phones (Home, Courses, Calendar, Grades, More) with a clear active state; Continue links jump to the next item in a course. |
 | UI-08 | Internationalisation (Hindi/regional languages) | Advanced | ⬜ | |
 | UI-09 | Installable PWA / offline reading | Advanced | ⬜ | |
 | UI-10 | Friendly error and not-found pages | Core | ✅ | Unexpected errors show a page with *Try again* and a reference code, never stack traces or SQL. A malformed ID in a URL gives *not found*, not a server error. |
@@ -336,6 +336,7 @@ Add a row whenever a feature's status changes. Newest first.
 
 | Date | Version | Change | Feature IDs |
 |---|---|---|---|
+| 2026-11-29 | 4.6 (in progress) | Redesign phases 1b-2: type scale in rem (13 px floor for text, 12.5 px for badges), semantic radius, tint/ink status colours; student dashboard with Up next, Coming up (7 days, the only deadline list), Recent feedback and Continue; course cards and hero with course patterns and honest progress; outline with the current week open; phone bottom tab bar with a More sheet; focus timer and tasks moved to a Tools page (see docs/CHANGELOG.md, docs/DESIGN_SYSTEM.md) | SCH-02, TOOL-02, UI-01, UI-05, UI-07 |
 | 2026-11-29 | 4.6 (in progress) | Redesign "Bright Notebook", phases 0-1a: new colour tokens with dark-mode-safe text on fills, theme-aware course colours with colour-vision remapping, status pills with icons, WCAG 2.2 AA plus reflow/focus/motion checks, late-window work on the student dashboard, phone tabs and agenda fixes (see docs/CHANGELOG.md, docs/DESIGN_SYSTEM.md) | UI-01, UI-05 |
 | 2026-11-28 | 4.5 | Assignments: several files per submission, submission versions, feedback files, download all as ZIP. Built, in QA (see docs/CHANGELOG.md) | ASG-14..17 |
 | 2026-11-28 | 4.4 | Question bank (categories, tags, department sharing by copy), question types and points, random slots, open date, multiple attempts with grading method. Built, in QA (see docs/CHANGELOG.md) | QZ-11, QZ-12, QZ-15 |

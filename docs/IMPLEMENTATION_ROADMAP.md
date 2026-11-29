@@ -35,7 +35,8 @@ These can't be inferred and must not be invented. Work proceeds behind **configu
 
 | Item | Status |
 |---|---|
-| Phase 0 cheap defects, 0.5 accessibility baseline (WCAG 2.2 AA, reflow/focus/motion checks), 1a tokens and on-colour migration | **Built** on `p3-design`, 2026-11-29, not yet in QA (`CHANGELOG.md` 4.5.0, `DESIGN_SYSTEM.md`) |
+| Phase 0 cheap defects, 0.5 accessibility baseline (WCAG 2.2 AA, reflow/focus/motion checks), 1a tokens and on-colour migration | **Built** on `p3-design`, 2026-11-29, not yet in QA (`CHANGELOG.md` 4.6.0, `DESIGN_SYSTEM.md`) |
+| Phase 1b type scale, radius, tints; Phase 2 student dashboard, course page, course cards, phone navigation, completion tick | **Built** on `p3-design`, 2026-11-29, not yet in QA (`CHANGELOG.md` 4.6.0; limitations listed there) |
 | 1b type scale, radius, tints; 2 dashboard, course page, navigation; 3 quiz, assignment, grades, calendar; 4 sign-in, landing, instructor; 5 Calm setting (cookie), Save-Data | Planned |
 
 ## Phase 2: institutional foundation (next)

@@ -56,7 +56,8 @@ Roles: **A** admin · **I** instructor · **S** student. "Tests" names the suite
 | Catalogue and self-enrolment with key | S | `/student/catalog`, `enrolWithKey` | enrollments | e2e | **Verified** | Catalogue not paginated |
 | Enrol and unenrol by ID/email list | I | `enrolStudents` | enrollments | e2e (indirect) | **Implemented** | No enrolment of a whole section or batch (needs Phase 2) |
 | Completion: manual ticks; automatic on submission | S | `setCompletion`, `doneCount` | completions | e2e, db | **Verified** | No completion conditions, restrictions or prerequisites |
-| Course progress indicators | S | dashboards, course hero | — | e2e | **Verified** | — |
+| Course progress indicators | S | dashboards, course hero | — | e2e | **Verified** | 4.6 redesign (not yet in QA): stated as a count ("3 of 11 activities done") with a course-coloured bar on cards and the hero; the ring is gone |
+| Continue where you left off; dashboard Up next / Coming up | S | `lib/next-item.ts`, `lib/up-next.ts`, `/student`, course hero, course cards | read-only (completions, submissions, attempts) | unit (`design.test.ts`); e2e and a11y pages | **Implemented** (4.6 redesign, not yet in QA) | Points not shown; the week count updates after the server refresh |
 | Course categories, formats, duplication, import | — | — | — | — | **Missing** | Optional |
 
 ## Assignments
@@ -135,7 +136,8 @@ Roles: **A** admin · **I** instructor · **S** student. "Tests" names the suite
 | Design system: tokens, primitives, WCAG AA in light and dark | **Verified** (a11y) | Some one-off page classes; the settings colour swatches still use a gradient (fixed in Phase 0) |
 | Responsive layouts; phone calendar | **Verified** (no overflow at 390 px on sampled pages) | Tablet not explicitly checked |
 | Loading, error and not-found states per role | **Verified** | — |
-| Command palette, theme toggle, study timer, to-do list | **Implemented** | — |
+| Command palette, theme toggle, study timer, to-do list | **Implemented** | 4.6 redesign: the study timer and to-do list moved from the student dashboard to `/student/tools` (unchanged) |
+| Phone bottom tab bar and More sheet (students) | **Implemented** (4.6 redesign, not yet in QA) | Scanned by `test:a11y` at 360 px; no icon-only mode at large font scales; no Notifications entry |
 | Production configuration validation and startup refusal | **Verified** (5 probes) | — |
 | CI (lint, typecheck, build, audit, PostgreSQL integrity, browser suites) | **Verified** (green on `ea1b9b3`) | — |
 | Unit tests for pure logic (grading, quiz layout, CSV, env) | **Missing** | Logic is covered only indirectly by e2e (Phase 0/2) |
