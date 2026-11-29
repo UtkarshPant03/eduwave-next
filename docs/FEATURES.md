@@ -133,7 +133,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | ASG-06 | Grading view | Standard | ✅ | All enrolled students listed, incl. non-submitters; counts of submitted/to grade/graded; average. |
 | ASG-07 | Grading queue across courses | Standard | ✅ | Instructor dashboard lists oldest ungraded submissions first. |
 | ASG-08 | Submission privacy | Core | ✅ | A student can never read another student's submission or file (returns 404). |
-| ASG-09 | Rubric-based grading | Advanced | ⬜ | Criteria × levels; grade computed from rubric. |
+| ASG-09 | Rubric-based grading | Advanced | 🟡 built, in QA (4.9) | Criteria × levels; grade computed from rubric. Also marking guides (criteria with a maximum score). Grade = sum, scaled to the assignment's maximum if different (nearest whole point, halves up). Versioned: a used rubric is frozen and editing creates a new version, so grades keep theirs. Students see the rubric before submitting and their per-criterion results after release. Optional marking workflow (not marked → in marking → in review → ready for release → released): TAs move up to ready, instructors release (one or all ready), history kept; combined with the per-item grade release. Individual assignments only. |
 | ASG-10 | Plagiarism / similarity hints | Advanced | ⬜ | Compare text submissions within a course. |
 | ASG-11 | Peer review | Advanced | ⬜ | Anonymous allocation of 2–3 reviewers per submission. |
 | ASG-12 | Edit after publishing | Core | ✅ | Change title, instructions, dates, points, late window. Maximum can't drop below a grade already awarded; students notified when the deadline changes. |
@@ -337,6 +337,7 @@ Add a row whenever a feature's status changes. Newest first.
 
 | Date | Version | Change | Feature IDs |
 |---|---|---|---|
+| 2026-11-29 | 4.9 | Rubrics and marking guides (versioned, frozen once used, scaling to the assignment's maximum), per-criterion results, optional marking workflow with per-submission release and history. Built, in QA (see docs/CHANGELOG.md) | ASG-09 |
 | 2026-11-29 | 4.8 | Groups and group assignments: group sets, generate from sections or random split, one submission per group, individual grades with a reason, group filters, group conditions in restrict access. Built, in QA (see docs/CHANGELOG.md) | CRS-13, CRS-11 |
 | 2026-11-28 | 4.5 | Assignments: several files per submission, submission versions, feedback files, download all as ZIP. Built, in QA (see docs/CHANGELOG.md) | ASG-14..17 |
 | 2026-11-28 | 4.4 | Question bank (categories, tags, department sharing by copy), question types and points, random slots, open date, multiple attempts with grading method. Built, in QA (see docs/CHANGELOG.md) | QZ-11, QZ-12, QZ-15 |

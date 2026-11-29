@@ -1,5 +1,43 @@
 # Changelog
 
+## 4.9.0: Phase 4, rubrics, marking guides, marking workflow and release (2026-11-29, built, in QA)
+
+Nothing changes for existing assignments: none has a rubric, a marking guide or the marking workflow, every grade, feedback and grade-history row keeps its values, and students see exactly what they saw before.
+
+**Database (migration `0010_marking`, additive)**
+- New enums `marking_scheme_kind` (`rubric`, `guide`) and `marking_state` (`not_marked`, `in_marking`, `in_review`, `ready_for_release`, `released`). New tables `marking_schemes` (versioned; at most one current per assignment), `marking_criteria`, `marking_levels`, `marking_results` (one row per submission and criterion: chosen level or score, optional comment) and `marking_events` (append-only state history). New columns `assignments.marking_workflow` (default false), `submissions.marking_scheme_id` (the version the grade was marked with), `marking_state` (default `not_marked`), `marking_state_by`, `marking_state_at`.
+- **Rules in the database:** a scheme belongs to an assignment of the same course; criteria and levels are never updated, and none can be added to or removed from a scheme that has been used to mark work (or was retired); a scheme's identity never changes and it can only be retired once; a result's level belongs to its criterion, its criterion to its scheme, and its scheme is the one the submission is marked with (composite FKs); rubric results name a level, guide scores are between 0 and the criterion's maximum (whole or half points); rubrics, guides and the workflow can't be used on group assignments; a new submission starts "not marked"; states change only with the workflow on and must name who changed them; "ready for release" and "released" need a grade; "released" is reached only from "ready for release" and is final; every change is written to `marking_events` (append-only); the workflow can't be switched off while a graded submission is unreleased. Plan and rollback: `DATABASE.md`.
+
+**Staff**
+- New **Rubric and workflow** page per assignment (button on the grading page; `course.manage`): build a **rubric** (criteria, each with ordered levels: description + points) or a **marking guide** (criteria, each with a maximum score and description), reorder and remove criteria and levels, see the total and how grades will be scaled, preview what students see, and see every version with how many submissions were marked with it. Saving a scheme nobody has been marked with replaces it; saving one that has been used **creates a new version** (the old one is kept unchanged, so existing grades keep the version they were marked with). Removing a used scheme retires it. Changes are audited (`marking_changed`).
+- **Grading with a scheme:** with a rubric the grader picks one level per criterion; with a guide they enter a score per criterion (0..max, half points allowed); each criterion takes an optional comment, plus the overall feedback. Grade = the sum; **if the scheme's maximum differs from the assignment's maximum points, the sum is scaled proportionally and rounded to the nearest whole point, halves up** (stated on the page). Per-criterion results are stored and the grade change is written to `grade_events` in the same transaction, as before. The server refuses a level of another criterion, a criterion of another scheme, a scheme of another assignment, an out-of-range score, a missing criterion, a scheme changed meanwhile, and a resubmission meanwhile. Plain points can't be entered while the assignment has a scheme. Submissions marked with an older version show those results read-only.
+- **Marking workflow** (optional per assignment, off by default): each submission moves through Not marked → In marking → In review → Ready for release → Released. Graders with `grade.edit` (teaching assistants included) move submissions between the first four states; saving a grade starts marking automatically. **Releasing needs `course.manage`**: one submission at a time, or **Release N ready submissions** for the whole assignment. Every change is kept (who, from, to, when) and shown on the submission. The grading page shows how many submissions are in each state. Switching the workflow on keeps grades students could already see visible (those submissions are recorded as released, with history); switching it off is refused while a graded submission is unreleased.
+
+**Students**
+- The assignment page shows the **rubric or marking guide** (criteria, levels and points, and the scaling rule) before they submit.
+- After release they see their per-criterion results (chosen level or score, comments) with the grade and feedback.
+- **How the workflow combines with 4.6's per-item release:** a student sees a grade, its results, feedback and feedback files only if the item's grades are released **and** (the workflow is off **or** their own submission is released). Until then nothing about the mark leaves the server: the assignment page and its RSC payload, the gradebook (cell "unreleased", not counted, its override left out), course totals, completion and grade conditions, feedback-file downloads and notifications. Students are notified when their submission is released (only if the item's grades are released too; otherwise the 4.6 "grades released" notice covers it later).
+
+**Seed (CS201, sample data)**
+- **"Lab 1: Complexity report (rubric)"** (due 12 days ago, 20 points, "Labs (sample)"): a 3-criterion rubric worth 12 points (so grades are scaled to 20); all 12 students submitted, 8 are marked with the rubric (with grade-history rows), 4 are still to mark.
+- **"Lab 6: Graph traversal (marking workflow)"** (due 2 days ago, late window open for 3 more days): workflow on; six submissions: one released (Ananya, 17/20), one ready for release, one in review, one in marking, two not marked; the TA marked and moved them, the instructor released.
+- CS201 gains two assignment columns; students marked on Lab 1 (and Ananya on Lab 6) get new grades in the staff and student totals.
+
+**Other changes**
+- Feedback-file notifications are sent only when the student can see the feedback (item released, and submission released with the workflow on). The admin audit filter lists `groups_changed` and `marking_changed`.
+
+**Limitations**
+- Not verified as an upgrade of a seeded 0009 database, nor on PostgreSQL (QA). No browser suite for this feature yet (QA). Verified by unit tests, a from-scratch migrate + seed, a scripted check of the database rules on the seeded data (24 checks), a scripted browser smoke run (mark with a rubric, save a new version, bulk release, the student's rubric and results, an in-review grade absent from the page and the RSC payload), and by re-running `test:e2e` (42/42), `test:institution` (21/21), `test:security` (10/10) and `test:a11y` (0 violations; the new pages are not in its scan list) against this build.
+- Rubrics, marking guides and the workflow are for **individual** assignments only; group assignments keep 4.8 grading.
+- Per-criterion results show the latest marking only: re-marking replaces them (`grade_events` keeps every grade, not the per-criterion detail). Grading with plain points after a scheme was removed drops that submission's old results.
+- That the grade equals the scaled sum of the results is computed by the app in one transaction; the database doesn't check it. That only `course.manage` releases is an app check.
+- A released submission can't be "unreleased"; correcting a released mark is a new grade (the student sees it and is notified).
+- The staff gradebook and CSV export show grades whatever their workflow state (staff only).
+- Out of scope (spec): peer marking, blind/anonymous marking, moderation of multiple markers' grades.
+
+**Tests**
+- New `tests/unit/marking.test.ts` (11 tests: scheme maxima, scaling and halves-up rounding, crafted levels/criteria refused, guide score ranges, draft validation, workflow moves and capabilities, student visibility combining item release and workflow). `test:unit` goes from 116 to 127.
+
 ## 4.8.0: Phase 4, groups and group assignments (2026-11-29, built, in QA)
 
 Nothing changes for existing courses: every existing assignment stays individual, every submission, version, grade and grade-history row keeps its values, and no course has groups until its staff create them.
