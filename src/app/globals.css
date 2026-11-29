@@ -1,113 +1,243 @@
 @import "tailwindcss";
 
 /* ============================================================================
-   eduWave design system: restrained, institutional, consistent.
-   - One brand colour (navy) for primary actions and identity; one blue for links,
-     focus and selection. No gradients, glows or decorative motion.
-   - Every text/background pair meets WCAG 2.2 AA (4.5:1) in light AND dark theme;
-     the automated check is tests/a11y.mjs.
-   Components use the tokens via Tailwind (bg-surface, text-muted, border-border, ...).
+   eduWave design system: "Bright Notebook" (docs/DESIGN_SYSTEM.md).
+   Warm paper surfaces, one cobalt primary for actions, links and focus, a colour per
+   course, and status colours that always come with an icon and words.
+   - Every value below comes from src/lib/tokens.json; tests/unit/tokens.test.ts checks
+     the contrast of every pairing (4.5:1 text, 3:1 UI), the colour-vision distances,
+     and that this file uses exactly the token values. Change both together.
+   - Text on a filled colour uses its "on" token (text-on-primary, text-on-success, ...),
+     never text-white: the dark theme's fills are light. CI greps for violations
+     (scripts/check-on-colour.mjs).
+   Components use the tokens via Tailwind (bg-surface, text-muted, border-border-input, ...).
    Theme follows the OS; the toggle sets <html data-theme="light|dark">.
    ========================================================================== */
+
+/* tokens: light */
 :root {
   color-scheme: light;
-  --background: #f5f7fa;
+  --background: #f1efe9;
   --surface: #ffffff;
-  --surface-2: #eef2f6;
-  --foreground: #202b36;
-  --muted: #5a6878;
-  --border: #e0e6ec;
-  --border-strong: #c9d3dd;
-  --brand: #17324d; /* primary actions, logo, active navigation */
-  --accent: #315c7d; /* links, focus, selection, tints */
+  --surface-2: #f4f2ed;
+  --panel: #f4f2ed;
+  --foreground: #191c26;
+  --muted: #565a66;
+  --border: #e3e0d8;
+  --border-strong: #cbc7bc;
+  --border-input: #7d818b;
+  --brand: #2f4bd6; /* the primary: buttons, active navigation, progress */
+  --primary-hover: #2539b0;
+  --on-primary: #ffffff;
+  --primary-tint: #e9edff;
+  --primary-ink: #2539b0;
+  --accent: #2944c9; /* links (always underlined in running text) */
+  --ring: #2f4bd6;
+  --selection: #ccd5ff;
+  --sun: #ffcf3f; /* completed work and "today" only; never text, never the only cue */
+  --on-sun: #191c26;
+  --sun-ink: #6e4f00;
+  --track: #e6e3db;
+  --success: #18794a;
+  --on-success: #ffffff;
+  --success-tint: #d3f2da;
+  --success-ink: #136b40;
+  --warning: #8f5400;
+  --warning-tint: #ffe6bf;
+  --warning-ink: #7a4700;
+  --danger: #b4232f;
+  --on-danger: #ffffff;
+  --danger-tint: #ffdcd8;
+  --danger-ink: #a11f2a;
+  --primary: var(--brand);
   --accent-2: var(--accent);
-  --accent-foreground: #ffffff;
-  --danger: #a63d3d;
-  --success: #1f6b49;
-  --warning: #8a5a12;
-  --ring: rgb(49 92 125 / 0.35);
-  --shadow: 0 1px 2px rgb(16 24 40 / 0.05);
-  --shadow-lg: 0 4px 12px rgb(16 24 40 / 0.12);
-  /* chart roles (dataviz reference palette, validated) */
+  --accent-foreground: var(--on-primary);
+  /* Elevation: e1 cards, e2 current/hovered card, e3 menus and dialogs. */
+  --e1: 0 1px 2px rgb(25 28 38 / 0.06), 0 1px 1px rgb(25 28 38 / 0.04);
+  --e2: 0 6px 16px -4px rgb(25 28 38 / 0.12), 0 1px 2px rgb(25 28 38 / 0.06);
+  --e3: 0 16px 40px -12px rgb(25 28 38 / 0.28);
+  --shadow: var(--e1);
+  --shadow-lg: var(--e3);
+  /* chart roles (dataviz reference palette, validated; unchanged by the redesign) */
   --series-1: #257de0;
   --series-2: #f47230;
-  --status-good: #1f6b49;
+  --status-good: var(--success);
   --chart-grid: #e6ebf0;
 }
 
 @media (prefers-color-scheme: dark) {
+  /* tokens: dark (os) */
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
-    --background: #0f1720;
-    --surface: #16202b;
-    --surface-2: #1d2935;
-    --foreground: #e6ebf0;
-    --muted: #9cabb9;
-    --border: #2a3744;
-    --border-strong: #3a4a5a;
-    --brand: #3a6a93;
-    --accent: #8dbbdb;
-    --accent-2: var(--accent);
-    --accent-foreground: #0f1720;
-    --danger: #f19b9b;
-    --success: #7fcfa5;
-    --warning: #e8b25c;
-    --ring: rgb(141 187 219 / 0.4);
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
-    --shadow-lg: 0 4px 12px rgb(0 0 0 / 0.45);
+    --background: #0b0d12;
+    --surface: #1a1e28;
+    --surface-2: #242936;
+    --panel: #121521;
+    --foreground: #eceef3;
+    --muted: #a4a9b6;
+    --border: #2a2e39;
+    --border-strong: #3b404d;
+    --border-input: #7a808e;
+    --brand: #8ea4ff;
+    --primary-hover: #a9b9ff;
+    --on-primary: #0c1233;
+    --primary-tint: #1e2650;
+    --primary-ink: #b4c2ff;
+    --accent: #9db0ff;
+    --ring: #8ea4ff;
+    --selection: #34427f;
+    --sun: #ffcf3f;
+    --on-sun: #191c26;
+    --sun-ink: #ffde7a;
+    --track: #30364a;
+    --success: #5fd08f;
+    --on-success: #0b0d12;
+    --success-tint: #13311b;
+    --success-ink: #7edca6;
+    --warning: #f2b347;
+    --warning-tint: #302a0c;
+    --warning-ink: #f7c66e;
+    --danger: #ff8a8f;
+    --on-danger: #0b0d12;
+    --danger-tint: #4c1f1c;
+    --danger-ink: #ffa3a7;
+    --e1: 0 0 0 1px rgb(0 0 0 / 0.2);
+    --e2: 0 8px 20px -6px rgb(0 0 0 / 0.6);
+    --e3: 0 16px 40px -12px rgb(0 0 0 / 0.7);
     --series-1: #338ced;
     --series-2: #e76624;
-    --status-good: #7fcfa5;
     --chart-grid: #26323e;
   }
 }
 
+/* tokens: dark (toggle) */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #0f1720;
-  --surface: #16202b;
-  --surface-2: #1d2935;
-  --foreground: #e6ebf0;
-  --muted: #9cabb9;
-  --border: #2a3744;
-  --border-strong: #3a4a5a;
-  --brand: #3a6a93;
-  --accent: #8dbbdb;
-  --accent-2: var(--accent);
-  --accent-foreground: #0f1720;
-  --danger: #f19b9b;
-  --success: #7fcfa5;
-  --warning: #e8b25c;
-  --ring: rgb(141 187 219 / 0.4);
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
-  --shadow-lg: 0 4px 12px rgb(0 0 0 / 0.45);
+  --background: #0b0d12;
+  --surface: #1a1e28;
+  --surface-2: #242936;
+  --panel: #121521;
+  --foreground: #eceef3;
+  --muted: #a4a9b6;
+  --border: #2a2e39;
+  --border-strong: #3b404d;
+  --border-input: #7a808e;
+  --brand: #8ea4ff;
+  --primary-hover: #a9b9ff;
+  --on-primary: #0c1233;
+  --primary-tint: #1e2650;
+  --primary-ink: #b4c2ff;
+  --accent: #9db0ff;
+  --ring: #8ea4ff;
+  --selection: #34427f;
+  --sun: #ffcf3f;
+  --on-sun: #191c26;
+  --sun-ink: #ffde7a;
+  --track: #30364a;
+  --success: #5fd08f;
+  --on-success: #0b0d12;
+  --success-tint: #13311b;
+  --success-ink: #7edca6;
+  --warning: #f2b347;
+  --warning-tint: #302a0c;
+  --warning-ink: #f7c66e;
+  --danger: #ff8a8f;
+  --on-danger: #0b0d12;
+  --danger-tint: #4c1f1c;
+  --danger-ink: #ffa3a7;
+  --e1: 0 0 0 1px rgb(0 0 0 / 0.2);
+  --e2: 0 8px 20px -6px rgb(0 0 0 / 0.6);
+  --e3: 0 16px 40px -12px rgb(0 0 0 / 0.7);
   --series-1: #338ced;
   --series-2: #e76624;
-  --status-good: #7fcfa5;
   --chart-grid: #26323e;
 }
+
+/* Course palettes (DESIGN_PLAN.md §4.3): components set data-course="<key>" and use
+   bg-course / text-course-on (code chip, bar), bg-course-tint / text-course-ink (headers).
+   solid = chip, bar; on = text on solid; tint = header, icon chip; ink = text on tint or surface. */
+/* courses: light */
+[data-course="indigo"] { --c-solid: #0f1886; --c-on: #ffffff; --c-tint: #e7e5fa; --c-ink: #1f2a9a; }
+[data-course="teal"] { --c-solid: #0e776f; --c-on: #ffffff; --c-tint: #cff4f2; --c-ink: #0d5f59; }
+[data-course="violet"] { --c-solid: #b10093; --c-on: #ffffff; --c-tint: #f3e0f7; --c-ink: #8b1a74; }
+[data-course="amber"] { --c-solid: #ad4407; --c-on: #ffffff; --c-tint: #fdeedc; --c-ink: #883302; }
+[data-course="rose"] { --c-solid: #d31a5a; --c-on: #ffffff; --c-tint: #fce4f3; --c-ink: #9f1446; }
+[data-course="sky"] { --c-solid: #0c5c82; --c-on: #ffffff; --c-tint: #d6eafa; --c-ink: #0a4f70; }
+[data-course="emerald"] { --c-solid: #005d4a; --c-on: #ffffff; --c-tint: #e0eee6; --c-ink: #005d4a; }
+[data-course="slate"] { --c-solid: #334155; --c-on: #ffffff; --c-tint: #e2e7ee; --c-ink: #334155; }
+/* end courses */
+@media (prefers-color-scheme: dark) {
+  /* courses: dark (os) */
+  :root:where(:not([data-theme="light"])) [data-course="indigo"] { --c-solid: #817afc; --c-on: #0f1117; --c-tint: #25244a; --c-ink: #b9b5ff; }
+  :root:where(:not([data-theme="light"])) [data-course="teal"] { --c-solid: #3cc3ad; --c-on: #0f1117; --c-tint: #0e3536; --c-ink: #7fdccd; }
+  :root:where(:not([data-theme="light"])) [data-course="violet"] { --c-solid: #e16fbe; --c-on: #0f1117; --c-tint: #33203f; --c-ink: #f0a6da; }
+  :root:where(:not([data-theme="light"])) [data-course="amber"] { --c-solid: #f39543; --c-on: #0f1117; --c-tint: #40261a; --c-ink: #f9c07a; }
+  :root:where(:not([data-theme="light"])) [data-course="rose"] { --c-solid: #ff4975; --c-on: #0f1117; --c-tint: #3e1c36; --c-ink: #ff9eb8; }
+  :root:where(:not([data-theme="light"])) [data-course="sky"] { --c-solid: #5094a8; --c-on: #0f1117; --c-tint: #0d2e40; --c-ink: #9ccfe6; }
+  :root:where(:not([data-theme="light"])) [data-course="emerald"] { --c-solid: #09aa7f; --c-on: #0f1117; --c-tint: #0f3430; --c-ink: #6fd9b2; }
+  :root:where(:not([data-theme="light"])) [data-course="slate"] { --c-solid: #b5c5e2; --c-on: #0f1117; --c-tint: #2a2f38; --c-ink: #c9d2de; }
+  /* end courses */
+}
+/* courses: dark (toggle) */
+:root[data-theme="dark"] [data-course="indigo"] { --c-solid: #817afc; --c-on: #0f1117; --c-tint: #25244a; --c-ink: #b9b5ff; }
+:root[data-theme="dark"] [data-course="teal"] { --c-solid: #3cc3ad; --c-on: #0f1117; --c-tint: #0e3536; --c-ink: #7fdccd; }
+:root[data-theme="dark"] [data-course="violet"] { --c-solid: #e16fbe; --c-on: #0f1117; --c-tint: #33203f; --c-ink: #f0a6da; }
+:root[data-theme="dark"] [data-course="amber"] { --c-solid: #f39543; --c-on: #0f1117; --c-tint: #40261a; --c-ink: #f9c07a; }
+:root[data-theme="dark"] [data-course="rose"] { --c-solid: #ff4975; --c-on: #0f1117; --c-tint: #3e1c36; --c-ink: #ff9eb8; }
+:root[data-theme="dark"] [data-course="sky"] { --c-solid: #5094a8; --c-on: #0f1117; --c-tint: #0d2e40; --c-ink: #9ccfe6; }
+:root[data-theme="dark"] [data-course="emerald"] { --c-solid: #09aa7f; --c-on: #0f1117; --c-tint: #0f3430; --c-ink: #6fd9b2; }
+:root[data-theme="dark"] [data-course="slate"] { --c-solid: #b5c5e2; --c-on: #0f1117; --c-tint: #2a2f38; --c-ink: #c9d2de; }
+/* end courses */
 
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-panel: var(--panel);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
+  --color-border-input: var(--border-input);
   --color-brand: var(--brand);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-primary-tint: var(--primary-tint);
+  --color-primary-ink: var(--primary-ink);
   --color-accent: var(--accent);
   --color-accent-2: var(--accent-2);
   --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+  --color-selection: var(--selection);
+  --color-sun: var(--sun);
+  --color-on-sun: var(--on-sun);
+  --color-sun-ink: var(--sun-ink);
+  --color-track: var(--track);
   --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
+  --color-danger-tint: var(--danger-tint);
+  --color-danger-ink: var(--danger-ink);
   --color-success: var(--success);
+  --color-on-success: var(--on-success);
+  --color-success-tint: var(--success-tint);
+  --color-success-ink: var(--success-ink);
   --color-warning: var(--warning);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning-ink: var(--warning-ink);
+  --color-course: var(--c-solid);
+  --color-course-on: var(--c-on);
+  --color-course-tint: var(--c-tint);
+  --color-course-ink: var(--c-ink);
   --color-series-1: var(--series-1);
   --color-series-2: var(--series-2);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --shadow-card: var(--shadow);
   --shadow-card-lg: var(--shadow-lg);
+  --shadow-e1: var(--e1);
+  --shadow-e2: var(--e2);
+  --shadow-e3: var(--e3);
   /* Motion: only where it explains a change (menus, dialogs). No entrance effects. */
   --animate-fade-in: none;
   --animate-pop: pop 120ms ease-out;
@@ -115,12 +245,27 @@
   --animate-float: none;
 }
 
-/* A tighter, consistent radius scale (the old one went up to 24px "bubble" cards). */
+/* Radius. The old lg/xl/2xl/3xl overrides stay (buttons, fields and cards depend on them)
+   until the Phase 1b codemod; new components use the semantic names (rounded-chip, ...). */
 @theme {
   --radius-lg: 0.375rem;
   --radius-xl: 0.5rem;
   --radius-2xl: 0.625rem;
   --radius-3xl: 0.75rem;
+  --radius-chip: 4px; /* course code chips: square, like a notebook tab */
+  --radius-control: 10px; /* buttons, inputs, icon chips */
+  --radius-card: 14px;
+  --radius-sheet: 20px;
+}
+
+/* Motion tokens (DESIGN_PLAN.md §4.8). Nothing runs longer than 400 ms or loops on study screens. */
+:root {
+  --dur-instant: 100ms;
+  --dur-quick: 160ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 }
 
 @keyframes pop {
@@ -132,20 +277,33 @@
   50% { opacity: 0.55; }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-feature-settings: "cv11", "ss01";
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-feature-settings: "cv11", "ss01";
+  }
+  /* Focus (DESIGN_PLAN.md §4.9): a 2 px ring with a 2 px gap that shows the surface, so it
+     never touches a filled colour. In the base layer so a component can switch to the inset
+     ring (focus-visible:outline-offset-[-4px]) inside containers that clip. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--selection);
+    color: var(--foreground);
+  }
+  /* Sticky header: focused elements scroll clear of it (WCAG 2.4.11). */
+  html {
+    scroll-padding-top: 4.5rem;
+  }
 }
-
-::selection { background: var(--ring); }
 
 /* ---------------------------------------------------------------------------
    Legacy effect classes, kept as names so markup stays stable, now restrained.
    --------------------------------------------------------------------------- */
-.text-gradient { color: var(--brand); }
-:root[data-theme="dark"] .text-gradient { color: var(--accent); }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .text-gradient { color: var(--accent); } }
+.text-gradient { color: var(--primary-ink); }
 .bg-brand { background: var(--brand); }
 .bg-mesh { background: none; }
 .bg-dots { background: none; }
@@ -155,9 +313,35 @@ body {
 .skeleton { background: var(--surface-2); animation: var(--animate-shimmer); }
 .stagger > * { animation: none; }
 
-/* Respect users who turn off animations at the OS level. */
+/* Respect users who turn off animations at the OS level. Removes motion, never content:
+   every animation ends in its final state at once, and nothing loops (skeleton pulse,
+   spinners). Checked by tests/a11y-extra.mjs ("motion"). */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Forced colours (Windows Contrast themes, DESIGN_PLAN.md §4.10). Buttons, badges, chips and
+   the active navigation carry a transparent border so the system draws their edges; these
+   rules keep the meaning of fills, bars and the active state. */
+@media (forced-colors: active) {
+  .ew-fill { background: Highlight !important; forced-color-adjust: none; }
+  .ew-track { border: 1px solid CanvasText; }
+  .ew-active-bar { background: Highlight !important; forced-color-adjust: none; }
+  [aria-current="page"], [role="tab"][aria-selected="true"] { outline: 2px solid Highlight; outline-offset: 1px; }
+  .ew-today { outline: 2px solid CanvasText; }
+}
+
+/* Short or zoomed viewports (DESIGN_PLAN.md §4.11): sticky chrome stops being sticky so
+   content keeps the screen (about 94 px would be left at 400% zoom). */
+@media (max-height: 500px) {
+  .ew-sticky { position: static !important; }
+  html { scroll-padding-top: 0; }
 }
 
 /* Rendered Markdown (discussions, instructions, AI tutor). */
