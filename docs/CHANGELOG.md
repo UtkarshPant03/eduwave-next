@@ -76,9 +76,14 @@
 - Quiz runner: a numerical answer it can't read (`2,5`, `abc`) was counted as answered and was silently dropped at Finish, or the earlier saved value was graded instead. Such a question now counts as unanswered, keeps its own warning under the box (saving another question no longer replaces it with "Saved"), is marked in the question grid, and Submit/Finish asks first, naming the question and what will be graded (the last saved value, or nothing). When time runs out, the last saved value is submitted, as the warning says.
 - Builder and question bank: "Correct value" and tolerance are read by the same rule as the student's box, so `1,024` is 1024 (it was stored as 1.024, marking the right answer wrong), `1,00,000` is accepted, and `1,5` or `0x10` are refused with a message.
 
+**Fixes from QA round 3**
+- Quiz runner: an answer whose save failed (a dropped request on a flaky network) was still counted as answered, its "Couldn't save" line was replaced by "Saved" as soon as another question saved, the failed save was never retried, and Finish/Submit graded the older saved value (or nothing) without a word (T1-qbank-15, T2-qbank-14). Saving is now tracked per question, with the answer the server confirmed. A failed save stays queued and is retried on the next change, when the browser comes back online, every 8 seconds, and before submitting. The question grid and the "answered" count include only answers the server confirmed; a question whose newest answer isn't saved is marked "!" (accessible name "not saved"), named in an alert under the question card, and explained under the question with the answer that counts until then. Finish/Submit first sends waiting changes, retries failed saves and waits for saves on their way (up to 15 s); if an answer still isn't saved, a confirm names each question and the value that will be graded (OK submits anyway, Cancel goes back and retries).
+- The Submit confirm could name a stale "last saved" value while a save was still on its way (T2-qbank-15). It is now built only after saves on their way have settled.
+- Unchanged: when time runs out the attempt is submitted without a prompt (after at most 4 s of retrying); the server's deadline and grace decide what is accepted. No server or security change.
+
 **Tests**
 - New `tests/unit/questions.test.ts` (14 checks: answer checking per type, scoring, grading methods, validation, random picks). `test:unit` goes to 43.
-- QA round 1 added `test:qbank` (67 checks) and `test:qbank-attacks` (81 checks), both in CI; QA round 2 brought them to 68 and 84; `test:unit` is now 65 and `test:db` 74. See `TESTING.md` for the latest results.
+- QA round 1 added `test:qbank` (67 checks) and `test:qbank-attacks` (81 checks), both in CI; QA round 2 brought them to 68 and 84, QA round 3 to 69 and 87; `test:unit` is now 65 and `test:db` 74. See `TESTING.md` for the latest results.
 
 ## 4.3.0: Phase 3, attendance (2026-11-27)
 

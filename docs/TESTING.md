@@ -15,7 +15,7 @@ All tests use free tools: Playwright driving an installed browser (Edge by defau
 | `npm run test:institution` | Phase 2: admin builds department → programme → session/term → batch → section, places students, links a course and enrols its sections; adds a TA; the primary instructor can't be removed; department admin manages their own department; coordinator adds and removes staff; **crafted Server Action calls** by a TA, a department admin (other department), a non-coordinator instructor, and an instructor or student (admin actions) are refused | 21 |
 | `npm run test:attendance` | Phase 3: no minimum assumed by default; seeded percentages; a section-limited sheet lists only that section; saving; a configured minimum flags students; the student's view and correction request; approval and notification; CSV export; **crafted Server Action calls** by a student (marking) and a TA (deciding a correction) are refused | 12 |
 | `npm run test:qbank` | Phase 3 (4.4): question bank (categories with question counts, every question type, tags and filters, department sharing and copying), typed quiz builder with random-question slots, opening times, multiple attempts and grading methods (also changed after students started), answer-key reveal only after the deadline (waits ~4 minutes), gradebook and CSV, a typed number the quiz runner refuses (`2,5`) is never silently dropped on Finish, an answer whose save failed (a dropped request) is not silently graded as the older saved answer on Finish; **crafted Server Action calls** by a TA, a student and another department's instructor are refused | 69 |
-| `npm run test:qbank-attacks` | Adversarial 4.4 checks on an **untouched seed**: every new or changed action replayed by a student, the TA, an instructor and an HOD of another department and a signed-out visitor, judged by effect; answer-key leaks in page source and RSC payload; server-side grading edges (numerical input such as `1,024`); a numerical answer the runner refuses (`3,5`, or `3,75` after a saved `3.5`) stops Submit with a message instead of being dropped or replaced by the old value; the builder's "Correct value" reads `1,024` as 1024, like the student's box; parallel attempt starts and double submits; editing a started quiz's details | 84 |
+| `npm run test:qbank-attacks` | Adversarial 4.4 checks on an **untouched seed**: every new or changed action replayed by a student, the TA, an instructor and an HOD of another department and a signed-out visitor, judged by effect; answer-key leaks in page source and RSC payload; server-side grading edges (numerical input such as `1,024`); a numerical answer the runner refuses (`3,5`, or `3,75` after a saved `3.5`) stops Submit with a message instead of being dropped or replaced by the old value; the builder's "Correct value" reads `1,024` as 1024, like the student's box; a numerical or choice answer whose save failed or is still on its way is never submitted silently, and the Submit confirm names the value really graded (saves delayed or failed in the browser); parallel attempt starts and double submits; editing a started quiz's details | 87 |
 | `npm run test:a11y` | axe-core WCAG 2.1 A/AA scan of about 30 pages × 3 roles × light and dark theme, including the Attendance tab, the attendance sheet, the question bank and the quiz builder | 0 violations |
 
 ## Running locally
@@ -35,6 +35,21 @@ npm run test:qbank-attacks && npm run test:a11y
 ```
 
 The suites up to `test:qbank` run in that order against one database. Each creates its own users and courses with unique names, so they can be re-run. `test:qbank-attacks` expects the untouched seed (`test:qbank` adds to the CS201 bank), so CI restarts the server on a fresh database before it.
+
+## Results, 4.4.0 QA fix round 3: failed saves in the quiz runner (2026-11-29, Windows 11, Node 22, Edge, branch `hotfix/qbank-save`)
+
+| Check | Result |
+|---|---|
+| lint, `typecheck`, production build | pass |
+| test:unit | 75/75 |
+| test:e2e / test:stability / test:security (one fresh seed, in that order) | 42/42, 15/15, 10/10 |
+| test:qbank (same database, after the suites above) | 69/69 |
+| test:qbank-attacks (fresh seed) | 87/87 |
+| test:a11y (fresh seed) | no violations |
+
+The round-3 regression checks (`test:qbank` check 12; the three `test:qbank-attacks` checks on delayed or failed saves) failed on `47e7fde` (QA report) and pass with the fix. A manual probe also covered what the suites don't: with saves still failing at Submit, the confirm lists each question and the value that will be graded; Cancel retries; going back online saves both answers within about 0.1 s and the attempt is graded 2 / 2; when the timer runs out with a failed save, the attempt is submitted without a prompt.
+
+Known issue, not caused by this fix: `test:a11y` run on the same database right after `test:qbank-attacks` (the CI order) fails on the notification bell (`label-content-name-mismatch`: the badge shows "9+" while the name says "11 unread"; `color-contrast` on the badge in dark mode), because the extra round-3 quizzes give 24CS1001 more than 9 unread notifications. Not run: test:db, test:institution, test:attendance, PostgreSQL.
 
 ## Results, 4.4.0 QA fix round 2 (2026-11-29, Windows 11, Node 22, Edge, branch `p3-integration`)
 
