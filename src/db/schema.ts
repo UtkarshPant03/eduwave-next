@@ -1205,11 +1205,14 @@ export const liveSessions = pgTable(
     durationMinutes: integer().notNull(),
     // Random, unguessable Jitsi room name.
     room: text().notNull().unique(),
+    // 5.1: the class whiteboard, a course board of the same course (trigger, 0013).
+    boardId: uuid().references((): AnyPgColumn => boards.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
     index().on(t.courseId, t.startsAt),
     index().on(t.sectionId),
+    index().on(t.boardId),
     sameCourseSection("live_sessions_section_same_course_fk", t),
     check("live_sessions_duration_check", sql`${t.durationMinutes} > 0`),
     // 5.0: Jitsi lower-cases room names, so server events are matched case-insensitively.
@@ -1558,6 +1561,9 @@ export const posts = pgTable(
   (t) => [index().on(t.threadId, t.createdAt), index().on(t.authorId)],
 );
 
+/** Course boards (5.1): what enrolled students may do on the board. */
+export const boardStudentAccessEnum = pgEnum("board_student_access", ["view", "edit"]);
+
 export const boards = pgTable(
   "boards",
   {
@@ -1567,11 +1573,21 @@ export const boards = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     // Set when an instructor shares the board read-only with a course.
     sharedCourseId: uuid().references(() => courses.id, { onDelete: "set null" }),
+    // 5.1: a course board belongs to this course (owner_id = the staff member who created it; it
+    // grants nothing). NULL = a personal board, exactly as before. Never changes (trigger, 0013).
+    courseId: uuid().references((): AnyPgColumn => courses.id, { onDelete: "cascade" }),
+    // Course boards only: may enrolled students draw (edit) or only watch (view)?
+    studentAccess: boardStudentAccessEnum(),
     title: text().notNull(),
     scene: jsonb().$type<{ elements: unknown[]; files?: Record<string, unknown> }>().notNull(),
     updatedAt: ts().notNull().defaultNow(),
   },
-  (t) => [index().on(t.ownerId), index().on(t.sharedCourseId)],
+  (t) => [
+    index().on(t.ownerId),
+    index().on(t.sharedCourseId),
+    index().on(t.courseId),
+    check("boards_course_shape_check", sql`(${t.courseId} is null) = (${t.studentAccess} is null) and (${t.courseId} is null or ${t.sharedCourseId} is null)`),
+  ],
 );
 
 export const notifications = pgTable(

@@ -92,6 +92,13 @@
       "when": 1795955428844,
       "tag": "0012_live_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795957214418,
+      "tag": "0013_course_boards",
+      "breakpoints": true
     }
   ]
 }

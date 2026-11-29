@@ -24,9 +24,49 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 | `0010_marking.sql` | Rubrics and marking guides (versioned, frozen once used), per-criterion results, the optional marking workflow with append-only state history (Phase 4; plan below). |
 | `0011_resources_overrides.sql` | Pages, folders and labels as resource kinds, quiz review options, per-student/per-group quiz overrides and assignment extensions with append-only history, students' course activity events (Phase 4; plan below). |
 | `0012_live_attendance.sql` | Live classes on a self-hosted Jitsi: received server events (deduplicated, append-only), participation intervals per live class and user, the minimum used to propose attendance from a live class (Phase 4a; plan below). |
+| `0013_course_boards.sql` | Course whiteboards: a board can belong to a course (view-only or collaborative for students), and a live class can link one of its course's boards (Phase 4b; plan below). |
 
 ```bash
 npm run db:migrate        # applies pending migrations; running it again is a no-op
+```
+
+### Plan for `0013_course_boards` (Phase 4b, written before the change)
+
+**Status.** Implemented in 5.1.0 (in QA). Verified on PGlite as a fresh install (migrate + seed, `drizzle-kit generate` reports no pending change) and by a scripted check of the rules below on the seeded data (moving a course board to another course or out of its course, moving a personal board into a course, a course board created by a student, a course board without an access mode, a personal board with one, a shared course board, a live class linking another course's board or a personal board: all refused; deleting a linked board unlinks the class). **Not yet verified as an upgrade of a seeded 0012 database, and not on PostgreSQL** (QA).
+
+**Design choices.**
+- **Personal boards don't change.** Today a board belongs to its owner and can be shared read-only with one course (`shared_course_id`). Every existing row stays a personal board (`course_id` NULL) and behaves exactly as before.
+- **A course board belongs to a course**, not to a person: `course_id` is set and `student_access` says whether enrolled students may only view it (`view`) or draw on it (`edit`). `owner_id` records who created it (one of the course's staff at the time); it grants nothing on a course board. Who may open, draw on and manage a course board is decided from the course's staff and enrolments (src/lib/whiteboard/permissions.ts), checked by the save action and by the token the relay requires.
+- **A board never changes kind.** A personal board can't become a course board (or move to another course) by an update: the trigger refuses any change of `course_id`. Course boards can't also be "shared" (CHECK).
+- **A live class can link one board of its own course** (`live_sessions.board_id`), shown to the class as "Open class whiteboard". Deleting the board unlinks it (SET NULL); deleting the live class leaves the board.
+- **Saved state of a course board** is the merge of what editors save: the save action merges the stored and the incoming elements per element (higher `version` wins; equal versions: the lower `versionNonce`, as Excalidraw's own `reconcileElements`), inside a transaction that locks the row, and keeps deleted elements as tombstones for 24 hours so a delete isn't undone by a client that hadn't seen it. This is application logic (the scene is one `jsonb` value); the database only stores the result.
+
+**Change.** Additive. One enum, two nullable columns on `boards` (NULL for every existing row), one nullable column on `live_sessions` (NULL for every existing row), a CHECK, two indexes and triggers. No existing row changes.
+
+| Object | Change |
+|---|---|
+| `board_student_access` (new enum) | `view`, `edit` |
+| `boards` | + `course_id uuid` (FK courses, CASCADE: a course's boards go with the course), + `student_access board_student_access`; CHECK: both set or both NULL, and a course board has no `shared_course_id`; index on `course_id` |
+| `live_sessions` | + `board_id uuid` (FK boards, SET NULL); index on `board_id` |
+
+**Rules enforced by the database:**
+- A course board has an access mode, a personal board has none, and a course board isn't also shared read-only with a course (CHECK `boards_course_shape_check`).
+- A board's course never changes once created (trigger `boards_course_rules`), and a course board is created only by a member of that course's staff (same trigger, on INSERT).
+- A live class links only a course board of its own course (trigger `live_sessions_board_course`).
+
+**Not enforced by the database (server):** who may open, draw on, save and manage a course board (course staff and enrolled students of the published course; students draw only on `edit` boards; managing needs `course.manage`), the relay token (signed by the app, checked by the relay), the scene size limit (2 MB) and the per-element merge of saves.
+
+**Rollback.** Deletes every course board (take a backup first); personal boards are kept.
+
+```sql
+DROP TRIGGER live_sessions_board_course ON live_sessions;
+DROP TRIGGER boards_course_rules ON boards;
+DROP FUNCTION eduwave_live_session_board_course(), eduwave_boards_course_rules();
+ALTER TABLE live_sessions DROP COLUMN board_id;
+DELETE FROM boards WHERE course_id IS NOT NULL;
+ALTER TABLE boards DROP CONSTRAINT boards_course_shape_check, DROP COLUMN course_id, DROP COLUMN student_access;
+DROP TYPE board_student_access;
+-- then remove 0013 from drizzle.__drizzle_migrations and drizzle/meta/_journal.json
 ```
 
 ### Plan for `0012_live_attendance` (Phase 4a, written before the change)
@@ -601,12 +641,14 @@ These hold even if application code has a bug, or someone edits the database by 
 | Quiz overrides and assignment extensions name an enrolled student or a group of the course (one of them), never change target, give a reason, and are copied to an append-only history on every change; a group with an active one can't be deleted (4.10) | CHECKs, composite FKs (RESTRICT), triggers → `override_events`; append-only trigger |
 | Activity events can't be edited (deleting old ones for retention is allowed) (4.10) | Append-only trigger on UPDATE |
 | Marking workflow: a new submission starts not marked; states change only with the workflow on and name who made the change; ready/released need a grade; released only from ready and final; every change is written to an append-only history; the workflow can't be switched off while a graded submission is unreleased (4.9) | Triggers on `submissions` → `marking_events`; append-only trigger; trigger on `assignments` |
+| A course board has a student access mode and isn't also shared; a board never moves to or from a course; a course board is created by the course's staff; a live class links only a board of its own course (5.1) | CHECK on `boards`; triggers on `boards` and `live_sessions` |
 
 ## Transactions and locking
 
 | Operation | Protection |
 |---|---|
 | Saving a quiz answer | Locks the attempt row (`FOR UPDATE`) and checks it is still open, in the same transaction. |
+| Saving a course board (5.1) | Locks the board row (`FOR UPDATE`), merges the stored and incoming elements per element and writes the result in the same transaction, so concurrent saves by several editors can't overwrite each other's elements. |
 | Finalising an attempt | Same lock, then grades the answers to the questions the attempt was given (by type, in `src/lib/questions.ts`) and records the score. A save and a finalisation can't interleave. Tested with real concurrency on PostgreSQL (before 4.4) and PGlite. |
 | Starting a quiz vs. editing its questions | The quiz row is locked `FOR SHARE` / `FOR UPDATE`, so no attempt snapshots questions (or random picks) that are about to change. A further attempt starts only after the previous one is closed; the attempt number is checked under the same lock and by UNIQUE constraints. |
 | Submitting vs. grading an assignment | Both lock the submission row. A submission adds its version (numbered under that lock) in the same transaction; files inserted for it are rolled back if the submission was graded meanwhile. A grade also carries the version (submission time) the grader saw, and is refused if the student resubmitted meanwhile. |
