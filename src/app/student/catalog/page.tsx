@@ -4,6 +4,7 @@ import Link from "next/link";
 import { EnrolDialog } from "@/components/client/enrol-dialog";
 import { CatalogFilter } from "@/components/client/catalog-filter";
 import { CourseCover } from "@/components/course-cover";
+import { plainText } from "@/components/markdown";
 import { Badge, buttonClass, PageHeader } from "@/components/ui";
 import { requireStudent } from "@/lib/auth/dal";
 import { courseCatalog } from "@/lib/data/courses";
@@ -29,10 +30,14 @@ export default async function CatalogPage() {
               <CourseCover code={c.code} color={c.color} className="h-20" />
               <div className="flex flex-1 flex-col gap-2 p-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                  <Badge>{c.department}</Badge> {c.term} · {c.credits} credits
+                  {/* Separate items with a gap, not "·" characters, so nothing dangles when the row wraps. */}
+                  <Badge>{c.department}</Badge>
+                  <span>{c.term}</span>
+                  <span>{c.credits} credits</span>
                 </div>
                 <h3 className="font-semibold leading-snug">{c.title}</h3>
-                {c.description && <p className="line-clamp-3 text-sm text-muted">{c.description}</p>}
+                {/* Descriptions are Markdown; a card shows them as plain text (no raw ** or #). */}
+                {c.description && <p className="line-clamp-3 text-sm text-muted">{plainText(c.description)}</p>}
                 <p className="mt-auto flex items-center gap-3 pt-2 text-xs text-muted">
                   <span className="flex items-center gap-1"><GraduationCap className="size-3.5" /> {c.instructor}</span>
                   <span className="flex items-center gap-1"><Users className="size-3.5" /> {c.students}</span>

@@ -1,7 +1,7 @@
 import { CalendarRange, GraduationCap, Layers, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { CourseCover } from "@/components/course-cover";
-import { Breadcrumbs, ProgressRing } from "@/components/ui";
+import { Breadcrumbs, CourseChip, ProgressRing } from "@/components/ui";
 
 export function CourseHero({
   course,
@@ -21,12 +21,12 @@ export function CourseHero({
   return (
     <div className="mb-6">
       <Breadcrumbs items={breadcrumbs} />
-      <header className="overflow-hidden rounded-xl border border-border bg-surface">
+      <header className="overflow-hidden rounded-xl border border-border bg-surface shadow-e1">
         <CourseCover code="" color={course.color} className="h-1" />
         <div className="flex flex-wrap items-center gap-6 p-5 sm:p-6">
           <div className="min-w-0 flex-1">
-            <p className="font-mono text-sm font-semibold text-muted">{course.code}</p>
-            <h1 className="mt-0.5 text-xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-2xl">{course.title}</h1>
+            <p><CourseChip code={course.code} color={course.color} /></p>
+            <h1 className="mt-1.5 text-xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-2xl">{course.title}</h1>
             <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-muted [&_svg]:shrink-0">
               <span className="flex items-center gap-1.5"><CalendarRange className="size-4" aria-hidden /> {course.term}</span>
               <span className="flex items-center gap-1.5"><Layers className="size-4" aria-hidden /> {course.credits} credits · {course.department}</span>

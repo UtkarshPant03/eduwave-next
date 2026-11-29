@@ -16,7 +16,7 @@ import { InstructorAttendancePanel } from "@/components/course/attendance-panel"
 import { addCourseStaff } from "@/app/actions/institution";
 import { StaffActions } from "@/components/client/course-admin";
 import { requireInstructor } from "@/lib/auth/dal";
-import { COURSE_COLORS, coverFor } from "@/lib/course-colors";
+import { COURSE_COLORS, courseColorLabel } from "@/lib/course-colors";
 import { courseOutline, courseParticipants, listSections, courseStaffList } from "@/lib/data/courses";
 import { gradebook } from "@/lib/data/gradebook";
 import { db } from "@/db";
@@ -225,11 +225,11 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
                         <label key={c} className="cursor-pointer">
                           <input type="radio" name="color" value={c} defaultChecked={course.color === c} className="peer sr-only" />
                           <span
-                            className="block size-9 rounded-lg ring-offset-2 ring-offset-surface transition peer-checked:ring-2 peer-checked:ring-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent"
-                            style={{ background: coverFor(c).from }}
-                            title={c}
+                            data-course={c}
+                            className="block size-9 rounded-lg bg-course ring-offset-2 ring-offset-surface transition peer-checked:ring-2 peer-checked:ring-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ring"
+                            title={courseColorLabel(c)}
                           />
-                          <span className="sr-only">{c}</span>
+                          <span className="sr-only">{courseColorLabel(c)}</span>
                         </label>
                       ))}
                     </div>

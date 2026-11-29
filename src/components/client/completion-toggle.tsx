@@ -21,7 +21,7 @@ export function CompletionToggle({ courseId, itemId, done }: { courseId: string;
       aria-label={optimistic ? "Mark as not done" : "Mark as done"}
       title={optimistic ? "Done" : "Mark as done"}
       className={`grid size-6 shrink-0 place-items-center rounded-lg border transition ${
-        optimistic ? "border-success bg-success text-white animate-pop" : "border-border hover:border-success"
+        optimistic ? "border-success bg-success text-on-success animate-pop" : "border-border-input bg-surface hover:border-success"
       }`}
     >
       {optimistic && <Check className="size-3.5" strokeWidth={3} />}

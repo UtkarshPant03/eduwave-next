@@ -53,11 +53,12 @@ function NavLinks({ links, pathname, onNavigate }: { links: NavItem[]; pathname:
               href={l.href}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
-              className={`relative flex min-h-9 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
-                active ? "bg-surface-2 font-medium text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
+              // Active: primary tint, weight 700 and a 3 px primary bar (6.78:1), not tint alone (DESIGN_PLAN.md §4.9).
+              className={`relative flex min-h-10 items-center gap-3 rounded-lg border border-transparent px-3 py-2 text-sm transition-colors ${
+                active ? "bg-primary-tint font-bold text-primary-ink" : "text-muted hover:bg-surface-2 hover:text-foreground"
               }`}
             >
-              {active && <span className="bg-brand absolute inset-y-1.5 left-0 w-[3px] rounded-full" aria-hidden />}
+              {active && <span className="ew-active-bar absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-primary" aria-hidden />}
               <Icon className="size-4" aria-hidden />
               {l.label}
             </Link>

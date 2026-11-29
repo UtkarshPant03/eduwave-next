@@ -29,9 +29,15 @@ export function Tabs({ tabs }: { tabs: { id: string; label: ReactNode; content: 
     history.replaceState(null, "", `#${id}`);
   }
 
+  // Below 640 px the tabs are a segmented control that wraps into rows, so every tab stays
+  // visible at 320-360 px (no sideways scrolling to find "Grades"); from `sm` up they are
+  // underline tabs. The ARIA tabs pattern and the full labels are the same at every width.
   return (
     <div>
-      <div role="tablist" className="mb-5 flex gap-1 overflow-x-auto border-b border-border">
+      <div
+        role="tablist"
+        className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-1 rounded-xl border border-border-strong bg-surface-2 p-1 sm:flex sm:gap-1 sm:overflow-x-auto sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b sm:border-border sm:bg-transparent sm:p-0"
+      >
         {tabs.map((t, i) => (
           <button
             key={t.id}
@@ -48,8 +54,12 @@ export function Tabs({ tabs }: { tabs: { id: string; label: ReactNode; content: 
               select(next.id);
               document.getElementById(`tab-${next.id}`)?.focus();
             }}
-            className={`-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition ${
-              active === t.id ? "border-accent font-medium text-foreground" : "border-transparent text-muted hover:text-foreground"
+            // Inset focus ring: the tab list scrolls sideways on wide screens, which clips anything drawn outside a tab.
+            // Active: surface fill + primary border + weight 700 (phone); 3 px primary underline + weight 700 (sm and up).
+            className={`flex min-h-11 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-lg border px-2 py-1.5 text-center text-[0.8125rem] leading-tight transition focus-visible:outline-offset-[-4px] sm:-mb-px sm:min-h-0 sm:flex-nowrap sm:gap-2 sm:whitespace-nowrap sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b-[3px] sm:px-3 sm:py-2 sm:text-sm ${
+              active === t.id
+                ? "border-primary bg-surface font-bold text-foreground shadow-e1 sm:border-primary sm:bg-transparent sm:shadow-none"
+                : "border-transparent text-muted hover:text-foreground sm:border-transparent"
             }`}
           >
             {t.label}

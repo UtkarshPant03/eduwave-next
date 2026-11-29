@@ -13,9 +13,10 @@ export function PublishToggle({ courseId, published }: { courseId: string; publi
       aria-checked={on}
       aria-label={on ? "Hide course from students" : "Publish course"}
       onClick={() => start(async () => { setOn(!on); await setCoursePublished(courseId, !on); })}
-      className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${on ? "bg-brand" : "bg-border"}`}
+      // Off: outlined track (3:1 border) with a grey thumb; on: primary track with an on-primary thumb.
+      className={`relative inline-flex h-5 w-9 items-center rounded-full border transition ${on ? "border-transparent bg-primary" : "border-border-input bg-surface"}`}
     >
-      <span className={`inline-block size-4 rounded-full bg-white shadow transition ${on ? "translate-x-4.5" : "translate-x-0.5"}`} />
+      <span className={`inline-block size-3.5 rounded-full transition ${on ? "translate-x-[18px] bg-on-primary" : "translate-x-0.5 bg-border-input"}`} />
     </button>
   );
 }

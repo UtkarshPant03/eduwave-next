@@ -24,6 +24,8 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run lint
+      # Design-system guard: no text-white on filled colours, no inline course colours, square course chips.
+      - run: npm run lint:design
       - run: npm run typecheck
       - run: npm run test:unit
       - run: npm run build

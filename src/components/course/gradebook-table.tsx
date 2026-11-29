@@ -12,20 +12,22 @@ export function GradebookTable({ book }: { book: Book }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-border">
       <table className="w-full text-left text-sm">
-        <thead className="bg-surface-2 text-[11px] uppercase tracking-wider text-muted">
+        <thead className="bg-surface-2 text-xs text-muted">
           <tr>
-            <th className="sticky left-0 z-10 bg-surface-2 px-3 py-2.5 font-medium">Student</th>
+            <th className="sticky left-0 z-10 bg-surface-2 px-3 py-2.5 align-bottom font-semibold">Student</th>
             {book.items.map((it) => (
-              <th key={it.id} className="min-w-28 px-3 py-2.5 font-medium" title={it.title}>
-                <span className="flex items-center gap-1 normal-case tracking-normal">
-                  {it.kind === "assignment" ? <NotebookPen className="size-3" /> : <ClipboardList className="size-3" />}
-                  <span className="max-w-32 truncate">{it.title}</span>
+              // Titles wrap onto two lines (then clip, with the full title in `title`) instead of
+              // being cut to one line, so "Lab 4: Binary search trees" stays recognisable (P7).
+              <th key={it.id} className="min-w-28 px-3 py-2.5 align-bottom font-semibold" title={it.title}>
+                <span className="flex items-start gap-1">
+                  {it.kind === "assignment" ? <NotebookPen className="mt-0.5 size-3 shrink-0" aria-hidden /> : <ClipboardList className="mt-0.5 size-3 shrink-0" aria-hidden />}
+                  <span className="line-clamp-2 max-w-36 break-words">{it.title}</span>
                 </span>
-                <span className="font-normal normal-case tracking-normal">/{it.possible}</span>
+                <span className="font-normal tabular-nums">/{it.possible}</span>
               </th>
             ))}
-            <th className="px-3 py-2.5 font-medium">Total</th>
-            <th className="px-3 py-2.5 font-medium">Grade</th>
+            <th className="px-3 py-2.5 align-bottom font-semibold">Total</th>
+            <th className="px-3 py-2.5 align-bottom font-semibold">Grade</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -57,7 +59,7 @@ export function GradebookTable({ book }: { book: Book }) {
               </td>
               <td className="px-3 py-2">
                 {r.total.letter ? (
-                  <span className={cx("inline-grid min-w-9 place-items-center rounded-lg px-2 py-1 text-xs font-semibold", r.total.letter.letter === "F" ? "bg-danger/10 text-danger" : "bg-accent/10 text-accent")}>
+                  <span className={cx("inline-grid min-w-9 place-items-center rounded-lg border border-transparent px-2 py-1 text-xs font-semibold", r.total.letter.letter === "F" ? "bg-danger-tint text-danger-ink" : "bg-primary-tint text-primary-ink")}>
                     {r.total.letter.letter}
                   </span>
                 ) : (

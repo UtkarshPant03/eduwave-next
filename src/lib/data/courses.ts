@@ -4,6 +4,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { displayColors } from "@/lib/course-colors";
 import { finalizeExpiredAttempts } from "@/lib/quiz-engine";
 import { countOf, outer, staffOf } from "./sql";
 
@@ -57,14 +58,34 @@ export function listInstructorCourses(instructorId: string) {
     .orderBy(desc(courses.term), asc(courses.code));
 }
 
-export function listStudentCourses(userId: string) {
-  return db
-    .select({ ...courseCard, instructor: users.name, activities: activityCount, done: doneCount(userId) })
+/**
+ * The colour key each of a student's courses is DISPLAYED with: the stored key, except that
+ * a course whose colour collapses with an earlier-enrolled course under colour-vision
+ * deficiency is remapped (displayColors(), DESIGN_PLAN.md §4.3). Display only; stored keys
+ * are unchanged and staff see them as stored.
+ */
+export async function studentCourseColors(userId: string) {
+  const rows = await db
+    .select({ id: courses.id, color: courses.color })
     .from(courses)
     .innerJoin(enrollments, and(eq(enrollments.courseId, courses.id), eq(enrollments.userId, userId)))
-    .innerJoin(users, eq(users.id, courses.instructorId))
     .where(eq(courses.published, true))
-    .orderBy(asc(courses.code));
+    .orderBy(asc(enrollments.enrolledAt), asc(courses.code));
+  return displayColors(rows);
+}
+
+export async function listStudentCourses(userId: string) {
+  const [rows, colors] = await Promise.all([
+    db
+      .select({ ...courseCard, instructor: users.name, activities: activityCount, done: doneCount(userId) })
+      .from(courses)
+      .innerJoin(enrollments, and(eq(enrollments.courseId, courses.id), eq(enrollments.userId, userId)))
+      .innerJoin(users, eq(users.id, courses.instructorId))
+      .where(eq(courses.published, true))
+      .orderBy(asc(courses.code)),
+    studentCourseColors(userId),
+  ]);
+  return rows.map((r) => ({ ...r, color: colors.get(r.id) ?? r.color }));
 }
 
 /** Published courses with whether the student is already enrolled. Keys are never returned. */

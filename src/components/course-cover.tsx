@@ -1,16 +1,22 @@
 import Link from "next/link";
-import { GraduationCap, Users } from "lucide-react";
-import { coverFor } from "@/lib/course-colors";
-import { Badge, cx, Progress } from "./ui";
+import { EyeOff, GraduationCap, Users } from "lucide-react";
+import { courseKey } from "@/lib/course-colors";
+import { Badge, CourseChip, cx, Progress } from "./ui";
 
 /**
- * A course's identifying colour, used sparingly: a solid swatch or a thin strip, never a
- * full-bleed gradient. Colour helps people scan a list; the code and title identify the course.
+ * A course's identifying colour as a tinted band with the course code chip (catalogue
+ * cards), or as a thin strip in the course's solid colour. Colour helps people scan a list;
+ * the code and title identify the course. Colours come from `data-course` (globals.css),
+ * so they follow the theme.
  */
 export function CourseCover({ code, color, className, children }: { code: string; color: string; className?: string; children?: React.ReactNode }) {
   return (
-    <div className={cx("relative overflow-hidden", className)} style={{ background: coverFor(color).from }} aria-hidden={!children}>
-      {code && <span className="sr-only">{code}</span>}
+    <div data-course={courseKey(color)} className={cx("relative overflow-hidden", code ? "bg-course-tint" : "bg-course", className)} aria-hidden={!children}>
+      {code && (
+        <span className="absolute left-4 top-4">
+          <CourseChip code={code} color={color} />
+        </span>
+      )}
       {children}
     </div>
   );
@@ -32,23 +38,25 @@ export type CourseCardData = {
   toGrade?: number;
 };
 
+/**
+ * Course card: code chip on its own line (with any status badges), the title, then one
+ * wrapping row of facts. No term (every card on a page shares it) and no separator
+ * characters, so nothing dangles when the row wraps.
+ */
 export function CourseCard({ course, href }: { course: CourseCardData; href: string }) {
   const progress = course.done != null && course.activities ? (course.done / course.activities) * 100 : null;
   return (
-    <Link href={href} className="card-hover group block overflow-hidden rounded-xl border border-border bg-surface">
-      <div className="h-1" style={{ background: coverFor(course.color).from }} aria-hidden />
+    <Link href={href} data-course={courseKey(course.color)} className="card-hover group block overflow-hidden rounded-xl border border-border bg-surface shadow-e1">
+      <div className="h-1 bg-course" aria-hidden />
       <div className="space-y-2 p-4">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-          <span className="font-mono font-semibold text-foreground">{course.code}</span>
-          <span aria-hidden>·</span>
-          <span>{course.term}</span>
-          <span aria-hidden>·</span>
-          <span>{course.credits} credits</span>
-          {course.published === false && <Badge tone="warning">Hidden</Badge>}
+        <div className="flex flex-wrap items-center gap-2">
+          <CourseChip code={course.code} color={course.color} />
+          {course.published === false && <Badge tone="warning" icon={<EyeOff aria-hidden />}>Hidden</Badge>}
           {course.toGrade ? <Badge tone="accent">{course.toGrade} to grade</Badge> : null}
         </div>
         <p className="line-clamp-2 font-semibold leading-snug group-hover:underline">{course.title}</p>
-        <p className="flex flex-wrap items-center gap-3 text-xs text-muted">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+          <span>{course.credits} credits</span>
           {course.instructor && (
             <span className="flex items-center gap-1"><GraduationCap className="size-3.5" aria-hidden /> {course.instructor}</span>
           )}
@@ -56,7 +64,7 @@ export function CourseCard({ course, href }: { course: CourseCardData; href: str
             <span className="flex items-center gap-1"><Users className="size-3.5" aria-hidden /> {course.students} enrolled</span>
           )}
         </p>
-        {progress != null && <Progress value={progress} label={`${course.code} progress`} />}
+        {progress != null && <Progress value={progress} label={`${course.code} progress`} course={course.color} />}
       </div>
     </Link>
   );

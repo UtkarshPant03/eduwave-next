@@ -190,8 +190,8 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_17rem] [&>*]:min-w-0">
       <Card className="relative overflow-hidden">
-        <div className="absolute inset-x-0 top-0 h-1 bg-surface-2" aria-hidden>
-          <div className={`h-full transition-[width] duration-500 ${pct < 0.1 ? "bg-danger" : pct < 0.25 ? "bg-warning" : "bg-brand"}`} style={{ width: `${pct * 100}%` }} />
+        <div className="ew-track absolute inset-x-0 top-0 h-1 bg-track" aria-hidden>
+          <div className={`ew-fill h-full transition-[width] duration-500 ${pct < 0.1 ? "bg-danger" : pct < 0.25 ? "bg-warning" : "bg-primary"}`} style={{ width: `${pct * 100}%` }} />
         </div>
         <div className="flex items-center justify-between text-sm text-muted">
           <span>Question {index + 1} of {questions.length}{q.points !== 1 ? ` · ${q.points} points` : ""}</span>
@@ -206,12 +206,12 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
             return (
               <label
                 key={`${q.id}-${k}`}
-                className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ${
-                  isPicked ? "border-accent bg-accent/10 shadow-sm" : "border-border hover:border-muted hover:bg-surface-2"
+                className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                  isPicked ? "border-2 border-primary bg-primary-tint px-[15px] py-[11px]" : "border-border-input hover:bg-surface-2"
                 }`}
               >
                 <input type={q.type === "multiple" ? "checkbox" : "radio"} name={`q-${q.id}`} checked={isPicked} onChange={() => choose(q, k)} className="sr-only" />
-                <span aria-hidden className={`grid size-7 shrink-0 place-items-center ${q.type === "multiple" ? "rounded-md" : "rounded-lg"} border text-xs font-semibold ${isPicked ? "bg-brand border-transparent text-white" : "border-border text-muted"}`}>
+                <span aria-hidden className={`grid size-7 shrink-0 place-items-center ${q.type === "multiple" ? "rounded-md" : "rounded-lg"} border text-xs font-semibold ${isPicked ? "border-transparent bg-primary text-on-primary" : "border-border-input text-muted"}`}>
                   {k + 1}
                 </span>
                 <span>{opt}</span>

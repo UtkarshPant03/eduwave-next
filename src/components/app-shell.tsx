@@ -33,7 +33,8 @@ export function AppShell({ role, links, children }: { role: keyof typeof ROLE_LA
         <div className="px-2">
           <Logo href={home} subtitle={ROLE_LABEL[role]} />
         </div>
-        <nav aria-label="Main" className="flex-1 overflow-y-auto">
+        {/* p-1: room for the 2 px focus ring and its 2 px offset inside the scrolling nav. */}
+        <nav aria-label="Main" className="-mx-1 flex-1 overflow-y-auto p-1">
           <Suspense fallback={<StaticNav links={links} />}>
             <ActiveNav links={links} />
           </Suspense>
@@ -41,12 +42,13 @@ export function AppShell({ role, links, children }: { role: keyof typeof ROLE_LA
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-40 flex items-center gap-2 border-b border-border bg-surface px-4 py-2.5 sm:px-6">
+        {/* flex-wrap: at 320 px with text spacing or longer translated labels the controls wrap instead of scrolling the page. */}
+        <header className="ew-sticky sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2.5 sm:px-6">
           <Suspense fallback={<span className="size-9 lg:hidden" />}>
             <MobileNav links={links} header={<Logo href={home} />} footer={logoutForm} />
           </Suspense>
           <div className="lg:hidden">
-            <Logo href={home} />
+            <Logo href={home} compact />
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             <PaletteButton />

@@ -1,7 +1,7 @@
 import { AlarmClock, Award, CheckCircle2, FileText, MessageSquareQuote, Paperclip } from "lucide-react";
 import { SubmissionForm } from "@/components/client/submission-form";
 import { Markdown } from "@/components/markdown";
-import { Badge, Card, IconChip, PageHeader, ProgressRing } from "@/components/ui";
+import { Badge, Card, IconChip, PageHeader, Progress } from "@/components/ui";
 import { requireStudent } from "@/lib/auth/dal";
 import { getAssignmentForStudent } from "@/lib/data/assessments";
 import { formatBytes, formatDateTime, formatRelative, requestTime } from "@/lib/format";
@@ -32,12 +32,10 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
 
           {graded && (
             <Card title="Feedback" icon={<MessageSquareQuote />} className="border-success/40">
-              <div className="flex flex-wrap items-center gap-5">
-                <ProgressRing value={(submission.grade! / assignment.maxPoints) * 100} size={72} label="Score" />
-                <div>
-                  <p className="text-2xl font-semibold tabular-nums">{submission.grade} / {assignment.maxPoints}</p>
-                  <p className="text-xs text-muted">Graded {submission.gradedAt && formatDateTime(submission.gradedAt)}</p>
-                </div>
+              <div>
+                <p className="text-2xl font-semibold tabular-nums">{submission.grade} / {assignment.maxPoints}</p>
+                <div className="mt-2 max-w-xs"><Progress value={(submission.grade! / assignment.maxPoints) * 100} label="Score" /></div>
+                <p className="mt-1 text-xs text-muted">Graded {submission.gradedAt && formatDateTime(submission.gradedAt)}</p>
               </div>
               {submission.feedback && <div className="mt-4 rounded-xl bg-surface-2 p-4 text-sm"><Markdown text={submission.feedback} /></div>}
             </Card>

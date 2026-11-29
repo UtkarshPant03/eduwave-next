@@ -11,7 +11,7 @@ import { db } from "@/db";
 import { courseForStudent } from "@/lib/access";
 import { requireStudent } from "@/lib/auth/dal";
 import { recentAnnouncements } from "@/lib/data/community";
-import { courseOutline } from "@/lib/data/courses";
+import { courseOutline, studentCourseColors } from "@/lib/data/courses";
 import { gradebook } from "@/lib/data/gradebook";
 import { formatDateTime, formatPercent, formatRelative, requestTime } from "@/lib/format";
 import { jitsiLink } from "@/lib/live";
@@ -22,12 +22,13 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
   const user = await requireStudent();
   const course = await courseForStudent(user, courseId);
   const now = requestTime();
-  const [outline, book, instructor, live, [announcement]] = await Promise.all([
+  const [outline, book, instructor, live, [announcement], colors] = await Promise.all([
     courseOutline(course.id, user.id),
     gradebook(course.id, user.id),
     db.query.users.findFirst({ where: (u, { eq }) => eq(u.id, course.instructorId), columns: { name: true } }),
     db.query.liveSessions.findMany({ where: (l, { eq }) => eq(l.courseId, course.id) }),
     recentAnnouncements([course.id], 1),
+    studentCourseColors(user.id),
   ]);
   const items = outline.flatMap((s) => s.items);
   const progress = items.length ? (items.filter((i) => i.done).length / items.length) * 100 : 0;
@@ -36,7 +37,7 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
 
   return (
     <>
-      <CourseHero course={course} instructor={instructor?.name} progress={progress} breadcrumbs={[{ label: "My courses", href: "/student/courses" }, { label: course.code }]} />
+      <CourseHero course={{ ...course, color: colors.get(course.id) ?? course.color }} instructor={instructor?.name} progress={progress} breadcrumbs={[{ label: "My courses", href: "/student/courses" }, { label: course.code }]} />
 
       <Tabs
         tabs={[
@@ -72,7 +73,14 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
               <Card
                 title="Your grades"
                 description="Missing work counts as 0 once the deadline passes. Assignments count once graded."
-                action={mine?.total.letter && <span className="bg-brand rounded-xl px-3 py-1.5 text-sm font-semibold text-white">{mine.total.letter.letter} · {formatPercent(mine.total.percent)}</span>}
+                action={
+                  mine?.total.letter && (
+                    // nowrap: "O · 90%" is one short token and must not split across lines (P5).
+                    <span className="whitespace-nowrap rounded-xl border border-transparent bg-primary-tint px-3 py-1.5 text-sm font-semibold text-primary-ink">
+                      {mine.total.letter.letter} · {formatPercent(mine.total.percent)}
+                    </span>
+                  )
+                }
               >
                 {!mine || book.items.length === 0 ? (
                   <Empty>No graded work yet.</Empty>

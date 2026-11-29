@@ -7,7 +7,7 @@ import { PublishToggle } from "@/components/client/publish-toggle";
 import { CourseCover } from "@/components/course-cover";
 import { Badge, Card, Empty, Field, Input, PageHeader, Select, Table, Textarea } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth/dal";
-import { COURSE_COLORS } from "@/lib/course-colors";
+import { COURSE_COLORS, courseColorLabel } from "@/lib/course-colors";
 import { listAllCourses, listInstructors } from "@/lib/data/admin";
 import { listDepartments, listTerms } from "@/lib/data/institution";
 
@@ -74,7 +74,7 @@ export default async function AdminCoursesPage() {
               </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Cover colour">
-                  <Select name="color" defaultValue="indigo">{COURSE_COLORS.map((c) => <option key={c} value={c}>{c}</option>)}</Select>
+                  <Select name="color" defaultValue="indigo">{COURSE_COLORS.map((c) => <option key={c} value={c}>{courseColorLabel(c)}</option>)}</Select>
                 </Field>
                 <Field label="Weekly sections" hint="Creates Week 1…N"><Input name="weeks" type="number" min={0} max={20} defaultValue={12} /></Field>
               </div>

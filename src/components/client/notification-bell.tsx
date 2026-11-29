@@ -92,7 +92,8 @@ export function NotificationBell() {
       >
         <Bell className="size-4" />
         {data.unread > 0 && (
-          <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white animate-pop">
+          // Count badge in the primary, not red: red is kept for overdue and incorrect (DESIGN_PLAN.md §5.10).
+          <span className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full border border-transparent bg-primary px-1 text-[0.75rem] font-bold leading-none text-on-primary animate-pop">
             {data.unread > 9 ? "9+" : data.unread}
           </span>
         )}

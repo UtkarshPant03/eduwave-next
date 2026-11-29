@@ -24,7 +24,7 @@ export function CatalogFilter({ items, departments }: { items: { key: string; de
               key={d}
               onClick={() => setDept(d)}
               aria-pressed={dept === d}
-              className={`rounded-full border px-3 py-1 text-xs transition ${dept === d ? "bg-brand border-transparent text-white" : "border-border text-muted hover:text-foreground"}`}
+              className={`min-h-8 rounded-full border px-3 py-1 text-xs transition ${dept === d ? "border-transparent bg-primary font-semibold text-on-primary" : "border-border-input text-muted hover:bg-surface-2 hover:text-foreground"}`}
             >
               {d === "all" ? "All departments" : d}
             </button>

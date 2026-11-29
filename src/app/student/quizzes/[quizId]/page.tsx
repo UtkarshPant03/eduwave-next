@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CalendarClock, CheckCircle2, Clock, Info, Lock, RotateCcw, Shuffle, XCircle } from "lucide-react";
 import { startAttempt } from "@/app/actions/student";
 import { QuizRunner } from "@/components/client/quiz-runner";
-import { Badge, Button, Card, PageHeader, ProgressRing, Table } from "@/components/ui";
+import { Badge, Button, Card, PageHeader, Progress, Table } from "@/components/ui";
 import { requireStudent } from "@/lib/auth/dal";
 import { getStudentQuiz, type StudentQuizQuestion } from "@/lib/data/assessments";
 import { formatDateTime, requestTime } from "@/lib/format";
@@ -93,10 +93,11 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
       <PageHeader {...header} />
       <Card className="mb-6">
         <div className="flex flex-wrap items-center gap-6">
-          <ProgressRing value={percent} size={96} label="Score" />
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-sm text-muted">{multi ? `Your score (attempt ${attempt.attemptNumber})` : "Your score"}</p>
             <p className="text-3xl font-semibold tabular-nums">{attempt.score} / {attempt.total}</p>
+            {/* A bar with the percentage beside it replaces the small ring (DESIGN_PLAN.md §7 Phase 1a). */}
+            <div className="mt-2 max-w-xs"><Progress value={percent} label="Score" /></div>
             {multi && graded && finished.length > 1 && (
               <p className="mt-1 text-sm">
                 Counts towards your grade: <strong className="tabular-nums">{graded.score} / {graded.total}</strong> ({GRADING_METHOD_LABEL[quiz.gradingMethod].toLowerCase()})
@@ -164,9 +165,9 @@ function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; rev
             const picked = q.type === "multiple" ? (r.selectedIndexes ?? []).includes(k) : r.selectedIndex === k;
             const correct = q.type === "multiple" ? (key?.correctIndexes ?? []).includes(k) : key?.correctIndex === k;
             return (
-              <li key={k} className={`flex items-center justify-between rounded-xl border px-3 py-2 ${correct ? "border-success/50 bg-success/10" : picked && revealed ? "border-danger/50 bg-danger/10" : picked ? "border-accent" : "border-border"}`}>
+              <li key={k} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border px-3 py-2 ${correct ? "border-success/50 bg-success/10" : picked && revealed ? "border-danger/50 bg-danger/10" : picked ? "border-accent" : "border-border"}`}>
                 {opt}
-                <span className="flex gap-1">
+                <span className="flex flex-wrap gap-1">
                   {picked && <Badge tone={revealed ? (correct ? "success" : "danger") : "accent"}>Your answer</Badge>}
                   {correct && <Badge tone="success">Correct</Badge>}
                 </span>

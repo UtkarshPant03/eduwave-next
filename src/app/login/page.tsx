@@ -13,13 +13,15 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-screen lg:grid-cols-2">
       {/* Brand panel */}
-      <section className="bg-brand hidden p-12 text-white lg:flex lg:flex-col">
+      {/* Paper panel (--panel): darker than the form in dark mode, so it no longer looks disabled.
+          The university logo is added here once the official files and usage rules arrive. */}
+      <section className="hidden border-r border-border bg-panel p-12 text-foreground lg:flex lg:flex-col">
         <div>
-          <div className="inline-flex rounded-lg bg-white px-3 py-2 text-[#202b36]"><Logo /></div>
+          <Logo />
         </div>
         <div className="mt-auto max-w-md">
           <h1 className="text-2xl font-semibold leading-snug">Your courses, deadlines and grades in one place.</h1>
-          <ul className="mt-6 space-y-3 text-white/90">
+          <ul className="mt-6 space-y-3 text-muted [&_svg]:text-primary-ink">
             <li className="flex items-center gap-3"><BookOpenCheck className="size-5" aria-hidden /> Course materials and assignments, week by week</li>
             <li className="flex items-center gap-3"><CalendarCheck2 className="size-5" aria-hidden /> A calendar of every deadline and live class</li>
             <li className="flex items-center gap-3"><ShieldCheck className="size-5" aria-hidden /> Secure accounts issued by your institution</li>
