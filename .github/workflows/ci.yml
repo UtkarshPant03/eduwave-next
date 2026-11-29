@@ -56,7 +56,7 @@ jobs:
       - run: npm run test:db
 
   browser:
-    name: Browser suites (e2e, stability, security, institution, attendance, qbank, qbank-attacks, a11y, assign)
+    name: Browser suites (e2e, stability, security, institution, attendance, qbank, qbank-attacks, assign-attacks, a11y, assign)
     runs-on: ubuntu-latest
     env:
       EDUWAVE_ENV: local
@@ -94,6 +94,8 @@ jobs:
           npm start -- -p 3100 >> server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:3100/login > /dev/null && break; sleep 1; done
       - run: npm run test:qbank-attacks
+      # Assignment attacks (4.5): crafted calls, leaks, ZIP safety; needs the seeded Lab 2/Lab 4.
+      - run: npm run test:assign-attacks
       - run: npm run test:a11y
       # Assignments (4.5): runs last because it adds assignments, grades and notifications to the
       # seeded CS201 course (the a11y scan above expects the seed's notification counts).
