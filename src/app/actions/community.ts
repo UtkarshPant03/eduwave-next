@@ -9,6 +9,7 @@ import { courseForMember } from "@/lib/access";
 import { requireUser } from "@/lib/auth/dal";
 import { rateLimit } from "@/lib/auth/throttle";
 import { firstIssue, type FormState } from "@/lib/form";
+import { recordActivity } from "@/lib/data/activity-log";
 import { notifyCourse, notifyUser } from "@/lib/notify";
 import { plainText } from "@/components/markdown";
 
@@ -34,6 +35,7 @@ export async function createThread(_: FormState, formData: FormData): Promise<Fo
     .insert(schema.threads)
     .values({ courseId: course.id, authorId: user.id, title: parsed.data.title, body: parsed.data.body, isAnnouncement, pinned: isAnnouncement })
     .returning({ id: schema.threads.id });
+  await recordActivity(user, course.id, "post_created", t.id);
 
   if (isAnnouncement) {
     await notifyCourse(course.id, { title: `${course.code} announcement: ${parsed.data.title}`, body: plainText(parsed.data.body).slice(0, 140), link: `/student/courses/${course.id}/discussions/${t.id}` }, user.id);
@@ -59,6 +61,7 @@ export async function reply(_: FormState, formData: FormData): Promise<FormState
 
   await db.insert(schema.posts).values({ threadId: thread.id, authorId: user.id, body: body.data });
   await db.update(schema.threads).set({ lastActivityAt: sql`now()` }).where(eq(schema.threads.id, thread.id));
+  await recordActivity(user, course.id, "post_created", thread.id);
   if (thread.authorId !== user.id) {
     const authorRole = (await db.query.users.findFirst({ where: (u, { eq }) => eq(u.id, thread.authorId), columns: { role: true } }))?.role ?? "student";
     await notifyUser(thread.authorId, {

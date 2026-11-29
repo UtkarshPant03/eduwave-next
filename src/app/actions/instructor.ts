@@ -846,10 +846,16 @@ export async function updateQuiz(draft: z.input<typeof quizUpdate>): Promise<For
       const started = await tx.$count(schema.attempts, eq(schema.attempts.quizId, existing.id));
       if (started > 0 && replacing) return { error: `Questions are locked because ${started} student${started === 1 ? " has" : "s have"} started this quiz.` };
       if (started > 0 && q.timeLimitMinutes !== existing.timeLimitMinutes) return { error: "The time limit is locked once students have started." };
+      // 4.10: students with their own attempt limit (an override) are measured against that one.
       const [{ used }] = await tx
         .select({ used: sql<number>`coalesce(max(${schema.attempts.attemptNumber}), 0)`.mapWith(Number) })
         .from(schema.attempts)
-        .where(eq(schema.attempts.quizId, existing.id));
+        .where(
+          and(
+            eq(schema.attempts.quizId, existing.id),
+            sql`(select o.max_attempts from eduwave_quiz_override(${existing.id}::uuid, ${schema.attempts.studentId}) o) is null`,
+          ),
+        );
       if (q.maxAttempts < used) return { error: `A student has already made ${used} attempts, so the limit can't be lower than that.` };
 
       await tx

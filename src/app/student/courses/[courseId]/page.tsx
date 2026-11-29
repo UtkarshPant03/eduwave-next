@@ -10,6 +10,7 @@ import { Badge, Card, Empty, Table } from "@/components/ui";
 import { db } from "@/db";
 import { courseForStudent } from "@/lib/access";
 import { requireStudent } from "@/lib/auth/dal";
+import { recordActivity } from "@/lib/data/activity-log";
 import { recentAnnouncements } from "@/lib/data/community";
 import { courseOutline } from "@/lib/data/courses";
 import { studentCourseCompletion } from "@/lib/data/course-completion";
@@ -23,6 +24,8 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
   const { courseId } = routeIds(await params);
   const user = await requireStudent();
   const course = await courseForStudent(user, courseId);
+  // Participation reports (4.10): last course access.
+  await recordActivity(user, course.id, "course_viewed");
   const now = requestTime();
   const [outline, book, instructor, live, [announcement], completion, groups] = await Promise.all([
     courseOutline(course.id, user.id),
@@ -37,7 +40,8 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
   ]);
   // Required activities the student can't see are never named (restrict access, 4.7).
   const visibleIds = new Set(outline.flatMap((s) => s.items.map((i) => i.id)));
-  const items = outline.flatMap((s) => s.items);
+  // Labels (4.10) are headings, not activities: they don't count towards progress.
+  const items = outline.flatMap((s) => s.items).filter((i) => i.resourceKind !== "label");
   const progress = items.length ? (items.filter((i) => i.done).length / items.length) * 100 : 0;
   const liveLinks = Object.fromEntries(live.map((l) => [l.id, jitsiLink(l, user.name, now)]).filter(([, v]) => v)) as Record<string, string>;
   const mine = book.rows[0];

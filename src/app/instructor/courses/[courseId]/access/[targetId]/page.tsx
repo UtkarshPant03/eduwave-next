@@ -34,7 +34,8 @@ export default async function EditAccessPage({ params }: PageProps<"/instructor/
   const rule = activity ? (rules.get(activity.id) ?? defaultRule(activity.kind)) : null;
   const restriction = restrictions.get(targetId) ?? null;
   // Activities inside a restricted section can't be conditions of that section (a loop); the server explains if chosen.
-  const options = activities.filter((a) => a.id !== targetId).map((a) => ({ id: a.id, title: a.title, kind: a.kind }));
+  // Labels (4.10) never complete, so they can't be conditions.
+  const options = activities.filter((a) => a.id !== targetId && !a.label).map((a) => ({ id: a.id, title: a.title, kind: a.kind }));
 
   return (
     <>
@@ -49,7 +50,12 @@ export default async function EditAccessPage({ params }: PageProps<"/instructor/
         title={title}
       />
       <div className="grid gap-6 xl:grid-cols-2 [&>*]:min-w-0">
-        {activity && rule && (
+        {activity?.label && (
+          <Card title="Complete when" icon={<CheckCircle2 />}>
+            <p className="text-sm text-muted">A label is a heading or short text in the course outline: it has no completion and doesn&apos;t count towards progress. You can still restrict who sees it.</p>
+          </Card>
+        )}
+        {activity && rule && !activity.label && (
           <Card title="Complete when" icon={<CheckCircle2 />} description="Computed on the server and recorded with a time. Grade conditions use released grades only (overrides included).">
             <ActionForm action={saveCompletionRule} submitLabel="Save completion condition" toastOnSuccess>
               <input type="hidden" name="courseId" value={course.id} />

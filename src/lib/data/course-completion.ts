@@ -109,7 +109,8 @@ export async function completionReport(courseId: string) {
       ? await studentCourseCompletion(courseId, s.id, { state: states.get(s.id), criteria, recorded: recordedBy.get(s.id) ?? null })
       : null;
     const state = states.get(s.id)!;
-    const visible = state.activities.filter((a) => !state.items.get(a.id)?.access.hidden);
+    // Labels (4.10) never complete, so they don't count.
+    const visible = state.activities.filter((a) => !a.label && !state.items.get(a.id)?.access.hidden);
     rows.push({
       student: s,
       activitiesDone: visible.filter((a) => state.items.get(a.id)?.completion.complete).length,

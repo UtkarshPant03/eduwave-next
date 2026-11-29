@@ -23,9 +23,12 @@ import {
   type TotalMethod,
 } from "@/lib/grading";
 import { gradedResult, type FinishedAttempt } from "@/lib/questions";
-import { finalizeExpiredAttempts, quizPossible } from "@/lib/quiz-engine";
+import { effectiveAssignment } from "@/lib/overrides";
+import { finalizeExpiredAttempts, GRACE_MS, quizPossible } from "@/lib/quiz-engine";
+import { reviewView } from "@/lib/quiz-review";
 import { hiddenItemIds } from "./availability";
 import { courseParticipants } from "./courses";
+import { courseTimingOverrides, quizClosesForAll } from "./overrides";
 
 const { assignments, quizzes, submissions, attempts, gradeOverrides, gradeOverrideEvents, users } = schema;
 
@@ -99,7 +102,16 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
       .where(eq(assignments.courseId, courseId))
       .orderBy(asc(assignments.dueAt)),
     db
-      .select({ id: quizzes.id, title: quizzes.title, deadline: quizzes.deadline, gradingMethod: quizzes.gradingMethod, categoryId: quizzes.gradeCategoryId, released: quizzes.gradesReleased })
+      .select({
+        id: quizzes.id,
+        title: quizzes.title,
+        deadline: quizzes.deadline,
+        gradingMethod: quizzes.gradingMethod,
+        categoryId: quizzes.gradeCategoryId,
+        released: quizzes.gradesReleased,
+        reviewImmediate: quizzes.reviewImmediate,
+        reviewAfterClose: quizzes.reviewAfterClose,
+      })
       .from(quizzes)
       .where(eq(quizzes.courseId, courseId)),
     courseParticipants(courseId, onlyStudentId),
@@ -114,7 +126,24 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
   // Activities hidden from this student by a restriction (4.7) aren't in their view at all:
   // no title, no value, and they don't count towards the total they see.
   const hidden = forStudent ? await hiddenItemIds(courseId, onlyStudentId!) : new Set<string>();
-  const items: GradeItem[] = [
+  // 4.10: per-student deadlines (overrides and extensions) decide when missing work counts;
+  // quiz review options decide whether a student sees the score yet.
+  const [timing, closesForAll] = await Promise.all([courseTimingOverrides(courseId, students.map((s) => s.id)), forStudent ? quizClosesForAll(qz) : new Map<string, Date>()]);
+  const scoreShown = (q: (typeof qz)[number]) =>
+    reviewView({ reviewImmediate: q.reviewImmediate, reviewAfterClose: q.reviewAfterClose, gradesReleased: q.released }, closesForAll.get(q.id) ?? q.deadline, now, GRACE_MS).allowed.has("score");
+  const asgById = new Map(asg.map((a) => [a.id, a]));
+  const ownTiming = (item: GradeItem, studentId: string): { due: Date; closes: Date } => {
+    if (item.kind === "quiz") {
+      const d = timing.quiz.get(`${item.id}:${studentId}`)?.deadline;
+      return d ? { due: d, closes: d } : item;
+    }
+    const e = timing.asg.get(`${item.id}:${studentId}`);
+    const a = asgById.get(item.id);
+    if (!e || !a) return item;
+    const eff = effectiveAssignment(a, e);
+    return { due: eff.dueAt, closes: new Date(eff.dueAt.getTime() + eff.lateDays * DAY) };
+  };
+  const baseItems: GradeItem[] = [
     ...asg.map((a) => ({
       id: a.id,
       kind: "assignment" as const,
@@ -133,11 +162,12 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
       due: q.deadline,
       closes: q.deadline,
       categoryId: q.categoryId,
-      released: q.released,
+      // A student's own view: the score only once the review options show it (4.10).
+      released: forStudent ? q.released && scoreShown(q) : q.released,
     })),
-  ]
-    .filter((it) => !hidden.has(it.id))
-    .sort((a, b) => a.due.getTime() - b.due.getTime());
+  ].filter((it) => !hidden.has(it.id));
+  // A student's own view shows their own dates.
+  const items = (forStudent ? baseItems.map((it) => ({ ...it, ...ownTiming(it, onlyStudentId!) })) : baseItems).sort((a, b) => a.due.getTime() - b.due.getTime());
 
   const ids = students.map((s) => s.id);
   const [subs, atts, overrides] = await Promise.all([
@@ -206,7 +236,7 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
         cells[item.id] = { earned: null, possible: item.possible, counted: false, status: "unreleased", categoryId };
         continue;
       }
-      const closed = item.closes.getTime() < now;
+      const closed = ownTiming(item, s.id).closes.getTime() < now;
       const missing: GradeCell = { earned: closed ? 0 : null, possible: item.possible, counted: closed, status: closed ? "missing" : "upcoming" };
       let cell: GradeCell;
       if (item.kind === "assignment") {

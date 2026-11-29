@@ -75,6 +75,21 @@ export async function renameGroupSet(_: FormState, formData: FormData): Promise<
   return { success: "Group set renamed." };
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Removed quiz overrides and assignment extensions (4.10: every value NULL) of these groups
+ * no longer do anything; they are deleted so the group can go (their history stays in
+ * override_events). Active ones still block the delete (FK RESTRICT).
+ */
+async function dropRemovedOverrides(tx: Tx, groupIds: string[]) {
+  if (groupIds.length === 0) return;
+  const qo = schema.quizOverrides;
+  const ae = schema.assignmentExtensions;
+  await tx.delete(qo).where(and(inArray(qo.groupId, groupIds), sql`num_nonnulls(${qo.opensAt}, ${qo.deadline}, ${qo.timeLimitMinutes}, ${qo.maxAttempts}) = 0`));
+  await tx.delete(ae).where(and(inArray(ae.groupId, groupIds), sql`num_nonnulls(${ae.dueAt}, ${ae.lateDays}) = 0`));
+}
+
 /** Deletes a set and its groups. Refused while an assignment or a restriction uses it. */
 export async function deleteGroupSet(courseId: string, setId: string): Promise<{ error?: string }> {
   const { user, course } = await manageCourse(courseId);
@@ -83,9 +98,13 @@ export async function deleteGroupSet(courseId: string, setId: string): Promise<{
   const used = await db.$count(schema.assignments, eq(schema.assignments.groupSetId, set.id));
   if (used > 0) return { error: `${used} assignment${used === 1 ? " uses" : "s use"} this group set, so it can't be deleted.` };
   try {
-    await db.delete(schema.groupSets).where(eq(schema.groupSets.id, set.id));
+    await db.transaction(async (tx) => {
+      const groups = await tx.select({ id: schema.courseGroups.id }).from(schema.courseGroups).where(eq(schema.courseGroups.groupSetId, set.id));
+      await dropRemovedOverrides(tx, groups.map((g) => g.id));
+      await tx.delete(schema.groupSets).where(eq(schema.groupSets.id, set.id));
+    });
   } catch (err) {
-    if (isForeignKeyViolation(err)) return { error: "An access restriction uses this group set or one of its groups. Remove that condition first." };
+    if (isForeignKeyViolation(err)) return { error: "An access restriction, a quiz override or an assignment extension uses this group set or one of its groups. Remove it first." };
     throw err;
   }
   await audit(user.id, "groups_changed", `${course.code} ${course.term}: group set "${set.name}" deleted`);
@@ -135,9 +154,12 @@ export async function deleteGroup(courseId: string, groupId: string): Promise<{ 
   const work = await db.$count(schema.groupSubmissions, eq(schema.groupSubmissions.groupId, group.id));
   if (work > 0) return { error: "This group has submitted work, so it can't be deleted: that would erase its submissions and grades. You can still move its members." };
   try {
-    await db.delete(schema.courseGroups).where(eq(schema.courseGroups.id, group.id));
+    await db.transaction(async (tx) => {
+      await dropRemovedOverrides(tx, [group.id]);
+      await tx.delete(schema.courseGroups).where(eq(schema.courseGroups.id, group.id));
+    });
   } catch (err) {
-    if (isForeignKeyViolation(err)) return { error: "An access restriction uses this group, or it has submitted work. Remove that condition first." };
+    if (isForeignKeyViolation(err)) return { error: "An access restriction, a quiz override or an assignment extension uses this group, or it has submitted work. Remove that first." };
     throw err;
   }
   await audit(user.id, "groups_changed", `${course.code} ${course.term}: group "${group.name}" deleted`);

@@ -50,6 +50,7 @@ export async function saveCompletionRule(_: FormState, formData: FormData): Prom
   const { itemId, condition } = parsed.data;
   const activity = (await courseActivities(course.id)).find((a) => a.id === itemId);
   if (!activity) return { error: "That activity isn't in this course." };
+  if (activity.label) return { error: "Labels have no completion condition." };
   if (!CONDITIONS_FOR[activity.kind].includes(condition)) return { error: "That condition doesn't apply to this kind of activity." };
   const minPercent = condition === "min_grade" ? parsed.data.minPercent : null;
   if (condition === "min_grade" && minPercent == null) return { error: "Enter the minimum grade (1–100%)." };
@@ -120,6 +121,7 @@ export async function saveRestriction(input: RestrictionInput): Promise<FormStat
       const item = byId.get(c.itemId);
       if (!item) return { error: "A condition names an activity that isn't in this course." };
       if (item.id === targetId) return { error: "An activity can't be restricted by itself." };
+      if (item.label) return { error: "A label never completes, so it can't be a condition." };
       if (c.kind === "grade" && item.kind !== "assignment" && item.kind !== "quiz") return { error: "Grade conditions need an assignment or a quiz." };
     }
   }
@@ -214,6 +216,7 @@ export async function saveCourseCompletion(_: FormState, formData: FormData): Pr
   const byId = new Map(activities.map((a) => [a.id, a]));
   const chosen = [...new Set(required.data)].map((id) => byId.get(id));
   if (chosen.some((a) => !a)) return { error: "An activity was removed meanwhile. Reload the page and try again." };
+  if (chosen.some((a) => a?.label)) return { error: "Labels never complete, so they can't be required for course completion." };
 
   await db.transaction(async (tx) => {
     await lockCourse(tx, course.id);

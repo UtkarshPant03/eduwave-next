@@ -27,7 +27,9 @@ import {
 } from "@/lib/completion";
 import { formatDateTime } from "@/lib/format";
 import { gradedResult, type GradingMethod } from "@/lib/questions";
-import { quizPossible } from "@/lib/quiz-engine";
+import { GRACE_MS, quizPossible } from "@/lib/quiz-engine";
+import { reviewView } from "@/lib/quiz-review";
+import { quizClosesForAll } from "./overrides";
 
 const { resources, assignments, quizzes, liveSessions, sections } = schema;
 
@@ -42,6 +44,8 @@ export type CourseActivity = {
   gradingMethod: GradingMethod | null;
   /** Assignments (4.9): the marking workflow is on, so each submission is released on its own. */
   workflow?: boolean;
+  /** Resources (4.10): a label is shown in the outline but never completes or counts for progress. */
+  label?: boolean;
 };
 
 export type AccessState = { open: boolean; hidden: boolean; reason: string | null };
@@ -57,24 +61,37 @@ const OPEN: AccessState = { open: true, hidden: false, reason: null };
 /** Every activity of a course (the four kinds), oldest first within each kind. */
 export async function courseActivities(courseId: string): Promise<CourseActivity[]> {
   const [res, asg, qz, live] = await Promise.all([
-    db.select({ id: resources.id, title: resources.title, sectionId: resources.sectionId }).from(resources).where(eq(resources.courseId, courseId)).orderBy(asc(resources.createdAt)),
+    db.select({ id: resources.id, title: resources.title, sectionId: resources.sectionId, resourceKind: resources.kind }).from(resources).where(eq(resources.courseId, courseId)).orderBy(asc(resources.createdAt)),
     db
       .select({ id: assignments.id, title: assignments.title, sectionId: assignments.sectionId, maxPoints: assignments.maxPoints, released: assignments.gradesReleased, workflow: assignments.markingWorkflow })
       .from(assignments)
       .where(eq(assignments.courseId, courseId))
       .orderBy(asc(assignments.dueAt)),
     db
-      .select({ id: quizzes.id, title: quizzes.title, sectionId: quizzes.sectionId, released: quizzes.gradesReleased, gradingMethod: quizzes.gradingMethod })
+      .select({
+        id: quizzes.id,
+        title: quizzes.title,
+        sectionId: quizzes.sectionId,
+        released: quizzes.gradesReleased,
+        gradingMethod: quizzes.gradingMethod,
+        deadline: quizzes.deadline,
+        reviewImmediate: quizzes.reviewImmediate,
+        reviewAfterClose: quizzes.reviewAfterClose,
+      })
       .from(quizzes)
       .where(eq(quizzes.courseId, courseId))
       .orderBy(asc(quizzes.deadline)),
     db.select({ id: liveSessions.id, title: liveSessions.title, sectionId: liveSessions.sectionId }).from(liveSessions).where(eq(liveSessions.courseId, courseId)).orderBy(asc(liveSessions.startsAt)),
   ]);
-  const possible = await quizPossible(qz.map((q) => q.id));
+  const [possible, closes] = await Promise.all([quizPossible(qz.map((q) => q.id)), quizClosesForAll(qz)]);
+  // 4.10: a quiz score counts for grade conditions only once the review options show it to students.
+  const now = Date.now();
+  const scoreShown = (q: (typeof qz)[number]) =>
+    reviewView({ reviewImmediate: q.reviewImmediate, reviewAfterClose: q.reviewAfterClose, gradesReleased: q.released }, closes.get(q.id) ?? q.deadline, now, GRACE_MS).allowed.has("score");
   return [
-    ...res.map((r) => ({ ...r, kind: "resource" as const, possible: 0, released: true, gradingMethod: null })),
+    ...res.map(({ resourceKind, ...r }) => ({ ...r, kind: "resource" as const, possible: 0, released: true, gradingMethod: null, label: resourceKind === "label" })),
     ...asg.map((a) => ({ id: a.id, title: a.title, sectionId: a.sectionId, kind: "assignment" as const, possible: a.maxPoints, released: a.released, gradingMethod: null, workflow: a.workflow })),
-    ...qz.map((q) => ({ id: q.id, title: q.title, sectionId: q.sectionId, kind: "quiz" as const, possible: possible.get(q.id) ?? 0, released: q.released, gradingMethod: q.gradingMethod })),
+    ...qz.map((q) => ({ id: q.id, title: q.title, sectionId: q.sectionId, kind: "quiz" as const, possible: possible.get(q.id) ?? 0, released: q.released && scoreShown(q), gradingMethod: q.gradingMethod })),
     ...live.map((l) => ({ ...l, kind: "live" as const, possible: 0, released: true, gradingMethod: null })),
   ];
 }

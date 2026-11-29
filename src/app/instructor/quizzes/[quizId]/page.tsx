@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { CheckCircle2, Clock, Download, Pencil, Shuffle, Target, Users } from "lucide-react";
 import { ScoreDistribution } from "@/components/client/charts";
+import { QuizReviewCard } from "@/components/course/quiz-review-card";
+import { courseStaffRole } from "@/lib/access";
+import { staffCan } from "@/lib/auth/capabilities";
 import { Badge, buttonClass, Card, Empty, PageHeader, StatTile, Table } from "@/components/ui";
 import { requireInstructor } from "@/lib/auth/dal";
 import { getQuizAnalytics } from "@/lib/data/assessments";
@@ -25,6 +28,7 @@ export default async function QuizAnalyticsPage({ params }: PageProps<"/instruct
   const buckets = BUCKETS.map((range, i) => ({ range, students: percents.filter((p) => (i === 0 ? p <= 20 : p > i * 20 && p <= (i + 1) * 20)).length }));
   const hardest = [...questionStats].filter((q) => q.answered > 0).sort((a, b) => a.correct / a.answered - b.correct / b.answered)[0];
   const multi = quiz.maxAttempts > 1;
+  const canManage = user.role === "admin" || staffCan(await courseStaffRole(user.id, course.id), "course.manage");
 
   return (
     <>
@@ -63,6 +67,8 @@ export default async function QuizAnalyticsPage({ params }: PageProps<"/instruct
           </span>
         </p>
       )}
+
+      <QuizReviewCard quiz={quiz} courseId={course.id} canManage={canManage} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Score distribution" description={multi ? "Number of students in each score band (the attempt that counts)." : "Number of students in each score band."}>

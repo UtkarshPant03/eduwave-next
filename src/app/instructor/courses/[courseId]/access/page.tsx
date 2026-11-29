@@ -86,8 +86,14 @@ export default async function CompletionAccessPage({ params }: PageProps<"/instr
                         <span className="block text-xs text-muted">{ACTIVITY_LABEL[a.kind]}</span>
                       </td>
                       <td className="px-2 py-2 text-xs">
-                        {ruleLabel(a.kind, rule)}
-                        {isDefaultRule(a.kind, rule) && <span className="text-muted"> (default)</span>}
+                        {a.label ? (
+                          <span className="text-muted">Label: no completion</span>
+                        ) : (
+                          <>
+                            {ruleLabel(a.kind, rule)}
+                            {isDefaultRule(a.kind, rule) && <span className="text-muted"> (default)</span>}
+                          </>
+                        )}
                         {required.has(a.id) && <span className="mt-1 block"><Badge tone="accent">Required for course completion</Badge></span>}
                       </td>
                       <td className="px-2 py-2 text-xs">
@@ -110,7 +116,7 @@ export default async function CompletionAccessPage({ params }: PageProps<"/instr
             <fieldset className="space-y-1.5">
               <legend className="mb-1 text-sm font-medium">Required activities</legend>
               {activities.length === 0 && <p className="text-sm text-muted">No activities yet.</p>}
-              {activities.map((a) => (
+              {activities.filter((a) => !a.label).map((a) => (
                 <label key={a.id} className="flex items-start gap-2 text-sm">
                   <input type="checkbox" name="required" value={a.id} defaultChecked={required.has(a.id)} className="mt-0.5 size-4 accent-[var(--accent)]" />
                   <span>

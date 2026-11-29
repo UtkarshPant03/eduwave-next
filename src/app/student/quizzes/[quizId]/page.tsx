@@ -9,6 +9,7 @@ import { studentActivityGate } from "@/lib/data/activity-gate";
 import { getStudentQuiz, type StudentQuizQuestion } from "@/lib/data/assessments";
 import { formatDateTime, requestTime } from "@/lib/format";
 import { GRADING_METHOD_LABEL } from "@/lib/questions";
+import { REVIEW_LABEL } from "@/lib/quiz-review";
 import { attemptEndsAt } from "@/lib/quiz-engine";
 import { routeIds } from "@/lib/route-ids";
 
@@ -20,7 +21,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
   // Restrict access (4.7): hidden = 404; greyed = title and reason only.
   const gate = await studentActivityGate(user, "quiz", quizId);
   if (!gate.access.open) return <RestrictedActivity course={gate.course} title={gate.activity.title} eyebrow="Quiz" reason={gate.access.reason} />;
-  const { course, quiz, attempt, attempts, graded, released, canStart, notOpenYet, questionCount, questions, revealAnswers } = await getStudentQuiz(user, quizId, requested);
+  const { course, quiz, attempt, attempts, graded, released, show, later, phase, closesAtShown, canStart, notOpenYet, questionCount, questions } = await getStudentQuiz(user, quizId, requested);
   const now = requestTime();
   const multi = quiz.maxAttempts > 1;
   const finished = attempts.filter((a) => a.submittedAt);
@@ -28,7 +29,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
     breadcrumbs: [{ label: "My courses", href: "/student/courses" }, { label: course.code, href: `/student/courses/${course.id}` }, { label: quiz.title }],
     eyebrow: "Quiz",
     title: quiz.title,
-    subtitle: `${questionCount} questions · ${quiz.timeLimitMinutes} min · ${quiz.opensAt && notOpenYet ? `opens ${formatDateTime(quiz.opensAt)} · ` : ""}due ${formatDateTime(quiz.deadline)}`,
+    subtitle: `${questionCount} questions · ${quiz.timeLimitMinutes} min · ${quiz.opensAt && notOpenYet ? `opens ${formatDateTime(quiz.opensAt)} · ` : ""}due ${formatDateTime(quiz.deadline)}${quiz.overridden ? " (your own dates and limits)" : ""}`,
   };
   const minutesToDeadline = Math.floor((quiz.deadline.getTime() - now) / 60_000);
   const rules = (
@@ -90,20 +91,30 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
 
   // 3. Submitted (reviewing one finished attempt)
   const percent = ((attempt.score ?? 0) / Math.max(attempt.total, 1)) * 100;
+  // Review options (4.10); the defaults give exactly the pre-4.10 messages.
+  const laterKey = later.includes("answers") && later.includes("explanations");
   const message = !released
     ? "Your answers are submitted. Your score, the answers and explanations will appear when your instructors release the grades."
-    : revealAnswers
-      ? "Answers and explanations are shown below."
-      : "Answers and explanations will be available after the quiz deadline.";
+    : phase === "after_close"
+      ? show.answers || show.explanations
+        ? "Answers and explanations are shown below."
+        : "Your instructors don't show the answers for this quiz."
+      : laterKey
+        ? "Answers and explanations will be available after the quiz deadline."
+        : later.length
+          ? `More feedback (${later.map((i) => REVIEW_LABEL[i].toLowerCase()).join(", ")}) will be available after the quiz deadline.`
+          : show.answers || show.explanations
+            ? "Answers and explanations are shown below."
+            : "No further feedback is shown for this quiz.";
   return (
     <>
       <PageHeader {...header} />
       <Card className="mb-6">
         <div className="flex flex-wrap items-center gap-6">
-          {released && <ProgressRing value={percent} size={96} label="Score" />}
+          {show.score && <ProgressRing value={percent} size={96} label="Score" />}
           <div>
             <p className="text-sm text-muted">{multi ? `Your score (attempt ${attempt.attemptNumber})` : "Your score"}</p>
-            <p className="text-3xl font-semibold tabular-nums">{released ? `${attempt.score} / ${attempt.total}` : "Not released"}</p>
+            <p className="text-3xl font-semibold tabular-nums">{show.score ? `${attempt.score} / ${attempt.total}` : released ? "Shown later" : "Not released"}</p>
             {multi && graded && finished.length > 1 && (
               <p className="mt-1 text-sm">
                 Counts towards your grade: <strong className="tabular-nums">{graded.score} / {graded.total}</strong> ({GRADING_METHOD_LABEL[quiz.gradingMethod].toLowerCase()})
@@ -118,9 +129,12 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
             </form>
           )}
         </div>
-        {released && !revealAnswers && (
+        {released && laterKey && (
           <p className="mt-4 flex items-center gap-2 rounded-xl bg-surface-2 p-3 text-sm text-muted">
-            <Info className="size-4 shrink-0" /> Correct answers and explanations appear after the deadline ({formatDateTime(quiz.deadline)}), once everyone has finished.
+            <Info className="size-4 shrink-0" />{" "}
+            {closesAtShown
+              ? `Correct answers and explanations appear after the deadline (${formatDateTime(closesAtShown)}), once everyone has finished.`
+              : "Correct answers and explanations appear once the quiz has closed for everyone."}
           </p>
         )}
       </Card>
@@ -131,7 +145,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
             {attempts.map((a) => (
               <tr key={a.id}>
                 <td className="px-2 py-2">Attempt {a.attemptNumber}</td>
-                <td className="px-2 py-2 tabular-nums">{!a.submittedAt ? <Badge tone="accent">In progress</Badge> : released ? `${a.score} / ${a.total}` : "Not released"}</td>
+                <td className="px-2 py-2 tabular-nums">{!a.submittedAt ? <Badge tone="accent">In progress</Badge> : show.score ? `${a.score} / ${a.total}` : released ? "Shown later" : "Not released"}</td>
                 <td className="px-2 py-2 text-muted">{a.submittedAt ? formatDateTime(a.submittedAt) : "–"}</td>
                 <td className="px-2 py-2 text-right">
                   {a.submittedAt && a.attemptNumber !== attempt.attemptNumber && (
@@ -146,19 +160,22 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
       )}
 
       <Card title={multi ? `Your answers (attempt ${attempt.attemptNumber})` : "Your answers"}>
+        {!show.responses && <p className="mb-4 text-sm text-muted">Your responses aren&apos;t shown for this quiz at the moment.</p>}
         <ol className="space-y-6">
-          {questions.map((q, i) => <ReviewItem key={q.id} q={q} n={i + 1} revealed={revealAnswers} />)}
+          {questions.map((q, i) => <ReviewItem key={q.id} q={q} n={i + 1} revealed={show.marks} responses={show.responses} />)}
         </ol>
       </Card>
     </>
   );
 }
 
-function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; revealed: boolean }) {
+function ReviewItem({ q, n, revealed, responses }: { q: StudentQuizQuestion; n: number; revealed: boolean; responses: boolean }) {
   const key = q.key;
   const r = q.response;
-  const right = revealed && key?.correct;
-  const noAnswer = r.selectedIndex == null && !r.selectedIndexes?.length && r.text == null && r.number == null;
+  const right = revealed && key?.correct === true;
+  // Per-option colours need the correct answers; right/wrong marks alone colour the question.
+  const keyShown = key != null && (key.correctIndex != null || key.correctIndexes != null || key.acceptedAnswers != null || key.numericAnswer != null);
+  const noAnswer = responses && r.selectedIndex == null && !r.selectedIndexes?.length && r.text == null && r.number == null;
   return (
     <li className="text-sm">
       <p className="flex items-start gap-2 font-medium">
@@ -170,11 +187,12 @@ function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; rev
           {q.options.map((opt, k) => {
             const picked = q.type === "multiple" ? (r.selectedIndexes ?? []).includes(k) : r.selectedIndex === k;
             const correct = q.type === "multiple" ? (key?.correctIndexes ?? []).includes(k) : key?.correctIndex === k;
+            const judged = revealed && keyShown;
             return (
-              <li key={k} className={`flex items-center justify-between rounded-xl border px-3 py-2 ${correct ? "border-success/50 bg-success/10" : picked && revealed ? "border-danger/50 bg-danger/10" : picked ? "border-accent" : "border-border"}`}>
+              <li key={k} className={`flex items-center justify-between rounded-xl border px-3 py-2 ${correct ? "border-success/50 bg-success/10" : picked && judged ? "border-danger/50 bg-danger/10" : picked ? "border-accent" : "border-border"}`}>
                 {opt}
                 <span className="flex gap-1">
-                  {picked && <Badge tone={revealed ? (correct ? "success" : "danger") : "accent"}>Your answer</Badge>}
+                  {picked && <Badge tone={judged ? (correct ? "success" : "danger") : "accent"}>Your answer</Badge>}
                   {correct && <Badge tone="success">Correct</Badge>}
                 </span>
               </li>
@@ -188,7 +206,7 @@ function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; rev
               Your answer: <strong>{r.text ?? r.number}</strong>
             </p>
           )}
-          {key && (
+          {keyShown && (
             <p className="rounded-xl border border-success/50 bg-success/10 px-3 py-2">
               {q.type === "numerical"
                 ? <>Correct answer: <strong>{key.numericAnswer}</strong>{key.tolerance ? <> (± {key.tolerance} accepted)</> : null}</>

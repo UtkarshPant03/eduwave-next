@@ -94,13 +94,22 @@ export async function getFileForUser(user: CurrentUser, fileId: string) {
     .innerJoin(users, eq(users.id, files.uploaderId))
     .where(eq(files.id, fileId));
   if (!meta || !(await canAccessCourse(user, meta.courseId))) return null;
+  // The material or folder (4.10) the file belongs to, if any (for access and activity reports).
+  const [asResource, asFolder] = await Promise.all([
+    db.query.resources.findMany({ where: (r, { eq }) => eq(r.fileId, fileId), columns: { id: true, courseId: true, sectionId: true } }),
+    db
+      .select({ id: schema.resources.id, courseId: schema.resources.courseId, sectionId: schema.resources.sectionId })
+      .from(schema.resourceFiles)
+      .innerJoin(schema.resources, eq(schema.resources.id, schema.resourceFiles.resourceId))
+      .where(eq(schema.resourceFiles.fileId, fileId)),
+  ]);
+  const containers = [...asResource, ...asFolder];
   if (user.role === "student" && meta.uploaderId !== user.id) {
-    // Students may only read files that instructors attached to resources, and the
-    // feedback files of their own graded submissions.
-    const asResource = await db.query.resources.findMany({ where: (r, { eq }) => eq(r.fileId, fileId), columns: { id: true, courseId: true, sectionId: true } });
-    if (asResource.length) {
-      // A material restricted for this student (4.7) can't be downloaded either.
-      const access = await Promise.all(asResource.map((r) => studentItemAccess(r.courseId, user.id, r)));
+    // Students may only read files that instructors attached to resources (materials and
+    // folders), and the feedback files of their own graded submissions.
+    if (containers.length) {
+      // A material or folder restricted for this student (4.7) can't be downloaded either.
+      const access = await Promise.all(containers.map((r) => studentItemAccess(r.courseId, user.id, r)));
       if (!access.some((a) => a.open)) return null;
     } else if (await groupFileVisible(user.id, fileId)) {
       // A file of their own group's submission (4.8), handed in by a fellow member.
@@ -125,7 +134,7 @@ export async function getFileForUser(user: CurrentUser, fileId: string) {
     }
   }
   const file = await db.query.files.findFirst({ where: (f, { eq }) => eq(f.id, fileId) });
-  return file ? { ...file, uploaderRole: meta.uploaderRole } : null;
+  return file ? { ...file, uploaderRole: meta.uploaderRole, resourceId: containers[0]?.id ?? null } : null;
 }
 
 /**

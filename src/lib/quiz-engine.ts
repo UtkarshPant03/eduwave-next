@@ -14,6 +14,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { AttemptLayout } from "@/db/schema";
 import { scoreAttempt, type QuestionType, type Response } from "@/lib/questions";
+import { rowsOf } from "@/lib/data/sql";
 
 function shuffled<T>(items: T[]): T[] {
   const a = [...items];
@@ -148,22 +149,23 @@ export async function finalizeIfExpired(
  * analytics, exports, progress. Without it, an abandoned attempt shows as "missing".
  */
 export async function finalizeExpiredAttempts(scope: { quizId: string } | { courseId: string } | { studentId: string }) {
-  const a = schema.attempts;
-  const q = schema.quizzes;
   const inScope =
-    "quizId" in scope ? eq(a.quizId, scope.quizId) : "courseId" in scope ? eq(q.courseId, scope.courseId) : eq(a.studentId, scope.studentId);
-  const expired = await db
-    .select({ id: a.id, startedAt: a.startedAt, timeLimitMinutes: q.timeLimitMinutes, deadline: q.deadline })
-    .from(a)
-    .innerJoin(q, eq(q.id, a.quizId))
-    .where(
-      and(
-        inScope,
-        isNull(a.submittedAt),
-        sql`now() > least(${a.startedAt} + ${q.timeLimitMinutes} * interval '1 minute', ${q.deadline}) + ${`${GRACE_MS} milliseconds`}::interval`,
-      ),
-    );
-  for (const row of expired) await finalizeAttempt(row.id, attemptEndsAt(row, row));
+    "quizId" in scope ? sql`a.quiz_id = ${scope.quizId}::uuid` : "courseId" in scope ? sql`q.course_id = ${scope.courseId}::uuid` : sql`a.student_id = ${scope.studentId}::uuid`;
+  // 4.10: each student's own time limit and deadline (overrides, from the same SQL function
+  // the attempt trigger uses). Without overrides these are the quiz's values, as before.
+  const rows = await rowsOf<{ id: string; started_at: unknown; time_limit_minutes: unknown; deadline: unknown }>(sql`
+    select a.id, a.started_at, coalesce(o.time_limit_minutes, q.time_limit_minutes) as time_limit_minutes, coalesce(o.deadline, q.deadline) as deadline
+    from attempts a
+    join quizzes q on q.id = a.quiz_id
+    cross join lateral eduwave_quiz_override(a.quiz_id, a.student_id) o
+    where ${inScope} and a.submitted_at is null
+      and now() > least(a.started_at + coalesce(o.time_limit_minutes, q.time_limit_minutes) * interval '1 minute', coalesce(o.deadline, q.deadline))
+        + ${`${GRACE_MS} milliseconds`}::interval`);
+  const toDate = (v: unknown) => (v instanceof Date ? v : new Date(String(v)));
+  for (const row of rows) {
+    const timing = { startedAt: toDate(row.started_at) };
+    await finalizeAttempt(row.id, attemptEndsAt(timing, { timeLimitMinutes: Number(row.time_limit_minutes), deadline: toDate(row.deadline) }));
+  }
 }
 
 /** Points possible per quiz: fixed questions' points + each random slot's picks × points. */

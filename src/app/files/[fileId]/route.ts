@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getActiveUser } from "@/lib/auth/dal";
+import { recordActivity } from "@/lib/data/activity-log";
 import { getFileForUser } from "@/lib/data/shared";
 import { isInlineSafe } from "@/lib/uploads";
 
@@ -13,6 +14,8 @@ export async function GET(_: Request, ctx: RouteContext<"/files/[fileId]">) {
   const file = id.success ? await getFileForUser(user, id.data) : null;
   // Same 404 for "doesn't exist" and "not yours", so ids can't be probed.
   if (!file) return new Response("Not found", { status: 404 });
+  // Participation reports (4.10): a student downloading a course material or folder file.
+  if (file.resourceId) await recordActivity(user, file.courseId, "file_downloaded", file.resourceId);
 
   const inline = isInlineSafe(file.mimeType, file.uploaderRole);
   const headers = new Headers({

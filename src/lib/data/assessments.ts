@@ -11,6 +11,8 @@ import { courseForInstructor, courseForStudent } from "@/lib/access";
 import { gradedResult, isCorrect, normalizeShortAnswer } from "@/lib/questions";
 import { finalizeExpiredAttempts, finalizeIfExpired, givenQuestionIds, GRACE_MS } from "@/lib/quiz-engine";
 import { gradeVisibleToStudent } from "@/lib/marking";
+import { reviewView } from "@/lib/quiz-review";
+import { assignmentForUser, quizClosesForAll, quizForUser } from "./overrides";
 import { staffOf } from "./sql";
 import { groupVersionsOf } from "./groups";
 import { currentScheme, loadSchemes, markingHistory, resultsOf, type MarkingEvent } from "./marking";
@@ -33,17 +35,24 @@ export type StudentResponse = { selectedIndex: number | null; selectedIndexes: n
 
 /**
  * Everything the quiz page needs for one student, in THIS student's shuffled order.
- * Option indexes are display positions. Answer keys (correct options, accepted answers,
- * numerical values and tolerances) are only included after the student has submitted the
- * attempt shown AND the deadline has passed, so the key can't be shared early.
+ * Option indexes are display positions. What a FINISHED attempt shows follows the quiz's
+ * review options (4.10, src/lib/quiz-review.ts): with the defaults, the answer key (correct
+ * options, accepted answers, numerical values and tolerances), right/wrong marks and
+ * explanations are only included once the quiz has closed for everyone (deadline incl.
+ * overrides, plus grace), so the key can't be shared early. Anything not allowed is
+ * removed here, before rendering. Timing uses the student's own overrides (4.10).
  *
  * `attemptNumber` picks a finished attempt to review; by default the open attempt (if any)
  * or else the latest finished one is shown.
  */
 export async function getStudentQuiz(user: CurrentUser, quizId: string, attemptNumber?: number) {
-  const quiz = await db.query.quizzes.findFirst({ where: (q, { eq }) => eq(q.id, quizId) });
-  if (!quiz) notFound();
-  const course = await courseForStudent(user, quiz.courseId);
+  const row = await db.query.quizzes.findFirst({ where: (q, { eq }) => eq(q.id, quizId) });
+  if (!row) notFound();
+  const course = await courseForStudent(user, row.courseId);
+  // 4.10: this student's own opening, deadline, time limit and attempts. Other students'
+  // overrides never reach the page (only the latest close for everyone is used, below).
+  const [quiz, closesForAll] = await Promise.all([quizForUser(row, user.id), quizClosesForAll([row])]);
+  const closesAt = closesForAll.get(row.id) ?? row.deadline;
 
   const load = () => db.query.attempts.findMany({ where: (a, { and, eq }) => and(eq(a.quizId, quizId), eq(a.studentId, user.id)), orderBy: (a, { asc }) => asc(a.attemptNumber) });
   let mine = await load();
@@ -53,19 +62,33 @@ export async function getStudentQuiz(user: CurrentUser, quizId: string, attemptN
   const current = mine.find((a) => !a.submittedAt) ?? null;
   const finished = mine.filter((a) => a.submittedAt);
   const picked = current ?? (attemptNumber ? finished.find((a) => a.attemptNumber === attemptNumber) : undefined) ?? finished.at(-1) ?? null;
-  // Unreleased grades (4.6): scores never leave the server, and neither do the answer key
-  // and per-question marks (they would give the score away).
-  const released = quiz.gradesReleased;
-  const attempt = picked && !released ? { ...picked, score: null } : picked;
-  const graded = released ? gradedResult(finished.map((a) => ({ attemptNumber: a.attemptNumber, score: a.score ?? 0, total: a.total })), quiz.gradingMethod) : null;
-
   const now = Date.now();
+  // Review options (4.10). Unreleased grades (4.6) remove score, marks, answers and
+  // explanations whatever the options say. "After close" waits for the latest deadline of
+  // anyone plus the grace period: otherwise a student who has finished could pass the key
+  // to someone still saving their last answers (or working under an extension).
+  const released = quiz.gradesReleased;
+  const review = reviewView(quiz, closesAt, now, GRACE_MS);
+  const show = {
+    score: review.allowed.has("score"),
+    responses: review.allowed.has("responses"),
+    marks: review.allowed.has("marks"),
+    answers: review.allowed.has("answers"),
+    explanations: review.allowed.has("explanations"),
+  };
+  const attempt = picked && !show.score ? { ...picked, score: null } : picked;
+  const graded = show.score ? gradedResult(finished.map((a) => ({ attemptNumber: a.attemptNumber, score: a.score ?? 0, total: a.total })), quiz.gradingMethod) : null;
+
   const notOpenYet = quiz.opensAt != null && quiz.opensAt.getTime() > now;
   const canStart = !current && finished.length < quiz.maxAttempts && quiz.deadline.getTime() > now && !notOpenYet;
 
-  // Reveal only after the deadline AND the grace period: otherwise a student who has
-  // finished could pass the key to someone still saving their last answers.
-  const revealAnswers = released && Boolean(attempt?.submittedAt) && quiz.deadline.getTime() + GRACE_MS < now;
+  const reviewing = Boolean(attempt?.submittedAt);
+  // Kept for the page: right/wrong marks are shown.
+  const revealAnswers = reviewing && show.marks;
+  // What becomes visible only after the quiz closes (for the page's hint).
+  const later = review.phase === "immediate" ? quiz.reviewAfterClose.filter((i) => !review.allowed.has(i) && (released || i === "responses")) : [];
+  // Never reveal that someone else has a later deadline: the date is shown only if it is this student's own.
+  const closesAtShown = closesAt.getTime() === quiz.deadline.getTime() ? closesAt : null;
   const questionRows = await db.query.questions.findMany({
     where: (q, { eq }) => eq(q.quizId, quizId),
     orderBy: (q, { asc }) => asc(q.position),
@@ -81,9 +104,13 @@ export async function getStudentQuiz(user: CurrentUser, quizId: string, attemptN
     course,
     quiz,
     attempt,
-    attempts: mine.map((a) => ({ id: a.id, attemptNumber: a.attemptNumber, score: released ? a.score : null, total: a.total, startedAt: a.startedAt, submittedAt: a.submittedAt })),
+    attempts: mine.map((a) => ({ id: a.id, attemptNumber: a.attemptNumber, score: show.score ? a.score : null, total: a.total, startedAt: a.startedAt, submittedAt: a.submittedAt })),
     graded,
     released,
+    show,
+    later,
+    phase: review.phase,
+    closesAtShown,
     canStart,
     notOpenYet,
     questionCount: await questionsPerAttempt(quiz.id),
@@ -91,7 +118,9 @@ export async function getStudentQuiz(user: CurrentUser, quizId: string, attemptN
     questions: ordered.map((q) => {
       const order = layout?.optionOrders[q.id] ?? q.options.map((_, i) => i); // display -> original
       const toDisplay = (orig: number) => order.indexOf(orig);
-      const s = savedBy.get(q.id);
+      // A finished attempt's responses are shown only when the review options allow it
+      // (an open attempt always gets its own saved answers back, for the runner).
+      const s = !reviewing || show.responses ? savedBy.get(q.id) : undefined;
       const response: StudentResponse = {
         selectedIndex: s?.selectedIndex == null ? null : toDisplay(s.selectedIndex),
         selectedIndexes: s?.selectedIndexes ? s.selectedIndexes.map(toDisplay).sort((a, b) => a - b) : null,
@@ -105,17 +134,20 @@ export async function getStudentQuiz(user: CurrentUser, quizId: string, attemptN
         points: q.points,
         options: order.map((orig) => q.options[orig]),
         response,
-        // Explicitly null unless revealed: the answer key never reaches the browser early.
-        key: revealAnswers
-          ? {
-              correct: isCorrect(q, s ? { selectedIndex: s.selectedIndex, selectedIndexes: s.selectedIndexes, textAnswer: s.textAnswer, numberAnswer: s.numberAnswer } : null),
-              correctIndex: q.correctIndex == null ? null : toDisplay(q.correctIndex),
-              correctIndexes: q.correctIndexes ? q.correctIndexes.map(toDisplay).sort((a, b) => a - b) : null,
-              acceptedAnswers: q.acceptedAnswers,
-              numericAnswer: q.numericAnswer,
-              tolerance: q.tolerance,
-              explanation: q.explanation,
-            }
+        // Explicitly null unless allowed now: the answer key never reaches the browser early.
+        key: reviewing && (show.marks || show.answers || show.explanations)
+          ? (() => {
+              const own = savedBy.get(q.id);
+              return {
+                correct: show.marks ? isCorrect(q, own ? { selectedIndex: own.selectedIndex, selectedIndexes: own.selectedIndexes, textAnswer: own.textAnswer, numberAnswer: own.numberAnswer } : null) : null,
+                correctIndex: show.answers && q.correctIndex != null ? toDisplay(q.correctIndex) : null,
+                correctIndexes: show.answers && q.correctIndexes ? q.correctIndexes.map(toDisplay).sort((a, b) => a - b) : null,
+                acceptedAnswers: show.answers ? q.acceptedAnswers : null,
+                numericAnswer: show.answers ? q.numericAnswer : null,
+                tolerance: show.answers ? q.tolerance : null,
+                explanation: show.explanations ? q.explanation : null,
+              };
+            })()
           : null,
       };
     }),
@@ -276,9 +308,11 @@ async function feedbackFilesOf(submissionIds: string[]) {
 }
 
 export async function getAssignmentForStudent(user: CurrentUser, assignmentId: string) {
-  const assignment = await db.query.assignments.findFirst({ where: (a, { eq }) => eq(a.id, assignmentId) });
-  if (!assignment) notFound();
-  const course = await courseForStudent(user, assignment.courseId);
+  const stored = await db.query.assignments.findFirst({ where: (a, { eq }) => eq(a.id, assignmentId) });
+  if (!stored) notFound();
+  const course = await courseForStudent(user, stored.courseId);
+  // 4.10: this student's own due date and late window (extensions); never anyone else's.
+  const assignment = await assignmentForUser(stored, user.id);
   const row = (await db.query.submissions.findFirst({ where: (s, { and, eq }) => and(eq(s.assignmentId, assignmentId), eq(s.studentId, user.id)) })) ?? null;
   // Unreleased grades (4.6 item release; 4.9 marking workflow: this submission's own release)
   // never leave the server: the grade, feedback, grader, rubric/guide results and feedback

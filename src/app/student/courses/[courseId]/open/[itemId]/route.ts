@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { canAccessCourse } from "@/lib/access";
 import { getActiveUser } from "@/lib/auth/dal";
+import { recordActivity } from "@/lib/data/activity-log";
 import { studentItemAccess } from "@/lib/data/availability";
 import { jitsiLink } from "@/lib/live";
 
@@ -32,9 +33,15 @@ export async function GET(request: Request, ctx: RouteContext<"/student/courses/
   if (access.hidden) return notFound();
   if (!access.open) return back;
 
+  // Pages and folders (4.10) open inside eduWave (their page records the view); labels open nothing.
+  if (resource && resource.kind !== "material") {
+    if (resource.kind === "label") return back;
+    return NextResponse.redirect(new URL(`/student/courses/${courseId}/items/${resource.id}`, request.url), 303);
+  }
   const target = resource ? (resource.fileId ? `/files/${resource.fileId}` : resource.url) : live ? jitsiLink(live, user.name, Date.now()) : null;
   // A live class outside its joining window: nothing to open, and nothing is recorded.
   if (!target) return back;
   await db.insert(schema.activityViews).values({ userId: user.id, itemId, courseId }).onConflictDoNothing();
+  if (resource) await recordActivity(user, courseId, "resource_viewed", resource.id);
   return NextResponse.redirect(new URL(target, request.url), 303);
 }

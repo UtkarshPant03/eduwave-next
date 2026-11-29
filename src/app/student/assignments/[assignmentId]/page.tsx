@@ -151,7 +151,7 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
               <li className="flex items-center gap-3">
                 <IconChip tone={win.late ? "danger" : "accent"}><AlarmClock /></IconChip>
                 <span>
-                  <span className="block text-xs text-muted">Due</span>
+                  <span className="block text-xs text-muted">{assignment.extended ? "Due (your extension)" : "Due"}</span>
                   {formatDateTime(assignment.dueAt)} <span className="text-muted">({formatRelative(assignment.dueAt, now)})</span>
                 </span>
               </li>

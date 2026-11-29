@@ -1,8 +1,9 @@
-import { Award, CalendarCheck, ClipboardCheck, ClipboardList, Download, FolderPlus, LayoutList, Library, ListChecks, MessagesSquare, NotebookPen, PenLine, Settings2, SlidersHorizontal, Upload, Users, UsersRound, Video } from "lucide-react";
+import { Activity, Award, CalendarCheck, CalendarClock, ClipboardCheck, ClipboardList, Download, FolderPlus, LayoutList, Library, ListChecks, MessagesSquare, NotebookPen, PenLine, ScrollText, Settings2, SlidersHorizontal, Upload, Users, UsersRound, Video } from "lucide-react";
 import Link from "next/link";
 import { addSection, updateCourseSettings } from "@/app/actions/instructor";
 import { ActionForm } from "@/components/action-form";
 import { EnrolPanel, LiveForm, ResourceForm } from "@/components/client/course-forms";
+import { ContentItemForm } from "@/components/client/content-forms";
 import { Tabs } from "@/components/client/tabs";
 import { UnenrolButton } from "@/components/client/unenrol-button";
 import { CourseHero } from "@/components/course/course-hero";
@@ -91,6 +92,16 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
                 <ListChecks className="size-4" /> Completion and access
               </Link>
             )}
+            {canManage && (
+              <Link href={`/instructor/courses/${course.id}/overrides`} className={buttonClass("secondary")}>
+                <CalendarClock className="size-4" /> Overrides and extensions
+              </Link>
+            )}
+            {canViewGrades && (
+              <Link href={`/instructor/courses/${course.id}/reports`} className={buttonClass("secondary")}>
+                <Activity className="size-4" /> Participation
+              </Link>
+            )}
           </>
         }
       />
@@ -114,6 +125,9 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
                   </Card>
                   <Card title="Add material" icon={<Upload />}>
                     <ResourceForm courseId={course.id} sections={sections} accept={ACCEPT_ATTR} />
+                  </Card>
+                  <Card title="Add page, folder or label" icon={<ScrollText />}>
+                    <ContentItemForm courseId={course.id} sections={sections} accept={ACCEPT_ATTR} />
                   </Card>
                   <Card title="Schedule live class" icon={<Video />}>
                     <LiveForm courseId={course.id} sections={sections} />

@@ -1,5 +1,15 @@
 import "server-only";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import { db } from "@/db";
+
+/** Rows of a raw query (node-postgres and PGlite return them in different wrappers). */
+export async function rowsOf<T extends Record<string, unknown>>(query: SQL): Promise<T[]> {
+  const result = (await db.execute(query)) as unknown;
+  return (Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? [])) as T[];
+}
+
+/** `(a, b, c)`-style list of uuid parameters, typed (for raw SQL). Never call with an empty list. */
+export const uuidList = (ids: readonly string[]) => sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
 
 /**
  * Outer-row reference for correlated subqueries. ALWAYS use this (with an aliased

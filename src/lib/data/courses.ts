@@ -8,15 +8,17 @@ import { describeRestriction, isDefaultRule, ruleLabel } from "@/lib/completion"
 import { formatDateTime } from "@/lib/format";
 import { finalizeExpiredAttempts } from "@/lib/quiz-engine";
 import { accessRules, completionRules, studentCourseState } from "./availability";
+import { assignmentExtensionsFor, quizOverridesFor } from "./overrides";
+import { effectiveAssignment, effectiveQuiz } from "@/lib/overrides";
 import { countOf, outer, staffOf } from "./sql";
 
 const { courses, enrollments, users, sections, resources, files, assignments, quizzes, liveSessions } = schema;
 
 const enrolledCount = countOf(sql`select count(*) from enrollments e where e.course_id = ${outer("courses", "id")}`);
 
-/** Total gradable/completable activities in a course (for progress). */
+/** Total gradable/completable activities in a course (for progress). Labels (4.10) never count. */
 const activityCount = countOf(sql`
-  (select count(*) from resources r where r.course_id = ${outer("courses", "id")}) +
+  (select count(*) from resources r where r.course_id = ${outer("courses", "id")} and r.kind <> 'label') +
   (select count(*) from assignments a where a.course_id = ${outer("courses", "id")}) +
   (select count(*) from quizzes q where q.course_id = ${outer("courses", "id")}) +
   (select count(*) from live_sessions l where l.course_id = ${outer("courses", "id")})`);
@@ -85,7 +87,8 @@ export async function listStudentCourses(userId: string) {
     rows.map(async (r) => {
       if (!custom.has(r.id)) return r;
       const state = await studentCourseState(r.id, userId);
-      const visible = [...state.items.values()].filter((i) => !i.access.hidden);
+      const labels = new Set(state.activities.filter((a) => a.label).map((a) => a.id));
+      const visible = [...state.items].filter(([id, i]) => !i.access.hidden && !labels.has(id)).map(([, i]) => i);
       return { ...r, activities: visible.length, done: visible.filter((i) => i.completion.complete).length };
     }),
   );
@@ -129,6 +132,10 @@ export function courseParticipants(courseId: string, onlyUserId?: string) {
 
 export type OutlineItem = {
   kind: "resource" | "assignment" | "quiz" | "live";
+  /** Resources (4.10): a link/file material, a page, a folder or a label. */
+  resourceKind?: "material" | "page" | "folder" | "label";
+  /** Folders: how many files they hold. */
+  fileCount?: number;
   id: string;
   title: string;
   description?: string | null;
@@ -171,7 +178,14 @@ export async function courseOutline(courseId: string, studentId?: string): Promi
   const [secs, res, asg, qz, live] = await Promise.all([
     db.select().from(sections).where(eq(sections.courseId, courseId)).orderBy(asc(sections.position)),
     db
-      .select({ r: resources, fileName: files.name, fileSize: files.size, mimeType: files.mimeType })
+      .select({
+        // Not the page body (it can be long): the outline only needs the title.
+        r: { id: resources.id, sectionId: resources.sectionId, title: resources.title, description: resources.description, kind: resources.kind, url: resources.url, fileId: resources.fileId },
+        fileName: files.name,
+        fileSize: files.size,
+        mimeType: files.mimeType,
+        folderFiles: sql<number>`(select count(*) from resource_files rf where rf.resource_id = ${resources.id})`.mapWith(Number),
+      })
       .from(resources)
       .leftJoin(files, eq(files.id, resources.fileId))
       .where(eq(resources.courseId, courseId))
@@ -182,20 +196,41 @@ export async function courseOutline(courseId: string, studentId?: string): Promi
   ]);
 
   const all: (OutlineItem & { sectionId: string | null })[] = [
-    ...res.map(({ r, fileName, fileSize, mimeType }) => ({
+    ...res.map(({ r, fileName, fileSize, mimeType, folderFiles }) => ({
       kind: "resource" as const,
+      resourceKind: r.kind,
       id: r.id,
       sectionId: r.sectionId,
       title: r.title,
       description: r.description,
-      href: r.fileId ? `/files/${r.fileId}` : r.url,
-      meta: r.url ? new URL(r.url).hostname : null,
+      // Pages and folders open inside eduWave (the outline builds their link per role); labels have none.
+      href: r.kind === "material" ? (r.fileId ? `/files/${r.fileId}` : r.url) : null,
+      meta: r.kind === "material" && r.url ? new URL(r.url).hostname : r.kind === "folder" ? `${folderFiles} file${folderFiles === 1 ? "" : "s"}` : null,
+      fileCount: r.kind === "folder" ? folderFiles : undefined,
       file: r.fileId && fileName ? { name: fileName, size: fileSize ?? 0, mimeType: mimeType ?? "" } : null,
     })),
     ...asg.map((a) => ({ kind: "assignment" as const, id: a.id, sectionId: a.sectionId, title: a.title, date: a.dueAt, meta: `${a.maxPoints} pts` })),
     ...qz.map((q) => ({ kind: "quiz" as const, id: q.id, sectionId: q.sectionId, title: q.title, date: q.deadline, meta: `${q.timeLimitMinutes} min` })),
     ...live.map((l) => ({ kind: "live" as const, id: l.id, sectionId: l.sectionId, title: l.title, date: l.startsAt, meta: `${l.durationMinutes} min` })),
   ];
+
+  // 4.10: a student sees their own due dates and deadlines (extensions and overrides).
+  if (studentId) {
+    const [qo, ae] = await Promise.all([quizOverridesFor(studentId, qz.map((q) => q.id)), assignmentExtensionsFor(studentId, asg.map((a) => a.id))]);
+    if (qo.size || ae.size) {
+      const quizDate = new Map(qz.map((q) => [q.id, effectiveQuiz(q, qo.get(q.id))]));
+      const asgDate = new Map(asg.map((a) => [a.id, effectiveAssignment(a, ae.get(a.id))]));
+      for (const i of all) {
+        if (i.kind === "quiz") {
+          const q = quizDate.get(i.id);
+          if (q) Object.assign(i, { date: q.deadline, meta: `${q.timeLimitMinutes} min` });
+        } else if (i.kind === "assignment") {
+          const a = asgDate.get(i.id);
+          if (a) i.date = a.dueAt;
+        }
+      }
+    }
+  }
 
   let items = all;
   let sectionLock = new Map<string, string | null>();
@@ -208,12 +243,15 @@ export async function courseOutline(courseId: string, studentId?: string): Promi
     items = all.flatMap((i): (OutlineItem & { sectionId: string | null })[] => {
       const s = state.items.get(i.id);
       if (!s || s.access.hidden) return [];
-      const base = { ...i, done: s.completion.complete, manual: s.rule.condition === "manual" };
+      // Labels (4.10) never complete: no tick, no "done", no hint.
+      const label = i.resourceKind === "label";
+      const base = { ...i, done: label ? undefined : s.completion.complete, manual: !label && s.rule.condition === "manual" };
       if (!s.access.open) {
         // Greyed: the title and the reason only.
         return [{ ...base, locked: s.access.reason ?? "Not available yet", href: null, file: null, description: null, meta: null, manual: false }];
       }
       const custom = !isDefaultRule(i.kind, s.rule);
+      if (label) return [base];
       return [{ ...base, track: s.rule.condition === "viewed", hint: custom && !s.completion.complete ? s.completion.reason : null }];
     });
   } else {

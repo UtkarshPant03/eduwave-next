@@ -9,7 +9,9 @@ import { courseForStudent } from "@/lib/access";
 import { requireStudent } from "@/lib/auth/dal";
 import { rateLimit } from "@/lib/auth/throttle";
 import { firstIssue, type FormState } from "@/lib/form";
+import { recordActivity } from "@/lib/data/activity-log";
 import { studentItemAccess } from "@/lib/data/availability";
+import { assignmentForUser, quizForUser } from "@/lib/data/overrides";
 import { assignmentWindow } from "@/lib/grading";
 import { submitForGroup } from "@/lib/group-work";
 import { notifyUser } from "@/lib/notify";
@@ -55,7 +57,8 @@ export async function setCompletion(courseId: string, itemId: string, done: bool
     db.query.liveSessions.findFirst({ where: (x, { and, eq }) => and(eq(x.id, id), eq(x.courseId, course.id)) }),
   ]);
   const item = r ?? l;
-  if (!item) return;
+  // Labels (4.10) never complete.
+  if (!item || r?.kind === "label") return;
   // Only items the student may use (4.7), and only when completion is a manual tick: a
   // tick on an item completed by viewing would count for nothing.
   if (!(await studentItemAccess(course.id, user.id, item)).open) return;
@@ -95,7 +98,8 @@ export async function submitAssignment(_: FormState, formData: FormData): Promis
   if (access.hidden) return { error: "Assignment not found." };
   if (!access.open) return { error: `This assignment isn't available yet. ${access.reason ?? ""}`.trim() };
 
-  const window = assignmentWindow(assignment, Date.now());
+  // 4.10: the student's own due date and late window (extensions).
+  const window = assignmentWindow(await assignmentForUser(assignment, user.id), Date.now());
   if (!window.open) return { error: "Submissions for this assignment are closed." };
 
   // Validate the uploads BEFORE the transaction: reading files shouldn't hold row locks.
@@ -116,6 +120,7 @@ export async function submitAssignment(_: FormState, formData: FormData): Promis
         link: `/instructor/assignments/${assignment.id}`,
       });
     }
+    await recordActivity(user, course.id, "assignment_submitted", assignment.id);
     refresh();
     const what = res.first ? `Submitted for ${res.groupName}.` : `Group submission updated: version ${res.versionNumber} saved.`;
     return { success: window.late ? `${what} (late)` : what };
@@ -205,6 +210,7 @@ export async function submitAssignment(_: FormState, formData: FormData): Promis
     throw err;
   }
   if ("error" in result) return { error: result.error };
+  await recordActivity(user, course.id, "assignment_submitted", assignment.id);
 
   if (result.first) {
     await notifyUser(course.instructorId, {
@@ -231,7 +237,8 @@ async function quizForStudent(quizId: string, opts: { checkAccess?: boolean } = 
   if (!quiz) return null;
   await courseForStudent(user, quiz.courseId);
   if (opts.checkAccess && !(await studentItemAccess(quiz.courseId, user.id, quiz)).open) return null;
-  return { user, quiz };
+  // 4.10: this student's own opening, deadline, time limit and attempts (overrides).
+  return { user, quiz: await quizForUser(quiz, user.id) };
 }
 
 /**
@@ -246,7 +253,7 @@ export async function startAttempt(formData: FormData) {
   if (quiz.opensAt && quiz.opensAt.getTime() > Date.now()) return;
   // A previous attempt whose time ran out must be closed before the next one starts.
   await finalizeExpiredAttempts({ quizId: quiz.id });
-  await db.transaction(async (tx) => {
+  const started = await db.transaction(async (tx) => {
     // Shared lock on the quiz: an instructor's updateQuiz (which takes FOR UPDATE) can't
     // swap the questions between our reading them and creating the attempt.
     await tx.select({ id: schema.quizzes.id }).from(schema.quizzes).where(eq(schema.quizzes.id, quiz.id)).for("share");
@@ -254,7 +261,7 @@ export async function startAttempt(formData: FormData) {
       .select({ attemptNumber: schema.attempts.attemptNumber, submittedAt: schema.attempts.submittedAt })
       .from(schema.attempts)
       .where(and(eq(schema.attempts.quizId, quiz.id), eq(schema.attempts.studentId, user.id)));
-    if (mine.some((a) => !a.submittedAt) || mine.length >= quiz.maxAttempts) return;
+    if (mine.some((a) => !a.submittedAt) || mine.length >= quiz.maxAttempts) return false;
 
     const qs = await tx
       .select({ id: schema.questions.id, options: schema.questions.options, type: schema.questions.type, position: schema.questions.position, slotId: schema.questions.slotId, points: schema.questions.points })
@@ -271,10 +278,10 @@ export async function startAttempt(formData: FormData) {
       for (const { layout } of layouts) for (const id of layout?.questionOrder ?? []) usage.set(id, (usage.get(id) ?? 0) + 1);
     }
     const given = chooseQuestions(qs, slots, usage);
-    if (given.length === 0) return;
+    if (given.length === 0) return false;
     // UNIQUE (quiz, student, attempt number) and "one open attempt" make a duplicate start
     // impossible even if two requests race. The layout fixes this attempt's picks and order.
-    await tx
+    const inserted = await tx
       .insert(schema.attempts)
       .values({
         quizId: quiz.id,
@@ -283,8 +290,11 @@ export async function startAttempt(formData: FormData) {
         total: given.reduce((s, q) => s + q.points, 0),
         layout: buildLayout(given, quiz.shuffle),
       })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ id: schema.attempts.id });
+    return inserted.length > 0;
   });
+  if (started) await recordActivity(user, quiz.courseId, "quiz_started", quiz.id);
   refresh();
 }
 
@@ -385,6 +395,9 @@ export async function submitAttempt(quizId: string) {
   });
   // Never record a finish time later than the attempt's real end (the client may call
   // this a moment after the timer hits zero).
-  if (attempt) await finalizeAttempt(attempt.id, new Date(Math.min(Date.now(), attemptEndsAt(attempt, found.quiz).getTime())));
+  if (attempt) {
+    await finalizeAttempt(attempt.id, new Date(Math.min(Date.now(), attemptEndsAt(attempt, found.quiz).getTime())));
+    await recordActivity(found.user, found.quiz.courseId, "quiz_submitted", found.quiz.id);
+  }
   refresh();
 }
