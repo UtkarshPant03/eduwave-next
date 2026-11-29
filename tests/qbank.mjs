@@ -708,6 +708,64 @@ try {
   );
   await s11.context().close();
 
+  /* ----- 12. an answer whose save failed is never silently replaced by an older one (T1-qbank-15) ----- */
+  // One dropped saveAnswer request per question (a network blip), then a later save on another
+  // question succeeds and replaces "Couldn't save" with "Saved". The boxes show the new answers
+  // and the sidebar counts them, so Finish must either save them (retry) or warn before the
+  // server grades the older values. Fails if it submits silently with the stale answers.
+  const failTitle = `Failed save ${run}`;
+  await callAction(meera, "createQuiz", [{
+    courseId: cs201, sectionId: "", title: failTitle, timeLimitMinutes: 30, deadline: new Date(Date.now() + 3 * 86_400_000).toISOString(), shuffle: false,
+    questions: [
+      { type: "numerical", prompt: `QB${run} Two plus two?`, numericAnswer: 4, tolerance: 0 },
+      { type: "short_answer", prompt: `QB${run} LIFO structure?`, acceptedAnswers: ["stack"] },
+      { type: "single", prompt: `QB${run} Pick B`, options: ["A", "B", "C"], correctIndex: 1 },
+      { type: "numerical", prompt: `QB${run} Three plus four?`, numericAnswer: 7, tolerance: 0 },
+    ],
+  }], `/instructor/courses/${cs201}/quizzes/new`);
+  await meera.goto(`${BASE}/instructor/courses/${cs201}`);
+  const failQuiz = (await meera.locator('a[href^="/instructor/quizzes/"]').filter({ hasText: failTitle }).first().getAttribute("href"))?.split("/")[3];
+  const s12 = await signIn("24CS1009");
+  const dialogs12 = [];
+  s12.on("dialog", (d) => { dialogs12.push(d.message()); void d.dismiss(); });
+  let dropSaves = false;
+  const saveId = actionId("saveAnswer");
+  await s12.route("**/*", (route) => {
+    const r = route.request();
+    if (dropSaves && r.method() === "POST" && r.headers()["next-action"] === saveId) return route.abort("internetdisconnected");
+    return route.continue();
+  });
+  await s12.goto(`${BASE}/student/quizzes/${failQuiz}`);
+  await s12.getByRole("button", { name: "Start quiz" }).click();
+  const num12 = () => s12.getByLabel("Your answer (a number)").filter({ visible: true });
+  const text12 = () => s12.getByLabel("Your answer", { exact: true }).filter({ visible: true });
+  const option12 = (o) => s12.locator("label").filter({ hasText: new RegExp(`^\\d${o}$`) }).filter({ visible: true });
+  const saveThenFail = async (first, second) => {
+    await first(); await seen(s12.getByText("Saved"));
+    dropSaves = true;
+    await second(); await seen(s12.getByText(/Couldn.t save/));
+    dropSaves = false;
+  };
+  await saveThenFail(async () => { await num12().fill("3"); await num12().blur(); }, async () => { await num12().fill("4"); await num12().blur(); });
+  await s12.getByRole("button", { name: /^Next/ }).click();
+  await saveThenFail(async () => { await text12().fill("queue"); await text12().blur(); }, async () => { await text12().fill("stack"); await text12().blur(); });
+  await s12.getByRole("button", { name: /^Next/ }).click();
+  await saveThenFail(() => option12("A").click(), () => option12("B").click());
+  await s12.getByRole("button", { name: /^Next/ }).click();
+  await num12().fill("7");
+  await num12().blur();
+  await seen(s12.getByText("Saved"));
+  const side12 = (await s12.locator("aside").filter({ hasText: "Time left" }).innerText()).replace(/\s+/g, " ");
+  await s12.getByRole("button", { name: "Finish" }).click();
+  const finished12 = await seen(s12.getByText(/Your score/), 8000);
+  const review12 = finished12 ? (await s12.locator("main").innerText()).replace(/\s+/g, " ") : "";
+  check(
+    "12. an answer whose save failed is not silently graded as the older saved answer on Finish",
+    !finished12 || dialogs12.length > 0 || /\b4 \/ 4\b/.test(review12),
+    `dialogs ${JSON.stringify(dialogs12)}; sidebar "${side12.slice(0, 40)}"; ${finished12 ? `submitted: ${review12.match(/\d+ \/ \d+/)?.[0]}, ${review12.match(/Your answer:[^Y]{0,10}/g)?.join(" | ")}` : "not submitted"}`,
+  );
+  await s12.context().close();
+
   /* ----------------------- 9. after the deadline the key is revealed ----------------------- */
   const wait = deadline.getTime() + 15_000 - Date.now();
   if (wait > 0) {
