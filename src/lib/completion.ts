@@ -96,7 +96,10 @@ export type AccessCondition =
   | { kind: "from_date"; at: Date }
   | { kind: "until_date"; at: Date }
   | { kind: "completion"; itemId: string }
-  | { kind: "grade"; itemId: string; minPercent: number };
+  | { kind: "grade"; itemId: string; minPercent: number }
+  // 4.8: member of one group / of any group in a set (the name is shown in reasons).
+  | { kind: "group"; groupId: string; name: string }
+  | { kind: "group_set"; groupSetId: string; name: string };
 export type AccessRule = { combine: "all" | "any"; display: "greyed" | "hidden"; conditions: AccessCondition[] };
 export type AccessResult = { open: boolean; reason: string | null };
 
@@ -109,6 +112,9 @@ export type AccessContext = {
   /** The title to show for an activity (callers hide titles of activities hidden from the student). */
   title: (itemId: string) => string;
   formatDate: (d: Date) => string;
+  /** Is the student a member of this group / of a group in this set? (missing = no: fails closed) */
+  inGroup?: (groupId: string) => boolean;
+  inGroupSet?: (groupSetId: string) => boolean;
 };
 
 export function conditionMet(c: AccessCondition, ctx: AccessContext): boolean {
@@ -123,6 +129,10 @@ export function conditionMet(c: AccessCondition, ctx: AccessContext): boolean {
       const p = ctx.gradePercent(c.itemId);
       return p != null && atLeast(p, c.minPercent);
     }
+    case "group":
+      return ctx.inGroup?.(c.groupId) ?? false;
+    case "group_set":
+      return ctx.inGroupSet?.(c.groupSetId) ?? false;
   }
 }
 
@@ -137,6 +147,10 @@ function requirementText(c: AccessCondition, ctx: AccessContext): string {
       return `after you complete ${ctx.title(c.itemId)}`;
     case "grade":
       return `after you get at least ${c.minPercent}% in ${ctx.title(c.itemId)}`;
+    case "group":
+      return `to members of ${c.name}`;
+    case "group_set":
+      return `to members of a group in ${c.name}`;
   }
 }
 
@@ -170,6 +184,10 @@ export function describeRestriction(rule: AccessRule, title: (id: string) => str
         return `after completing ${title(c.itemId)}`;
       case "grade":
         return `at least ${c.minPercent}% in ${title(c.itemId)}`;
+      case "group":
+        return `member of ${c.name}`;
+      case "group_set":
+        return `member of a group in ${c.name}`;
     }
   });
   if (parts.length === 0) return "No conditions";

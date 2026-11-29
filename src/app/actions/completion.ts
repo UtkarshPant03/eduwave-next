@@ -6,7 +6,7 @@
  * by the database (triggers in drizzle/0008_completion_access.sql), which also refuses cycles.
  */
 import { refresh } from "next/cache";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { courseForInstructor } from "@/lib/access";
@@ -14,7 +14,7 @@ import { audit } from "@/lib/audit";
 import { requireInstructor } from "@/lib/auth/dal";
 import { CONDITIONS_FOR, findCycle, isDefaultRule, type ActivityKind, type CompletionCondition } from "@/lib/completion";
 import { courseActivities } from "@/lib/data/availability";
-import { isIntegrityTrigger } from "@/lib/db-errors";
+import { isForeignKeyViolation, isIntegrityTrigger } from "@/lib/db-errors";
 import { firstIssue, type FormState } from "@/lib/form";
 
 const uuid = z.uuid();
@@ -80,6 +80,9 @@ const conditionInput = z.discriminatedUnion("kind", [
     itemId: z.uuid("Choose an assignment or quiz."),
     minPercent: z.coerce.number().int("Whole percentages only.").min(1, "The minimum grade is 1–100%.").max(100, "The minimum grade is 1–100%."),
   }),
+  // 4.8: member of one group, or of any group in a set.
+  z.object({ kind: z.literal("group"), groupId: z.uuid("Choose a group.") }),
+  z.object({ kind: z.literal("group_set"), groupSetId: z.uuid("Choose a group set.") }),
 ]);
 const restrictionInput = z.object({
   courseId: uuid,
@@ -119,6 +122,17 @@ export async function saveRestriction(input: RestrictionInput): Promise<FormStat
       if (item.id === targetId) return { error: "An activity can't be restricted by itself." };
       if (c.kind === "grade" && item.kind !== "assignment" && item.kind !== "quiz") return { error: "Grade conditions need an assignment or a quiz." };
     }
+  }
+  // Groups and sets must be this course's own (the database checks the same).
+  const groupIds = conditions.flatMap((c) => (c.kind === "group" ? [c.groupId] : []));
+  const setIds = conditions.flatMap((c) => (c.kind === "group_set" ? [c.groupSetId] : []));
+  if (groupIds.length) {
+    const found = await db.select({ id: schema.courseGroups.id }).from(schema.courseGroups).where(and(eq(schema.courseGroups.courseId, course.id), inArray(schema.courseGroups.id, groupIds)));
+    if (found.length !== new Set(groupIds).size) return { error: "A condition names a group that isn't in this course." };
+  }
+  if (setIds.length) {
+    const found = await db.select({ id: schema.groupSets.id }).from(schema.groupSets).where(and(eq(schema.groupSets.courseId, course.id), inArray(schema.groupSets.id, setIds)));
+    if (found.length !== new Set(setIds).size) return { error: "A condition names a group set that isn't in this course." };
   }
   if (combine === "all") {
     const from = Math.max(...conditions.filter((c) => c.kind === "from_date").map((c) => c.at.getTime()), -Infinity);
@@ -163,12 +177,16 @@ export async function saveRestriction(input: RestrictionInput): Promise<FormStat
           at: c.kind === "from_date" || c.kind === "until_date" ? c.at : null,
           itemId: c.kind === "completion" || c.kind === "grade" ? c.itemId : null,
           minPercent: c.kind === "grade" ? c.minPercent : null,
+          groupId: c.kind === "group" ? c.groupId : null,
+          groupSetId: c.kind === "group_set" ? c.groupSetId : null,
           position,
         })),
       );
     });
   } catch (err) {
     // The database's own checks (same course, kinds, cycles): a change made meanwhile by someone else.
+    // A group or set deleted meanwhile (composite FK).
+    if (isForeignKeyViolation(err)) return { error: "A group or group set in a condition no longer exists. Reload the page and try again." };
     if (isIntegrityTrigger(err)) return { error: "The restriction couldn't be saved: it would point outside this course or make a loop. Reload the page and try again." };
     throw err;
   }

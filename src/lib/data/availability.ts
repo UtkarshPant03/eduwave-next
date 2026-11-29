@@ -92,10 +92,15 @@ export type StoredRestriction = AccessRule & { id: string; targetId: string; tar
 export async function accessRules(courseId: string): Promise<Map<string, StoredRestriction>> {
   const r = schema.accessRestrictions;
   const c = schema.accessConditions;
-  const [rows, conds] = await Promise.all([
+  const [rows, conds, groups, sets] = await Promise.all([
     db.select().from(r).where(eq(r.courseId, courseId)),
     db.select().from(c).where(eq(c.courseId, courseId)).orderBy(asc(c.position)),
+    // Names for group conditions (4.8).
+    db.select({ id: schema.courseGroups.id, name: schema.courseGroups.name }).from(schema.courseGroups).where(eq(schema.courseGroups.courseId, courseId)),
+    db.select({ id: schema.groupSets.id, name: schema.groupSets.name }).from(schema.groupSets).where(eq(schema.groupSets.courseId, courseId)),
   ]);
+  const groupName = new Map(groups.map((g) => [g.id, g.name]));
+  const setName = new Map(sets.map((g) => [g.id, g.name]));
   const byRestriction = new Map<string, AccessCondition[]>();
   for (const x of conds) {
     const cond: AccessCondition | null =
@@ -107,9 +112,17 @@ export async function accessRules(courseId: string): Promise<Map<string, StoredR
           ? x.itemId
             ? { kind: "completion", itemId: x.itemId }
             : null
-          : x.itemId && x.minPercent != null
-            ? { kind: "grade", itemId: x.itemId, minPercent: x.minPercent }
-            : null;
+          : x.kind === "group"
+            ? x.groupId
+              ? { kind: "group", groupId: x.groupId, name: groupName.get(x.groupId) ?? "a group" }
+              : null
+            : x.kind === "group_set"
+              ? x.groupSetId
+                ? { kind: "group_set", groupSetId: x.groupSetId, name: setName.get(x.groupSetId) ?? "a group set" }
+                : null
+              : x.itemId && x.minPercent != null
+                ? { kind: "grade", itemId: x.itemId, minPercent: x.minPercent }
+                : null;
     if (cond) byRestriction.set(x.restrictionId, [...(byRestriction.get(x.restrictionId) ?? []), cond]);
   }
   return new Map(
@@ -144,7 +157,8 @@ async function loadEvidence(courseId: string, activities: CourseActivity[], stud
             grade: s.grade,
             gradedAt: s.gradedAt,
             // The first version is when the work was first handed in (resubmitting doesn't move it).
-            firstAt: sql<Date>`coalesce((select min(v.submitted_at) from submission_versions v where v.submission_id = ${s.id}), ${s.submittedAt})`.mapWith(
+            // Group members (4.8): the group submission's first version.
+            firstAt: sql<Date>`coalesce((select min(v.submitted_at) from submission_versions v where v.submission_id = ${s.id} or (${s.groupSubmissionId} is not null and v.group_submission_id = ${s.groupSubmissionId})), ${s.submittedAt})`.mapWith(
               (v: string | Date) => new Date(v),
             ),
           })
@@ -221,6 +235,27 @@ async function loadEvidence(courseId: string, activities: CourseActivity[], stud
   return out;
 }
 
+/** Group memberships (4.8) of a student in a course: the groups and the sets they are in. */
+export type Membership = { groups: Set<string>; sets: Set<string> };
+const NO_MEMBERSHIP: Membership = { groups: new Set(), sets: new Set() };
+
+async function loadMemberships(courseId: string, studentIds: string[]): Promise<Map<string, Membership>> {
+  const out = new Map<string, Membership>();
+  if (studentIds.length === 0) return out;
+  const m = schema.groupMembers;
+  const rows = await db
+    .select({ userId: m.userId, groupId: m.groupId, groupSetId: m.groupSetId })
+    .from(m)
+    .where(and(eq(m.courseId, courseId), inArray(m.userId, studentIds)));
+  for (const x of rows) {
+    const e = out.get(x.userId) ?? { groups: new Set<string>(), sets: new Set<string>() };
+    e.groups.add(x.groupId);
+    e.sets.add(x.groupSetId);
+    out.set(x.userId, e);
+  }
+  return out;
+}
+
 /** Evaluates completion and access of every activity and section for one student. */
 function evaluateStudent(
   activities: CourseActivity[],
@@ -229,6 +264,7 @@ function evaluateStudent(
   restrictions: Map<string, StoredRestriction>,
   evidence: Map<string, CompletionEvidence>,
   now: number,
+  membership: Membership = NO_MEMBERSHIP,
 ): StudentCourseState {
   const byId = new Map(activities.map((a) => [a.id, a]));
   const items = new Map<string, ItemState>();
@@ -259,6 +295,8 @@ function evaluateStudent(
         return a && !itemAccess(a).hidden ? a.title : "another activity";
       },
       formatDate: formatDateTime,
+      inGroup: (id) => membership.groups.has(id),
+      inGroupSet: (id) => membership.sets.has(id),
     });
     visiting.delete(targetId);
     const state = { open: result.open, hidden: !result.open && rule.display === "hidden", reason: result.reason };
@@ -291,9 +329,15 @@ export async function courseStates(courseId: string, studentIds: string[], now =
     accessRules(courseId),
     db.select({ id: sections.id }).from(sections).where(eq(sections.courseId, courseId)),
   ]);
-  const evidence = await loadEvidence(courseId, activities, studentIds);
+  const [evidence, memberships] = await Promise.all([
+    loadEvidence(courseId, activities, studentIds),
+    // Only needed when a restriction names a group or a set (4.8).
+    [...restrictions.values()].some((r) => r.conditions.some((c) => c.kind === "group" || c.kind === "group_set"))
+      ? loadMemberships(courseId, studentIds)
+      : new Map<string, Membership>(),
+  ]);
   return new Map(
-    studentIds.map((id) => [id, evaluateStudent(activities, secs.map((s) => s.id), rules, restrictions, evidence.get(id) ?? new Map(), now)]),
+    studentIds.map((id) => [id, evaluateStudent(activities, secs.map((s) => s.id), rules, restrictions, evidence.get(id) ?? new Map(), now, memberships.get(id))]),
   );
 }
 

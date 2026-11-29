@@ -10,6 +10,7 @@ import { requireInstructor } from "@/lib/auth/dal";
 import { ACTIVITY_LABEL, CONDITIONS_FOR, defaultRule, ruleLabel } from "@/lib/completion";
 import { accessRules, completionRules, courseActivities } from "@/lib/data/availability";
 import { listSections } from "@/lib/data/courses";
+import { groupChoices } from "@/lib/data/groups";
 import { routeIds } from "@/lib/route-ids";
 
 export const metadata: Metadata = { title: "Edit completion and access" };
@@ -19,7 +20,13 @@ export default async function EditAccessPage({ params }: PageProps<"/instructor/
   const { courseId, targetId } = routeIds(await params);
   const user = await requireInstructor();
   const course = await courseForInstructor(user, courseId, "course.manage");
-  const [sections, activities, rules, restrictions] = await Promise.all([listSections(course.id), courseActivities(course.id), completionRules(course.id), accessRules(course.id)]);
+  const [sections, activities, rules, restrictions, groupOptions] = await Promise.all([
+    listSections(course.id),
+    courseActivities(course.id),
+    completionRules(course.id),
+    accessRules(course.id),
+    groupChoices(course.id),
+  ]);
   const activity = activities.find((a) => a.id === targetId);
   const section = sections.find((s) => s.id === targetId);
   if (!activity && !section) notFound();
@@ -80,6 +87,8 @@ export default async function EditAccessPage({ params }: PageProps<"/instructor/
             courseId={course.id}
             targetId={targetId}
             activities={options}
+            groups={groupOptions.groups.map((g) => ({ id: g.id, name: g.name, setName: g.setName }))}
+            groupSets={groupOptions.sets}
             initial={
               restriction
                 ? {
@@ -90,7 +99,11 @@ export default async function EditAccessPage({ params }: PageProps<"/instructor/
                         ? { kind: c.kind, at: c.at.toISOString() }
                         : c.kind === "completion"
                           ? { kind: c.kind, itemId: c.itemId }
-                          : { kind: c.kind, itemId: c.itemId, minPercent: c.minPercent },
+                          : c.kind === "group"
+                            ? { kind: c.kind, groupId: c.groupId }
+                            : c.kind === "group_set"
+                              ? { kind: c.kind, groupSetId: c.groupSetId }
+                              : { kind: c.kind, itemId: c.itemId, minPercent: c.minPercent },
                     ),
                   }
                 : null
