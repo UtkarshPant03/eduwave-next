@@ -665,6 +665,49 @@ try {
   check("8. the student's counted value follows the new method (first attempt: 1 / 5)", await seen(ananya2.getByText(/Counts towards your grade:\s*1 \/ 5/)));
   await ananya2.context().close();
 
+  /* ----- 11. a typed number the runner refuses is never silently dropped (T1-qbank-14) ----- */
+  // "2,5" is refused by the runner's number parser (dot is the decimal separator). The
+  // student must not be able to finish believing it is answered while the server grades
+  // nothing (or an earlier saved value) for it.
+  const numTitle = `Refused number ${run}`;
+  await callAction(meera, "createQuiz", [{
+    courseId: cs201, sectionId: "", title: numTitle, timeLimitMinutes: 30, deadline: new Date(Date.now() + 3 * 86_400_000).toISOString(), shuffle: false,
+    questions: [
+      { type: "numerical", prompt: `QB${run} Half of five?`, numericAnswer: 2.5, tolerance: 0 },
+      { type: "numerical", prompt: `QB${run} Three plus four?`, numericAnswer: 7, tolerance: 0 },
+    ],
+  }], `/instructor/courses/${cs201}/quizzes/new`);
+  await meera.goto(`${BASE}/instructor/courses/${cs201}`);
+  const numQuiz = (await meera.locator('a[href^="/instructor/quizzes/"]').filter({ hasText: numTitle }).first().getAttribute("href"))?.split("/")[3];
+  const s11 = await signIn("24CS1011");
+  const dialogs = [];
+  s11.on("dialog", (d) => { dialogs.push(d.message()); void d.dismiss(); });
+  await s11.goto(`${BASE}/student/quizzes/${numQuiz}`);
+  await s11.getByRole("button", { name: "Start quiz" }).click();
+  const numIn = () => s11.getByLabel("Your answer (a number)").filter({ visible: true });
+  await numIn().fill("3");
+  await numIn().blur();
+  await seen(s11.getByText("Saved"));
+  await numIn().fill("2,5");
+  await numIn().blur();
+  await seen(s11.getByText(/Enter a number/));
+  await s11.getByRole("button", { name: /^Next/ }).click();
+  await numIn().fill("7");
+  await numIn().blur();
+  await seen(s11.getByText("Saved"));
+  const answeredText = (await s11.locator("aside").filter({ hasText: "Time left" }).innerText()).replace(/\s+/g, " ");
+  await s11.getByRole("button", { name: "Finish" }).click();
+  // Pass if the runner warns (or refuses) before submitting, or if "2,5" was in fact graded
+  // as 2.5 (2 / 2). Fail if it submits silently with Q1 empty or with the stale "3".
+  const finished = await seen(s11.getByText(/Your score/), 8000);
+  const review = finished ? (await s11.locator("main").innerText()).replace(/\s+/g, " ") : "";
+  check(
+    "11. a refused typed number (\"2,5\") is never silently dropped or replaced by an earlier value on Finish",
+    !finished || dialogs.length > 0 || /\b2 \/ 2\b/.test(review),
+    `dialogs ${JSON.stringify(dialogs)}; sidebar "${answeredText.slice(0, 40)}"; ${finished ? `submitted: ${review.match(/\d+ \/ \d+/)?.[0]}, ${review.match(/Your answer:[^Y]{0,12}/g)?.join(" | ")}` : "not submitted"}`,
+  );
+  await s11.context().close();
+
   /* ----------------------- 9. after the deadline the key is revealed ----------------------- */
   const wait = deadline.getTime() + 15_000 - Date.now();
   if (wait > 0) {

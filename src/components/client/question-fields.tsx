@@ -6,6 +6,7 @@
  * server validates (src/lib/questions.ts), and draftProblem gives a friendly message first.
  */
 import { Field, Input, Select, Textarea } from "@/components/ui";
+import { parseNumberInput } from "@/lib/number-input";
 import { QUESTION_TYPE_LABEL, QUESTION_TYPES, TRUE_FALSE_OPTIONS, type QuestionInput, type QuestionType } from "@/lib/questions";
 
 export type QuestionDraft = {
@@ -63,9 +64,14 @@ export function draftFromColumns(q: QuestionColumnsLike): QuestionDraft {
   };
 }
 
+/**
+ * The instructor's value is read by the same rule as the student's answer box
+ * (parseNumberInput): "1,024" and "1,00,000" are grouped integers, "1,5" and "0x10" are
+ * refused. One rule on both sides, so a key can never mean something the students' box doesn't.
+ */
 const num = (s: string) => {
-  const t = s.trim().replace(",", ".");
-  return t === "" ? null : Number.isFinite(Number(t)) ? Number(t) : NaN;
+  const n = parseNumberInput(s);
+  return n === undefined ? NaN : n;
 };
 
 /** A message for the first thing that's missing, or null when the draft can be sent. */
@@ -90,8 +96,9 @@ export function draftProblem(d: QuestionDraft): string | null {
     case "numerical": {
       const v = num(d.numericAnswer);
       const t = num(d.tolerance);
-      if (v == null || Number.isNaN(v)) return "Enter the correct number.";
-      if (t == null || Number.isNaN(t) || t < 0) return "Tolerance must be 0 or more.";
+      if (v == null) return "Enter the correct number.";
+      if (Number.isNaN(v)) return "The correct value isn't a number we can read. Use a dot for decimals (e.g. 9.81); commas only group digits (1,024).";
+      if (t == null || Number.isNaN(t) || t < 0) return "Tolerance must be a number, 0 or more (use a dot for decimals).";
       return null;
     }
   }
@@ -213,7 +220,7 @@ export function QuestionFields({ id, draft, onChange }: { id: string; draft: Que
       {d.type === "numerical" && (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Correct value">
-            <Input inputMode="decimal" value={d.numericAnswer} onChange={(e) => onChange({ numericAnswer: e.target.value })} required placeholder="e.g. 9.81" />
+            <Input inputMode="decimal" value={d.numericAnswer} onChange={(e) => onChange({ numericAnswer: e.target.value })} required placeholder="e.g. 9.81 or 1,024 (dot for decimals)" />
           </Field>
           <Field label="Tolerance (±)" hint="Answers within this distance of the value are correct. 0 = exact.">
             <Input inputMode="decimal" value={d.tolerance} onChange={(e) => onChange({ tolerance: e.target.value })} required />

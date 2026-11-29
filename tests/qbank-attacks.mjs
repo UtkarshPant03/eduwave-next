@@ -442,6 +442,63 @@ try {
   check('numerical: "1,024" is refused or read as 1024, never silently as 1.024', refused > 0 || /1 \/ 1/.test(kibPage), `score ${kibPage.match(/\d+ \/ \d+/)?.[0]}; ${kibPage.match(/Your answer:[^\n]*/)?.[0]}`);
   await s9.context().close();
 
+  // UI: an answer the runner refuses (e.g. a decimal comma "3,5") must not be dropped or
+  // replaced by an older saved value without the student being stopped at Submit.
+  for (const [label, typed, who] of [
+    ['a refused number ("3,5") isn\'t silently submitted as "Not answered"', ["3,5"], "24CS1011"],
+    ['a refused edit ("3.5" saved, then "3,75") isn\'t silently graded as the old 3.5', ["3.5", "3,75"], "24CS1012"],
+  ]) {
+    await callAction(meera, "createQuiz", [baseQuiz(`COMMA-${who}-${run}`, { questions: [{ type: "numerical", prompt: "What is 7 / 2?", numericAnswer: 3.5, tolerance: 0 }] })]);
+    const id = await quizIdOf(`COMMA-${who}-${run}`);
+    const s = await signIn(who);
+    let dialog = null;
+    s.on("dialog", async (d) => { dialog = d.message(); await d.dismiss(); });
+    await s.goto(`${BASE}/student/quizzes/${id}`);
+    await s.getByRole("button", { name: "Start quiz" }).click();
+    const box = s.getByLabel("Your answer (a number)");
+    for (const v of typed) {
+      await box.fill(v);
+      await s.waitForTimeout(1500); // past the 700 ms save debounce
+    }
+    await s.getByRole("button", { name: "Submit" }).click();
+    await s.getByText(/Your score/).first().waitFor({ timeout: 8000 }).catch(() => {});
+    const t = await s.locator("body").innerText();
+    const stopped = dialog !== null || /Time left/.test(t);
+    check(`numerical: ${label}`, stopped, stopped ? `dialog: ${dialog}` : `submitted without a prompt: ${t.match(/\d+ \/ \d+/)?.[0]}; ${t.match(/Your answer:[^\n]*|Not answered\./)?.[0]}`);
+    await s.context().close();
+  }
+
+  // UI: the instructor's "Correct value" must follow the same rule as the student's box.
+  // A student's "1,024" is read as 1024; an instructor's "1,024" must not become 1.024.
+  await meera.goto(`${BASE}/instructor/courses/${cs201}/quizzes/new`);
+  await meera.waitForLoadState("networkidle");
+  const nf = meera.locator("form").filter({ visible: true }).filter({ has: meera.getByRole("button", { name: /Publish quiz/ }) });
+  await nf.getByLabel("Title").fill(`KEY1024-${run}`);
+  await nf.locator('input[name="deadline"]').fill(deadline.slice(0, 16)); // any future local time
+  await nf.getByLabel("Question type").first().selectOption("numerical");
+  await nf.getByLabel("Question", { exact: true }).first().fill("How many bytes are in one KiB?");
+  await nf.getByLabel("Correct value").first().fill("1,024");
+  await nf.getByRole("button", { name: /Publish quiz/ }).click();
+  await meera.waitForURL(/\/instructor\/quizzes\/[0-9a-f-]{36}$/, { timeout: 10000 }).catch(() => {});
+  const keyId = meera.url().match(/quizzes\/([0-9a-f-]{36})$/)?.[1];
+  if (!keyId) {
+    check('builder: a correct value typed as "1,024" is read as 1024 or refused', true, "refused");
+  } else {
+    const s4 = await signIn("24CS1004");
+    await s4.goto(`${BASE}/student/quizzes/${keyId}`);
+    await s4.getByRole("button", { name: "Start quiz" }).click();
+    const box = s4.getByLabel("Your answer (a number)");
+    await box.fill("1,024");
+    await box.blur();
+    await s4.getByText("Saved").first().waitFor().catch(() => {});
+    await s4.getByRole("button", { name: "Submit" }).click();
+    await s4.getByText(/Your score/).first().waitFor({ timeout: 15000 }).catch(() => {});
+    const t = await s4.locator("body").innerText();
+    const accepted = (await text(meera, `/instructor/quizzes/${keyId}`)).match(/Accepted: [^\n]*/)?.[0];
+    check('builder: a correct value typed as "1,024" is read as 1024 or refused', /1 \/ 1/.test(t), `student "1,024" scored ${t.match(/\d+ \/ \d+/)?.[0]}; key ${accepted}`);
+    await s4.context().close();
+  }
+
   // A random-slot quiz nobody started can be deleted (cascades through its slots).
   await callAction(meera, "createQuiz", [baseQuiz(`DELSLOT-${run}`, { questions: [], slots: [{ categoryId: complexity, pickCount: 2, points: 1, position: 0 }] })]);
   const delId = await quizIdOf(`DELSLOT-${run}`);

@@ -266,9 +266,13 @@ Grading policy (decision D4) is still open, so nothing here assumes Graphic Era'
 - Database (edits to the unreleased `0005`): an answer's kind must match its question's type, and an attempt's number and quiz can't be changed after it is created.
 - Builder: the "How many" field no longer blocks the form with the browser's own range message before the builder can say how many questions the category holds.
 
+**Fixes from QA round 2**
+- Quiz runner: a numerical answer it can't read (`2,5`, `abc`) was counted as answered and was silently dropped at Finish, or the earlier saved value was graded instead. Such a question now counts as unanswered, keeps its own warning under the box (saving another question no longer replaces it with "Saved"), is marked in the question grid, and Submit/Finish asks first, naming the question and what will be graded (the last saved value, or nothing). When time runs out, the last saved value is submitted, as the warning says.
+- Builder and question bank: "Correct value" and tolerance are read by the same rule as the student's box, so `1,024` is 1024 (it was stored as 1.024, marking the right answer wrong), `1,00,000` is accepted, and `1,5` or `0x10` are refused with a message.
+
 **Tests**
 - New `tests/unit/questions.test.ts` (14 checks: answer checking per type, scoring, grading methods, validation, random picks). `test:unit` goes to 43.
-- QA round 1 added `test:qbank` (67 checks) and `test:qbank-attacks` (81 checks), both in CI; `test:unit` is now 65 and `test:db` 74. See `TESTING.md` for the latest results.
+- QA round 1 added `test:qbank` (67 checks) and `test:qbank-attacks` (81 checks), both in CI; QA round 2 brought them to 68 and 84; `test:unit` is now 65 and `test:db` 74. See `TESTING.md` for the latest results.
 
 ## 4.3.0: Phase 3, attendance (2026-11-27)
 
