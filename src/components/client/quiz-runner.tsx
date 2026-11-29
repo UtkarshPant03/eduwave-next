@@ -32,10 +32,20 @@ function initialDraft(q: RunnerQuestion): Draft | undefined {
   return undefined;
 }
 
+/**
+ * A numerical box holding text the runner can't read as a number ("2,5", "abc"). Such text is
+ * never sent, so the server still holds the last readable value (or nothing): the question is
+ * therefore NOT counted as answered, and Submit says exactly what will be graded instead.
+ */
+function unreadable(q: RunnerQuestion, d: Draft | undefined) {
+  return q.type === "numerical" && (d?.text ?? "").trim() !== "" && parseNumberInput(d?.text ?? "") === undefined;
+}
+
 function answered(q: RunnerQuestion, d: Draft | undefined) {
   if (!d) return false;
   if (isChoice(q.type)) return d.index != null;
   if (q.type === "multiple") return (d.indexes?.length ?? 0) > 0;
+  if (q.type === "numerical") return typeof parseNumberInput(d.text ?? "") === "number";
   return (d.text ?? "").trim() !== "";
 }
 
@@ -48,7 +58,12 @@ function answered(q: RunnerQuestion, d: Draft | undefined) {
 export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }: { quizId: string; questions: RunnerQuestion[]; endsAtMs: number; serverNowMs: number; totalMs: number }) {
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>(() => Object.fromEntries(questions.map((q) => [q.id, initialDraft(q)])));
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error" | "badnumber">("idle");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  // Per question: the runner refused the box's text after the student paused or left it. The
+  // warning stays with that question (saves on other questions don't replace it).
+  const [refused, setRefused] = useState<Record<string, boolean>>({});
+  // Per numerical question: the value the server holds now (what will be graded).
+  const [savedNumber, setSavedNumber] = useState<Record<string, number | null>>(() => Object.fromEntries(questions.filter((q) => q.type === "numerical").map((q) => [q.id, q.response.number])));
   const [submitting, startSubmit] = useTransition();
   const remaining = useCountdown(endsAtMs, serverNowMs);
   const submittedRef = useRef(false);
@@ -86,8 +101,10 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
         if (result.ok) setSaveState("saved");
         else if (result.reason === "closed") submit();
         else setSaveState("error");
+        return result.ok;
       } catch {
         setSaveState("error");
+        return false;
       }
     },
     [submit],
@@ -117,8 +134,9 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
         pendingSend.current = undefined;
         if (q.type === "numerical") {
           const n = parseNumberInput(text);
-          if (n === undefined) return setSaveState("badnumber");
-          await persist({ quizId, questionId: q.id, number: n });
+          setRefused((r) => (Boolean(r[q.id]) === (n === undefined) ? r : { ...r, [q.id]: n === undefined }));
+          if (n === undefined) return setSaveState("idle");
+          if (await persist({ quizId, questionId: q.id, number: n })) setSavedNumber((m) => ({ ...m, [q.id]: n }));
         } else {
           await persist({ quizId, questionId: q.id, text });
         }
@@ -150,10 +168,23 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
   const timeTone = pct < 0.1 ? "text-danger" : pct < 0.25 ? "text-warning" : "";
   const firstUnanswered = questions.findIndex((qq) => !answered(qq, drafts[qq.id]));
   const draft = drafts[q.id];
+  const showRefused = Boolean(refused[q.id]) && unreadable(q, draft);
+  const keptNumber = savedNumber[q.id];
 
   function trySubmit() {
-    const unanswered = questions.length - answeredCount;
-    if (unanswered === 0 || confirm(`${unanswered} question(s) unanswered. Submit anyway?`)) submit();
+    // A box the runner can't read is never submitted silently: name it and say what is graded.
+    const notes = questions.flatMap((qq, i) => {
+      if (!unreadable(qq, drafts[qq.id])) return [];
+      const kept = savedNumber[qq.id];
+      return [
+        `Question ${i + 1}: "${(drafts[qq.id]?.text ?? "").trim()}" isn't a number we can read (use a dot for decimals, e.g. 3.5). ` +
+          (kept != null ? `Your last saved answer, ${kept}, will be graded instead.` : "It will be submitted with no answer."),
+      ];
+    });
+    const unanswered = questions.length - answeredCount - notes.length;
+    if (notes.length === 0 && unanswered === 0) return submit();
+    const lines = [...notes, ...(unanswered > 0 ? [`${unanswered} ${notes.length ? "other " : ""}question(s) unanswered.`] : []), "Submit anyway?"];
+    if (confirm(lines.join("\n\n"))) submit();
   }
 
   return (
@@ -188,20 +219,34 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
             );
           })}
           {(q.type === "short_answer" || q.type === "numerical") && (
-            <label className="grid gap-1.5 text-sm">
-              <span className="font-medium">{q.type === "numerical" ? "Your answer (a number)" : "Your answer"}</span>
-              <Input
-                key={q.id}
-                value={draft?.text ?? ""}
-                inputMode={q.type === "numerical" ? "decimal" : "text"}
-                maxLength={q.type === "numerical" ? 40 : 500}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(e) => type(q, e.target.value)}
-                onBlur={(e) => type(q, e.target.value, true)}
-              />
+            <div className="grid gap-1.5 text-sm">
+              <label className="grid gap-1.5">
+                <span className="font-medium">{q.type === "numerical" ? "Your answer (a number)" : "Your answer"}</span>
+                <Input
+                  key={q.id}
+                  value={draft?.text ?? ""}
+                  inputMode={q.type === "numerical" ? "decimal" : "text"}
+                  maxLength={q.type === "numerical" ? 40 : 500}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={showRefused || undefined}
+                  aria-describedby={q.type === "numerical" ? `num-note-${q.id}` : undefined}
+                  onChange={(e) => type(q, e.target.value)}
+                  onBlur={(e) => type(q, e.target.value, true)}
+                />
+              </label>
               {q.type === "short_answer" && <span className="text-xs text-muted">Capital letters and extra spaces don&apos;t matter.</span>}
-            </label>
+              {q.type === "numerical" && (
+                <span id={`num-note-${q.id}`} className="text-xs" aria-live="polite">
+                  {showRefused && (
+                    <span className="text-danger">
+                      Enter a number, e.g. 3.5 or 1,024 (use a dot for decimals). This isn&apos;t saved
+                      {keptNumber != null ? `: your last saved answer, ${keptNumber}, still counts.` : ", so this question has no answer yet."}
+                    </span>
+                  )}
+                </span>
+              )}
+            </div>
           )}
         </fieldset>
         <div className="mt-6 flex items-center justify-between">
@@ -210,7 +255,6 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
             {saveState === "saving" && "Saving…"}
             {saveState === "saved" && "Saved"}
             {saveState === "error" && <span className="text-danger">Couldn&apos;t save. Check your connection and try again.</span>}
-            {saveState === "badnumber" && <span className="text-danger">Enter a number, e.g. 3.5 or 1,024 (use a dot for decimals)</span>}
           </span>
           {index < questions.length - 1 ? (
             <Button variant="secondary" onClick={() => setIndex((i) => i + 1)}>Next <ChevronRight className="size-4" /></Button>
@@ -230,13 +274,14 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
           <div className="grid grid-cols-5 gap-2">
             {questions.map((qq, i) => {
               const done = answered(qq, drafts[qq.id]);
+              const bad = unreadable(qq, drafts[qq.id]);
               return (
                 <button
                   key={qq.id}
                   onClick={() => setIndex(i)}
-                  aria-label={`Go to question ${i + 1}${done ? " (answered)" : ""}`}
+                  aria-label={`Go to question ${i + 1}${done ? " (answered)" : bad ? " (number not readable)" : ""}`}
                   aria-current={i === index ? "step" : undefined}
-                  className={`aspect-square rounded-lg border text-sm tabular-nums transition ${i === index ? "border-accent font-semibold ring-2 ring-accent/30" : "border-border"} ${done ? "bg-accent/15" : "hover:bg-surface-2"}`}
+                  className={`aspect-square rounded-lg border text-sm tabular-nums transition ${i === index ? "border-accent font-semibold ring-2 ring-accent/30" : bad ? "border-danger" : "border-border"} ${done ? "bg-accent/15" : "hover:bg-surface-2"} ${bad ? "text-danger" : ""}`}
                 >
                   {i + 1}
                 </button>
