@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { gradedResult, isCorrect, normalizeShortAnswer, parseTags, questionInput, scoreAttempt, type AnswerKey, type Response } from "../../src/lib/questions";
 import { buildLayout, chooseQuestions, givenQuestionIds } from "../../src/lib/quiz-engine";
+import { parseNumberInput } from "../../src/lib/number-input";
 
 const none: Response = { selectedIndex: null, selectedIndexes: null, textAnswer: null, numberAnswer: null };
 const key = (k: Partial<AnswerKey> & Pick<AnswerKey, "type">): AnswerKey => ({ correctIndex: null, correctIndexes: null, acceptedAnswers: null, numericAnswer: null, tolerance: null, ...k });
@@ -117,5 +118,27 @@ describe("random slots", () => {
   it("true/false options are never shuffled", () => {
     const l = buildLayout([{ id: "t", options: ["True", "False"], type: "true_false" }], true);
     assert.deepEqual(l.optionOrders.t, [0, 1]);
+  });
+});
+
+describe("typed numerical answers (quiz runner)", () => {
+  it("reads plain numbers, signs and exponents", () => {
+    assert.equal(parseNumberInput("3.5"), 3.5);
+    assert.equal(parseNumberInput(" -2 "), -2);
+    assert.equal(parseNumberInput("+.5"), 0.5);
+    assert.equal(parseNumberInput("1e3"), 1000);
+    assert.equal(parseNumberInput(""), null);
+  });
+  it("treats commas as digit grouping (Indian and international), never as a decimal point", () => {
+    assert.equal(parseNumberInput("1,024"), 1024);
+    assert.equal(parseNumberInput("1,00,000"), 100000);
+    assert.equal(parseNumberInput("10,00,000.5"), 1000000.5);
+    assert.equal(parseNumberInput("1,000,000"), 1000000);
+    assert.equal(parseNumberInput("-1,024"), -1024);
+  });
+  it("refuses anything it would have to guess", () => {
+    for (const s of ["1,5", "3,14", "1,0,0", "1,024,5", ",5", "1.024,5", "1,024.5.1", "abc", "0x10", "0b1", "Infinity", "1e999", "--1", "1 000"]) {
+      assert.equal(parseNumberInput(s), undefined, s);
+    }
   });
 });

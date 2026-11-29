@@ -641,6 +641,11 @@ const slotInput = z.object({
   position: z.number().int().min(0).max(1000),
 });
 
+// Without a default on purpose: quizUpdate needs "omitted" to stay undefined (keep the
+// current content). In Zod 4 an inner .default([]) still fills a missing key under .optional().
+const quizQuestionsInput = z.array(quizQuestionInput).max(150);
+const quizSlotsInput = z.array(slotInput).max(20);
+
 const quizInput = z.object({
   courseId: uuid,
   sectionId: optionalUuid,
@@ -659,8 +664,8 @@ const quizInput = z.object({
   gradingMethod: z.enum(GRADING_METHODS).default("highest"),
   // Gradebook category (4.6). Omitted = none (or unchanged when editing).
   gradeCategoryId: optionalUuid.optional(),
-  questions: z.array(quizQuestionInput).max(150).default([]),
-  slots: z.array(slotInput).max(20).default([]),
+  questions: quizQuestionsInput.default([]),
+  slots: quizSlotsInput.default([]),
 });
 
 export type QuizDraft = z.input<typeof quizInput>;
@@ -799,8 +804,8 @@ export async function createQuiz(draft: QuizDraft): Promise<FormState> {
 const quizUpdate = quizInput.omit({ courseId: true, questions: true, slots: true }).extend({
   id: uuid,
   // Omitted = keep the current questions and slots (they are locked once anyone started).
-  questions: quizInput.shape.questions.optional(),
-  slots: quizInput.shape.slots.optional(),
+  questions: quizQuestionsInput.optional(),
+  slots: quizSlotsInput.optional(),
 });
 
 /**

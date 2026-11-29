@@ -301,9 +301,9 @@ ALTER TABLE assignments DROP CONSTRAINT assignments_max_files_check, DROP COLUMN
 
 **Rules enforced by the database:**
 - Question shape per type (CHECK on both `questions` and `bank_questions`): single choice 2–6 options with a valid `correct_index`; true/false exactly 2 options and index 0 or 1; multiple answer 2–6 options and 1..n valid `correct_indexes`; short answer no options and 1–20 accepted answers; numerical no options, a value and `tolerance >= 0`. Points > 0.
-- Exactly one response column per answer; `selected_indexes` within 0–5.
+- Exactly one response column per answer; `selected_indexes` within 0–5. The response is the right kind for the question's type: an option index for single choice and true/false, option indexes for multiple answer, text for short answer, a number for numerical (trigger `answers_kind`, added in QA round 1).
 - An answer's question must be one this attempt was given (trigger on `answers`, using `attempts.layout`; attempts without a layout, from before 4.0, are exempt).
-- Attempt numbers are ≥ 1 and ≤ the quiz's `max_attempts`; an attempt can't start before `opens_at` (trigger on `attempts`).
+- Attempt numbers are ≥ 1 and ≤ the quiz's `max_attempts`; an attempt can't start before `opens_at`; an attempt's number and quiz never change after insert, so the maximum and "first"/"last attempt" can't be bypassed by renumbering (trigger on `attempts`, insert and update since QA round 1).
 - `max_attempts` between 1 and 10 and can't be lowered below an attempt number already used (trigger on `quizzes`); `opens_at` < `deadline`.
 - `quiz_slots`: `pick_count` and `points` > 0; slots are frozen once anyone has started (same trigger function as questions).
 - Slot pools stay in their quiz (composite FK).
@@ -311,9 +311,9 @@ ALTER TABLE assignments DROP CONSTRAINT assignments_max_files_check, DROP COLUMN
 **Rollback.** Only safe before any multi-attempt, non-single-choice or random-slot data exists (otherwise it discards that data; take a backup first).
 
 ```sql
-DROP TRIGGER answers_in_attempt ON answers;  DROP TRIGGER attempts_rules ON attempts;
+DROP TRIGGER answers_in_attempt ON answers;  DROP TRIGGER answers_kind ON answers;  DROP TRIGGER attempts_rules ON attempts;
 DROP TRIGGER quizzes_max_attempts_used ON quizzes;  DROP TRIGGER quiz_slots_frozen ON quiz_slots;
-DROP FUNCTION eduwave_answer_in_attempt(), eduwave_attempt_rules(), eduwave_max_attempts_used();
+DROP FUNCTION eduwave_answer_in_attempt(), eduwave_answer_kind(), eduwave_attempt_rules(), eduwave_max_attempts_used();
 DELETE FROM answers WHERE selected_index IS NULL;                 -- non-choice answers
 DELETE FROM attempts WHERE attempt_number > 1;                    -- extra attempts (their answers cascade)
 ALTER TABLE answers DROP CONSTRAINT answers_one_response_check, DROP CONSTRAINT answers_selected_indexes_check,

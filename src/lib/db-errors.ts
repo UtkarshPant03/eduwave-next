@@ -12,8 +12,15 @@ function sqlState(err: unknown): string | undefined {
   return undefined;
 }
 
-/** 23503: a row is still referenced (ON DELETE RESTRICT) or the parent is missing. */
-export const isForeignKeyViolation = (err: unknown) => sqlState(err) === "23503";
+/**
+ * A row is still referenced, or the parent is missing. Postgres uses 23503 for NO ACTION
+ * foreign keys and a missing parent, but 23001 (restrict_violation) when an ON DELETE
+ * RESTRICT foreign key refuses a delete, so both count.
+ */
+export const isForeignKeyViolation = (err: unknown) => {
+  const code = sqlState(err);
+  return code === "23503" || code === "23001";
+};
 /** 23514: a CHECK constraint failed (e.g. a grade below 0). */
 export const isCheckViolation = (err: unknown) => sqlState(err) === "23514";
 /** 23505: a UNIQUE constraint failed. */

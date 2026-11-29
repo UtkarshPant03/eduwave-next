@@ -272,7 +272,9 @@ export function QuizBuilder({
                 </Select>
               </Field>
               <Field label="How many">
-                <Input type="number" min={1} max={Math.max(1, categoryById.get(x.categoryId)?.questions ?? 50)} value={x.pickCount} onChange={(e) => update(i, { pickCount: e.target.value })} required />
+                {/* No `max` here: the browser's own range check would block the form before
+                    problem() can say how many questions the category has. The server checks too. */}
+                <Input type="number" min={1} max={50} value={x.pickCount} onChange={(e) => update(i, { pickCount: e.target.value })} required />
               </Field>
               <Field label="Points each">
                 <Input type="number" min={1} max={100} value={x.points} onChange={(e) => update(i, { points: e.target.value })} required />
