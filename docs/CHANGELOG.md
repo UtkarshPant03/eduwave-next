@@ -1,5 +1,42 @@
 # Changelog
 
+## 4.8.0: Phase 4, groups and group assignments (2026-11-29, built, in QA)
+
+Nothing changes for existing courses: every existing assignment stays individual, every submission, version, grade and grade-history row keeps its values, and no course has groups until its staff create them.
+
+**Database (migration `0009_groups`, additive)**
+- New tables `group_sets`, `course_groups`, `group_members`, `group_submissions`. New nullable columns `assignments.group_set_id` (NULL = individual), `submissions.group_submission_id`, `submission_versions.group_submission_id` and `submitted_by`, `grade_events.reason`, `access_conditions.group_id` / `group_set_id`; `submissions.individual_grade` (default false); `submission_versions.submission_id` becomes nullable (exactly one owner, CHECK). Enum `access_condition_kind` gains `group`, `group_set`.
+- **Rules in the database:** a group and its set belong to the same course; only students enrolled in the course can be members (composite FK to `enrollments`; unenrolling removes the membership); at most one group per set per student (UNIQUE); one submission per group per assignment (UNIQUE); the group belongs to the assignment's set; group grades within the maximum (and the maximum can't drop below one); an assignment can't switch between individual and group, or change its set, once anyone has submitted; a member's row is linked to a group submission exactly when the assignment is a group assignment, only while a member of that group, and the link never changes; a group version is added only by a current member, never after the group is graded, with consecutive numbers, and must name its submitter; its files were uploaded by that member or kept from an earlier version of the same group submission; a group or set with submitted work, used by an assignment or by a restriction can't be deleted. Plan and rollback: `DATABASE.md`.
+
+**Staff**
+- **Groups** page (from the course page): group sets with their groups and members, students not in a group, and the assignments using each set. Staff with `course.manage` create, rename and delete sets and groups, add students (adding a student who is in another group of the set moves them) and remove them, and **generate** a new set: one group per class section linked to the course (students placed in that section for the course's term), or a random split into N groups or groups of at most N (sizes differ by at most one). Teaching assistants see the page read-only. Changes are audited (`groups_changed`).
+- Assignment builder: **Submission: Individual / Group submission: <set>**. Locked once anyone has submitted (server and database).
+- Grading a group assignment: one card per group (latest version with who submitted it, version history, current members). **Group grade** and feedback go to every member whose grade isn't individual, each with a grade-history row in the same transaction; members who joined after the last version are linked when the group is graded. **Individual grade** for one member with a mandatory reason (kept in `grade_events.reason`), or back to the group's grade (also with a reason). The page lists students in no group of the set.
+- **Filter by group** on the assignment grading page (group assignments: the set's groups; individual assignments: any group of the course) and on the gradebook tab.
+- Restrict access: new conditions **member of a group** and **member of any group in a set** (Spec 4). The reason names the group ("Available to members of Lab team 1").
+- Download all (ZIP): a group member's folder holds their group's latest version.
+
+**Students**
+- Course page: **Your groups** card with each group's name, set and fellow members' names. Students never see other groups' membership.
+- Group assignment page: the group and its members, the group's submission, every version with who handed it in, and their own resulting grade and feedback. Any current member can submit or update the group's submission until the deadline (or late window) and until the group is graded; earlier versions are kept. Students in no group of the set can't submit and are told to contact their course staff.
+- **Moving between groups never moves work:** a student whose old group already submitted keeps that group's submission and grade for the assignment (read-only for them, with a note on the page); their new group's submission doesn't include them for that assignment. A student who joins a group before it is graded is linked at its next version or at grading.
+
+**Seed (CS201, sample data)**
+- Group set **"Lab teams"**: Lab team 1–4, 3 students each in roll-number order. New assignment **"Lab 3 (group): Stack-based expression evaluator"** (due in 6 days, "Labs (sample)" category): Lab team 1 handed in two versions (Arjun, then Ananya with a file), graded 16/20; Diya Negi has an individual grade of 12/20 with a sample reason; Lab team 2 handed in and awaits grading; teams 3 and 4 haven't submitted. CS201 gains one assignment (gradebook column), and Lab team 1's members get a Lab 3 grade in the staff and student totals.
+
+**Limitations**
+- Not verified as an upgrade of a seeded 0008 database, nor on PostgreSQL (QA). Existing browser suites were not re-run by Dev 1. No browser suite for groups yet (QA); verified by unit tests, a from-scratch migrate + seed, a scripted check of the database rules on the seeded data, and a scripted browser smoke run of the new pages.
+- A student who joins a group **after** it was graded has no grade for that assignment (the grade isn't copied at join time; regrading the group links them).
+- Feedback **files** for a group: the grading card has no "attach files" form (feedback text only); files can't be shared by all members.
+- The cross-course "to grade" queue on the dashboard lists each member of an ungraded group submission (not one row per group).
+- That non-individual members carry the group's grade is written by the app in one transaction; the database doesn't check it. Membership changes are audited but not kept as a history table.
+- Gradebook filter applies to the table on screen only (the CSV export is unfiltered).
+- Completion of a group assignment for a member uses the group's first version time.
+- Out of scope (spec): group discussions, peer assessment, group self-sign-up.
+
+**Tests**
+- New `tests/unit/groups.test.ts` (10 checks: random splits keep everyone once, N groups / groups of at most N with sizes differing by at most one, no empty groups, names, group restriction evaluation and staff descriptions). `test:unit` goes from 106 to 116.
+
 ## 4.7.0: Phase 3 P2, completion conditions, restrict access, course completion (2026-11-28, built, in QA)
 
 Nothing changes for existing courses until their staff change something: every activity keeps the pre-4.7 completion behaviour (materials and live classes by a manual tick, assignments and quizzes on submission), nothing is restricted, every existing tick is kept, and progress numbers are unchanged.

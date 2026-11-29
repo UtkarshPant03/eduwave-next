@@ -28,7 +28,7 @@ npm run db:migrate        # applies pending migrations; running it again is a no
 
 ### Plan for `0009_groups` (Phase 4, written before the change)
 
-**Status.** Implemented in 4.8.0 (in QA). Verified on PGlite as a fresh install (migrate + seed). **Not yet verified as an upgrade of a seeded 0008 database, and not on PostgreSQL** (QA).
+**Status.** Implemented in 4.8.0 (in QA). Verified on PGlite as a fresh install (migrate + seed, `drizzle-kit generate` reports no pending change) and by a scripted check of the rules below on the seeded data. **Not yet verified as an upgrade of a seeded 0008 database, and not on PostgreSQL** (QA).
 
 **Design choices.**
 - **Groups are data of a course.** A course has group sets (`group_sets`, e.g. "Lab teams"); a set has groups (`course_groups`); `group_members` lists who is in each. Generating groups (from linked class sections, or a random split) only writes these rows: nothing is derived later.

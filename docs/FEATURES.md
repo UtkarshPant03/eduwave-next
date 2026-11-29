@@ -117,9 +117,9 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | CRS-08 | Instructor enrols / removes students | Core | ✅ | By email or student ID, in bulk; reports not-found entries. |
 | CRS-09 | Course settings | Standard | ✅ | Title, description, cover colour, enrolment key, visibility. |
 | CRS-10 | Participants list | Standard | ✅ | Instructor sees enrolled students with last sign-in. |
-| CRS-11 | Activity restrictions (release dates, prerequisites) | Advanced | 🟡 built, in QA (4.7) | e.g. "Week 3 opens after Quiz 2 ≥ 50%". Activities and sections; from/until dates, completion of another activity, grade ≥ X% (released); all of / any of; greyed with the reason or hidden (no title anywhere). Enforced on the server (pages, downloads, quiz start/answers, submissions, live join, calendar, dashboard, gradebook, notifications); staff bypass; same course only and no cycles (database). |
+| CRS-11 | Activity restrictions (release dates, prerequisites) | Advanced | 🟡 built, in QA (4.7) | e.g. "Week 3 opens after Quiz 2 ≥ 50%". Activities and sections; from/until dates, completion of another activity, grade ≥ X% (released); all of / any of; greyed with the reason or hidden (no title anywhere); 4.8: member of a group / of any group in a set. Enforced on the server (pages, downloads, quiz start/answers, submissions, live join, calendar, dashboard, gradebook, notifications); staff bypass; same course only and no cycles (database). |
 | CRS-12 | Course import/copy for a new term | Advanced | ⬜ | |
-| CRS-13 | Groups within a course | Advanced | ⬜ | Group assignments and group-only discussions. |
+| CRS-13 | Groups within a course | Advanced | 🟡 built, in QA (4.8) | Group sets and groups (enrolled students, one group per set, database-enforced); generate from linked class sections or a random split; TAs read-only; students see only their own groups. Group assignments: one submission per group, any member submits, versions record who; same grade for all, individual grade with a reason (history kept); filters by group in grading and gradebook; restrict access by group or set. Group-only discussions not built (out of scope). |
 
 ### 3.4 Assignments (`ASG`)
 
@@ -337,6 +337,7 @@ Add a row whenever a feature's status changes. Newest first.
 
 | Date | Version | Change | Feature IDs |
 |---|---|---|---|
+| 2026-11-29 | 4.8 | Groups and group assignments: group sets, generate from sections or random split, one submission per group, individual grades with a reason, group filters, group conditions in restrict access. Built, in QA (see docs/CHANGELOG.md) | CRS-13, CRS-11 |
 | 2026-11-28 | 4.5 | Assignments: several files per submission, submission versions, feedback files, download all as ZIP. Built, in QA (see docs/CHANGELOG.md) | ASG-14..17 |
 | 2026-11-28 | 4.4 | Question bank (categories, tags, department sharing by copy), question types and points, random slots, open date, multiple attempts with grading method. Built, in QA (see docs/CHANGELOG.md) | QZ-11, QZ-12, QZ-15 |
 | 2026-11-27 | 4.3 | Attendance: class sessions, sheets, percentages, configurable minimum, correction requests with approval, append-only history, CSV (see docs/CHANGELOG.md) | SCH-05 |
