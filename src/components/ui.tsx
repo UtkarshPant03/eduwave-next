@@ -298,22 +298,6 @@ export function Progress({ value, label, showValue = true, course }: { value: nu
   );
 }
 
-/** Circular progress with the value in the middle. */
-export function ProgressRing({ value, size = 56, label }: { value: number; size?: number; label: string }) {
-  const pct = Math.max(0, Math.min(100, value));
-  const r = 15.5;
-  const c = 2 * Math.PI * r;
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={`${label}: ${Math.round(pct)}%`}>
-      <svg viewBox="0 0 36 36" className="size-full -rotate-90" aria-hidden>
-        <circle cx="18" cy="18" r={r} fill="none" stroke="var(--track)" strokeWidth="3.5" />
-        <circle cx="18" cy="18" r={r} fill="none" stroke="var(--primary)" strokeWidth="3.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)} />
-      </svg>
-      <span className="absolute inset-0 grid place-items-center text-floor font-semibold tabular-nums">{Math.round(pct)}%</span>
-    </div>
-  );
-}
-
 const AVATAR_BG = ["bg-avatar-1", "bg-avatar-2", "bg-avatar-3", "bg-avatar-4", "bg-avatar-5", "bg-avatar-6"] as const;
 
 /** Stable 0-5 index from a string (FNV-1a), so a person keeps their avatar tint everywhere. */
