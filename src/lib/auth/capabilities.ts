@@ -18,7 +18,8 @@ export type CourseCapability =
   | "staff.manage" // add and remove course staff (coordinators)
   | "attendance.mark" // take attendance
   | "attendance.approve" // decide students' correction requests
-  | "live.moderate"; // 5.0: join live classes as a moderator (configured Jitsi with tokens)
+  | "live.moderate" // 5.0: join live classes as a moderator (configured Jitsi with tokens)
+  | "board.draw"; // 5.1: draw on the course's boards (creating and managing them needs course.manage)
 
 const TEACHING: readonly CourseCapability[] = [
   "course.view",
@@ -29,6 +30,7 @@ const TEACHING: readonly CourseCapability[] = [
   "attendance.mark",
   "attendance.approve",
   "live.moderate",
+  "board.draw",
 ];
 
 const CAPABILITIES: Record<CourseStaffRole, ReadonlySet<CourseCapability>> = {
@@ -38,7 +40,8 @@ const CAPABILITIES: Record<CourseStaffRole, ReadonlySet<CourseCapability>> = {
   // Teaching assistants help with marking and the forum, but can't change the course.
   // They may take attendance, but corrections are decided by the course's instructors.
   // All course staff moderate live classes (the spec: "marks course staff as moderators").
-  teaching_assistant: new Set<CourseCapability>(["course.view", "grade.view", "grade.edit", "discussion.moderate", "attendance.mark", "live.moderate"]),
+  // TAs may draw on course boards (they help in class) but not create, delete or publish them.
+  teaching_assistant: new Set<CourseCapability>(["course.view", "grade.view", "grade.edit", "discussion.moderate", "attendance.mark", "live.moderate", "board.draw"]),
 };
 
 export function staffCan(role: CourseStaffRole | null | undefined, capability: CourseCapability): boolean {

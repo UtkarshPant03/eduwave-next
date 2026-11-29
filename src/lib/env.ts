@@ -46,6 +46,10 @@ const envSchema = z.object({
   JITSI_AUDIENCE: optional(z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/, "must be a short identifier such as jitsi")),
   // Adds lobby_bypass to staff tokens (only for the contrib token_lobby_bypass module).
   JITSI_STAFF_LOBBY_BYPASS: optional(z.enum(["true", "false"], "must be true or false")),
+  // 5.1: the whiteboard relay (docs/DEPLOYMENT.md "Whiteboard relay"). Both, or neither: without
+  // them boards work as before (single-user editing and saving, no live collaboration).
+  WHITEBOARD_RELAY_URL: optional(z.url({ protocol: /^https?$/, message: "must be the relay's public http(s) address, e.g. https://board.example.edu" })),
+  WHITEBOARD_RELAY_SECRET: optional(z.string().min(32, "must be at least 32 characters (the relay token signing secret)").max(512)),
 });
 
 export type ServerEnv = z.infer<typeof envSchema>;
@@ -90,6 +94,22 @@ export function configurationProblems(): string[] {
   if (smtp.some(Boolean) && !smtp.every(Boolean))
     problems.push("SMTP is partly configured: set SMTP_HOST, SMTP_USER and SMTP_PASS together (or none of them).");
   problems.push(...jitsiProblems(env));
+  problems.push(...whiteboardProblems(env));
+  if (env.WHITEBOARD_RELAY_URL && !env.WHITEBOARD_RELAY_URL.startsWith("https://"))
+    problems.push("WHITEBOARD_RELAY_URL must use https:// in production (relay tokens travel over this connection).");
+  return problems;
+}
+
+/**
+ * A half-configured whiteboard relay (5.1): the address and the secret go together. Production
+ * refuses to start otherwise; in development the relay is simply treated as not configured.
+ */
+export function whiteboardProblems(env: Pick<ServerEnv, "WHITEBOARD_RELAY_URL" | "WHITEBOARD_RELAY_SECRET" | "JITSI_APP_SECRET" | "JITSI_EVENTS_SECRET">): string[] {
+  const problems: string[] = [];
+  if (Boolean(env.WHITEBOARD_RELAY_URL) !== Boolean(env.WHITEBOARD_RELAY_SECRET))
+    problems.push("The whiteboard relay is partly configured: set WHITEBOARD_RELAY_URL and WHITEBOARD_RELAY_SECRET together (or neither, for boards without live collaboration).");
+  if (env.WHITEBOARD_RELAY_SECRET && (env.WHITEBOARD_RELAY_SECRET === env.JITSI_APP_SECRET || env.WHITEBOARD_RELAY_SECRET === env.JITSI_EVENTS_SECRET))
+    problems.push("WHITEBOARD_RELAY_SECRET must differ from the Jitsi secrets (each secret signs or proves one thing only).");
   return problems;
 }
 
