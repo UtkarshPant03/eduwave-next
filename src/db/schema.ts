@@ -374,6 +374,13 @@ export const files = pgTable("files", {
   check("files_size_check", sql`${t.size} >= 0`),
 ]);
 
+/**
+ * What a resource is (4.10). `material` = a link or one file (the pre-4.10 resources);
+ * `page` = Markdown shown inside the course; `folder` = several files (resource_files);
+ * `label` = a short heading/text in the outline (never completes). The kind never changes.
+ */
+export const resourceKindEnum = pgEnum("resource_kind", ["material", "page", "folder", "label"]);
+
 export const resources = pgTable(
   "resources",
   {
@@ -382,9 +389,12 @@ export const resources = pgTable(
     sectionId: sectionRef(),
     title: text().notNull(),
     description: text(),
-    // Exactly one of url / fileId is set.
+    kind: resourceKindEnum().notNull().default("material"),
+    // Materials: exactly one of url / fileId is set.
     url: text(),
     fileId: uuid().references(() => files.id, { onDelete: "cascade" }),
+    // Pages: the Markdown content.
+    body: text(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -394,7 +404,32 @@ export const resources = pgTable(
     sameCourseSection("resources_section_same_course_fk", t),
     // An attached file must belong to the same course.
     foreignKey({ name: "resources_file_same_course_fk", columns: [t.fileId, t.courseId], foreignColumns: [files.id, files.courseId] }),
-    check("resources_url_xor_file_check", sql`num_nonnulls(${t.url}, ${t.fileId}) = 1`),
+    unique("resources_id_course_unique").on(t.id, t.courseId),
+    check(
+      "resources_kind_shape_check",
+      sql`coalesce(case ${t.kind}::text
+        when 'material' then num_nonnulls(${t.url}, ${t.fileId}) = 1 and ${t.body} is null
+        when 'page' then ${t.url} is null and ${t.fileId} is null and length(${t.body}) between 1 and 100000
+        else ${t.url} is null and ${t.fileId} is null and ${t.body} is null
+      end, false)`,
+    ),
+  ],
+);
+
+/** The files of a folder (4.10). Deleting the folder or a row deletes the stored file (trigger, 0011). */
+export const resourceFiles = pgTable(
+  "resource_files",
+  {
+    resourceId: uuid().notNull(),
+    courseId: uuid().notNull(),
+    fileId: uuid().notNull().unique(),
+    position: integer().notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.resourceId, t.fileId] }),
+    foreignKey({ name: "resource_files_resource_same_course_fk", columns: [t.resourceId, t.courseId], foreignColumns: [resources.id, resources.courseId] }).onDelete("cascade"),
+    foreignKey({ name: "resource_files_file_same_course_fk", columns: [t.fileId, t.courseId], foreignColumns: [files.id, files.courseId] }).onDelete("cascade"),
+    check("resource_files_position_check", sql`${t.position} >= 0`),
   ],
 );
 
@@ -927,6 +962,8 @@ export const bankQuestions = pgTable(
 
 /* ============================== quizzes ============================== */
 
+export const quizReviewItemEnum = pgEnum("quiz_review_item", ["score", "responses", "marks", "answers", "explanations"]);
+
 export const quizzes = pgTable(
   "quizzes",
   {
@@ -947,6 +984,10 @@ export const quizzes = pgTable(
     // Gradebook category and release (4.6), as for assignments.
     gradeCategoryId: gradeCategoryRef(),
     gradesReleased: boolean().notNull().default(true),
+    // Review options (4.10): what a student sees right after an attempt and after the quiz
+    // closes. The defaults are the pre-4.10 behaviour (see src/lib/quiz-review.ts).
+    reviewImmediate: quizReviewItemEnum().array().notNull().default(sql`'{score,responses}'::quiz_review_item[]`),
+    reviewAfterClose: quizReviewItemEnum().array().notNull().default(sql`'{score,responses,marks,answers,explanations}'::quiz_review_item[]`),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1349,6 +1390,128 @@ export const courseCompletions = pgTable(
     recordedAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.courseId, t.userId] }), index().on(t.userId)],
+);
+
+/* ===================== overrides, extensions, activity (4.10) ===================== */
+/*
+ * Per-student or per-group quiz overrides and assignment extensions. NULL values keep the
+ * item's own value; removing one sets every value to NULL (the row stays for its history).
+ * Precedence lives in SQL (eduwave_quiz_override / eduwave_assignment_extension, 0011) so
+ * the triggers and the app agree. See docs/DATABASE.md ("Plan for 0011").
+ */
+
+export const quizOverrides = pgTable(
+  "quiz_overrides",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: uuid().notNull(),
+    quizId: uuid().notNull(),
+    userId: uuid().references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    groupId: uuid(),
+    timeLimitMinutes: integer(),
+    opensAt: ts(),
+    deadline: ts(),
+    maxAttempts: integer(),
+    reason: text().notNull(),
+    setBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "quiz_overrides_quiz_same_course_fk", columns: [t.quizId, t.courseId], foreignColumns: [quizzes.id, quizzes.courseId] }).onDelete("cascade"),
+    // A group with an override can't be deleted (that would silently take the extra time away).
+    foreignKey({ name: "quiz_overrides_group_same_course_fk", columns: [t.groupId, t.courseId], foreignColumns: [courseGroups.id, courseGroups.courseId] }).onDelete("restrict"),
+    unique("quiz_overrides_target_unique").on(t.quizId, t.userId, t.groupId).nullsNotDistinct(),
+    index().on(t.userId),
+    index().on(t.groupId),
+    index().on(t.courseId),
+    check("quiz_overrides_target_check", sql`num_nonnulls(${t.userId}, ${t.groupId}) = 1`),
+    check("quiz_overrides_time_limit_check", sql`${t.timeLimitMinutes} is null or ${t.timeLimitMinutes} between 1 and 1440`),
+    check("quiz_overrides_attempts_check", sql`${t.maxAttempts} is null or ${t.maxAttempts} between 1 and 10`),
+    check("quiz_overrides_opens_check", sql`${t.opensAt} is null or ${t.deadline} is null or ${t.opensAt} < ${t.deadline}`),
+    check("quiz_overrides_reason_check", sql`length(btrim(${t.reason})) between 1 and 1000`),
+  ],
+);
+
+export const assignmentExtensions = pgTable(
+  "assignment_extensions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: uuid().notNull(),
+    assignmentId: uuid().notNull(),
+    userId: uuid().references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    groupId: uuid(),
+    dueAt: ts(),
+    lateDays: integer(),
+    reason: text().notNull(),
+    setBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "assignment_extensions_assignment_same_course_fk", columns: [t.assignmentId, t.courseId], foreignColumns: [assignments.id, assignments.courseId] }).onDelete("cascade"),
+    foreignKey({ name: "assignment_extensions_group_same_course_fk", columns: [t.groupId, t.courseId], foreignColumns: [courseGroups.id, courseGroups.courseId] }).onDelete("restrict"),
+    unique("assignment_extensions_target_unique").on(t.assignmentId, t.userId, t.groupId).nullsNotDistinct(),
+    index().on(t.userId),
+    index().on(t.groupId),
+    index().on(t.courseId),
+    check("assignment_extensions_target_check", sql`num_nonnulls(${t.userId}, ${t.groupId}) = 1`),
+    check("assignment_extensions_late_check", sql`${t.lateDays} is null or ${t.lateDays} between 0 and 60`),
+    check("assignment_extensions_reason_check", sql`length(btrim(${t.reason})) between 1 and 1000`),
+  ],
+);
+
+/** Every override/extension insert and change (trigger, 0011), kept forever. Append-only. */
+export const overrideEvents = pgTable(
+  "override_events",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: uuid().notNull(),
+    quizId: uuid(),
+    assignmentId: uuid(),
+    userId: uuid(),
+    groupId: uuid(),
+    oldValues: jsonb().$type<Record<string, unknown>>(),
+    newValues: jsonb().$type<Record<string, unknown>>().notNull(),
+    reason: text().notNull(),
+    changedBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.courseId, t.createdAt), check("override_events_target_check", sql`num_nonnulls(${t.quizId}, ${t.assignmentId}) = 1`)],
+);
+
+export const activityEventKindEnum = pgEnum("activity_event_kind", [
+  "course_viewed",
+  "resource_viewed",
+  "file_downloaded",
+  "quiz_started",
+  "quiz_submitted",
+  "assignment_submitted",
+  "post_created",
+]);
+
+/**
+ * Students' course activity (4.10), for participation reports. Only what is needed: who,
+ * which course, which item (a resource, quiz, assignment or thread; no FK), what, when.
+ * Never edited; old rows may be deleted (retention is open decision D7).
+ */
+export const activityEvents = pgTable(
+  "activity_events",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    courseId: courseRef(),
+    userId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    itemId: uuid(),
+    kind: activityEventKindEnum().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.courseId, t.createdAt), index().on(t.courseId, t.userId, t.createdAt), index().on(t.itemId)],
 );
 
 /* ============================== community ============================== */

@@ -27,6 +27,73 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 npm run db:migrate        # applies pending migrations; running it again is a no-op
 ```
 
+### Plan for `0011_resources_overrides` (Phase 4, written before the change)
+
+**Status.** Planned for 4.10.0.
+
+**Design choices.**
+- **Pages, folders and labels are resources.** A new `resources.kind` (`material` = the existing link/file materials, `page`, `folder`, `label`) keeps them inside the 4.7 machinery unchanged: completion rules, views, restrictions, the cycle check and the delete cleanup all already work on resources. A page stores its Markdown in `resources.body`; a folder's files are rows of `resource_files`; a label is its title (and optional description) shown inline in the outline. Labels never complete: the database refuses completion rules, ticks, course-completion requirements and completion conditions that name a label, and progress counts leave labels out.
+- **Quiz review options are two arrays on `quizzes`**: what a student sees right after an attempt (`review_immediate`) and after the quiz closes (`review_after_close`), each a set of `score`, `responses`, `marks` (right/wrong), `answers` (correct answers), `explanations`. The defaults reproduce the pre-4.10 behaviour: immediately = score and responses; after close = everything. "Closes" means the latest deadline of anyone (the quiz deadline or any override's deadline) plus the 10-second grace, so a student with an extension can't be sent the key by someone who already finished. Unreleased grades (4.6) still remove score, marks, answers and explanations whatever the options say.
+- **Overrides and extensions are rows that are never deleted by the app.** `quiz_overrides` (time limit, opening, deadline, attempts) and `assignment_extensions` (due date, late window) target one student or one group (4.8). A NULL value keeps the quiz's or assignment's own value; removing an override sets every value to NULL with a reason (the row stays, like `grade_overrides`). A trigger copies every insert and change into `override_events` (append-only: who, old values, new values, reason, when).
+- **Precedence, in one SQL function per kind** (`eduwave_quiz_override(quiz, student)`, `eduwave_assignment_extension(assignment, student)`), used by the triggers and by the app: a student's own override wins field by field; otherwise the most generous value of the groups they are in (earliest opening, latest deadline, longest time limit, most attempts, latest due date, longest late window); otherwise the item's own value. An extension's due date never moves the due date earlier (`greatest(extension, assignment due)`).
+- **Activity events** (`activity_events`): course opened, material/page/folder viewed, file downloaded, quiz started, quiz submitted (by the student), assignment submitted, post written. Only students' events are recorded, with only user, course, item, kind and time. Retention is open decision D7: rows are append-only for updates but may be deleted, so `npm run db:purge-activity -- <days>` (or `ACTIVITY_RETENTION_DAYS`) removes old events; nothing is purged automatically.
+
+**Change.** Additive. Every existing resource gets `kind = 'material'`, `body = NULL` (its URL or file is unchanged, and the existing "exactly one of URL or file" rule still applies to materials). Every existing quiz gets the default review options (today's behaviour). No override, extension or event exists after the upgrade, so every deadline, timer and attempt limit is unchanged.
+
+| Object | Change |
+|---|---|
+| `resource_kind` (new enum) | `material`, `page`, `folder`, `label` |
+| `quiz_review_item` (new enum) | `score`, `responses`, `marks`, `answers`, `explanations` |
+| `activity_event_kind` (new enum) | `course_viewed`, `resource_viewed`, `file_downloaded`, `quiz_started`, `quiz_submitted`, `assignment_submitted`, `post_created` |
+| `resources` | + `kind resource_kind NOT NULL DEFAULT 'material'`, + `body text`; CHECK `resources_url_xor_file_check` replaced by `resources_kind_shape_check` (material: exactly one of URL/file, no body; page: body of 1–100,000 characters, no URL/file; folder and label: no URL, file or body); `UNIQUE (id, course_id)` |
+| `resource_files` (new) | PK `(resource_id, file_id)`, `course_id`, `position ≥ 0`; composite FKs `(resource_id, course_id)` → `resources` and `(file_id, course_id)` → `files`, both `ON DELETE CASCADE`; `UNIQUE (file_id)` |
+| `quizzes` | + `review_immediate quiz_review_item[] NOT NULL DEFAULT '{score,responses}'`, + `review_after_close quiz_review_item[] NOT NULL DEFAULT '{score,responses,marks,answers,explanations}'` |
+| `quiz_overrides` (new) | `course_id`, `quiz_id` (composite FK → `quizzes (id, course_id)`, CASCADE), `user_id` (FK users, RESTRICT) or `group_id` (composite FK → `course_groups (id, course_id)`, RESTRICT): exactly one; `time_limit_minutes` 1–1440, `opens_at`, `deadline` (opens < deadline when both are set), `max_attempts` 1–10, `reason` (1–1000), `set_by`, `updated_at`; UNIQUE `(quiz_id, user_id, group_id)` NULLS NOT DISTINCT |
+| `assignment_extensions` (new) | same shape for assignments: `due_at`, `late_days` 0–60 |
+| `override_events` (new) | `course_id`, `quiz_id` or `assignment_id`, `user_id` or `group_id`, `old_values`/`new_values` (jsonb), `reason`, `changed_by`, `created_at`; append-only |
+| `activity_events` (new) | `course_id` (CASCADE), `user_id` (RESTRICT), `item_id` (no FK: a material, quiz, assignment or thread), `kind`, `created_at`; indexes `(course_id, created_at)`, `(course_id, user_id, created_at)`, `(item_id)`; append-only for updates |
+
+**Rules enforced by the database:**
+- A resource's shape matches its kind (CHECK); a resource's kind never changes (trigger); a folder file belongs to a folder of the same course (composite FKs + trigger); deleting a folder or one of its file rows deletes the stored file unless something else uses it (trigger).
+- A label can't have a completion rule, a completion tick, be a course-completion requirement, or be named by a completion condition (triggers).
+- An override or extension names a student enrolled in the course or a group of the course, never both; its target never changes; values are in range; a reason is given (CHECKs, composite FK, trigger). Every insert and change is written to `override_events` (trigger, append-only).
+- Starting an attempt uses the student's overridden values: not before the (overridden) opening, not after the (overridden) deadline (new), and within the (overridden) number of attempts (trigger on `attempts`, replaced). A quiz's or an override's attempt limit can't drop below an attempt a student already made under it (triggers on `quizzes`, replaced, and on `quiz_overrides`).
+- Activity events can't be edited (append-only trigger on UPDATE); deleting them (retention) is allowed.
+
+**Not enforced by the database (server):** the time limit of an open attempt and saving answers before the (overridden) deadline (as before 4.10, the server checks them); an assignment's (extended) submission window (as before, the server checks it); review options (applied on the server before rendering); recording an event for every view (best effort: a failed insert never blocks the page).
+
+**Rollback.** Discards pages, folders (and their stored files), labels, review options, overrides, extensions, their history and activity events (take a backup first).
+
+```sql
+-- First, while the cleanup trigger still exists (it deletes each folder's stored files):
+DELETE FROM resources WHERE kind <> 'material';
+DROP TRIGGER resource_files_rules ON resource_files;
+DROP TRIGGER resource_files_cleanup ON resource_files;
+DROP TRIGGER resources_kind_fixed ON resources;
+DROP TRIGGER activity_completion_rules_not_label ON activity_completion_rules;
+DROP TRIGGER completions_not_label ON completions;
+DROP TRIGGER course_completion_items_not_label ON course_completion_items;
+DROP TRIGGER access_conditions_not_label ON access_conditions;
+DROP TRIGGER quiz_overrides_rules ON quiz_overrides;
+DROP TRIGGER quiz_overrides_history ON quiz_overrides;
+DROP TRIGGER quiz_overrides_attempts_used ON quiz_overrides;
+DROP TRIGGER assignment_extensions_rules ON assignment_extensions;
+DROP TRIGGER assignment_extensions_history ON assignment_extensions;
+DROP TRIGGER override_events_append_only ON override_events;
+DROP TRIGGER activity_events_append_only ON activity_events;
+DROP FUNCTION eduwave_resource_files_rules(), eduwave_resource_file_cleanup(), eduwave_resource_kind_fixed(), eduwave_not_label(),
+  eduwave_override_rules(), eduwave_override_history(), eduwave_quiz_override_attempts_used();
+-- restore the 0005 versions of eduwave_attempt_rules() and eduwave_max_attempts_used() (drizzle/0005_question_bank.sql), then:
+DROP FUNCTION eduwave_quiz_override(uuid, uuid), eduwave_assignment_extension(uuid, uuid);
+DROP TABLE activity_events, override_events, assignment_extensions, quiz_overrides;
+DROP TABLE resource_files;
+ALTER TABLE resources DROP CONSTRAINT resources_kind_shape_check, DROP CONSTRAINT resources_id_course_unique, DROP COLUMN kind, DROP COLUMN body,
+  ADD CONSTRAINT resources_url_xor_file_check CHECK (num_nonnulls(url, file_id) = 1);
+ALTER TABLE quizzes DROP COLUMN review_immediate, DROP COLUMN review_after_close;
+DROP TYPE activity_event_kind, quiz_review_item, resource_kind;
+-- then remove 0011 from drizzle.__drizzle_migrations and drizzle/meta/_journal.json
+```
+
 ### Plan for `0010_marking` (Phase 4, written before the change)
 
 **Status.** Implemented in 4.9.0 (in QA). Verified on PGlite as a fresh install (migrate + seed, `drizzle-kit generate` reports no pending change) and by a scripted check of the rules below on the seeded data (24 checks: frozen criteria and levels, foreign levels and scores refused, one current scheme, group assignments refused, every state rule, append-only history, workflow switch-off refused). **Not yet verified as an upgrade of a seeded 0009 database, and not on PostgreSQL** (QA).
