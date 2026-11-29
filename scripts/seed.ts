@@ -18,6 +18,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "../src/db";
 import { deploymentMode } from "../src/lib/env";
+import { scaledGrade } from "../src/lib/marking";
 import { SAMPLE_PASSWORD } from "../src/lib/sample-data";
 
 const DAY = 86_400_000;
@@ -548,6 +549,114 @@ async function main() {
       createdAt: new Date(now - DAY + 3_600_000),
     });
 
+    // Rubrics and the marking workflow (4.9): SAMPLE data, not a university marking scheme.
+    // Lab 1 has a 3-criterion rubric worth 12 points on a 20-point assignment (so grades are
+    // scaled), and 8 of its 12 submissions are marked with it. Order matters: versions before
+    // grades, the submission's scheme before its results (database rules).
+    const [lab1] = await tx
+      .insert(schema.assignments)
+      .values({
+        courseId: ds.id,
+        sectionId: sec[ds.id][0].id,
+        title: "Lab 1: Complexity report (rubric)",
+        instructions: "### Objective\nAnalyse the running time of the three given functions and explain each step.\n\nYour report is marked with the rubric shown on this page.",
+        dueAt: at(-12),
+        maxPoints: 20,
+        lateDays: 0,
+        gradeCategoryId: labsCat.id,
+      })
+      .returning();
+    const [rubric] = await tx.insert(schema.markingSchemes).values({ courseId: ds.id, assignmentId: lab1.id, kind: "rubric", version: 1, createdBy: meera.id }).returning();
+    const rubricSpec = [
+      { title: "Correctness of the analysis", description: "Are the Big-O bounds right for all three functions?", levels: [["Mostly incorrect", 0], ["Partly correct", 2], ["Correct with minor slips", 4], ["Fully correct", 6]] },
+      { title: "Explanation and reasoning", description: "Is every step of the analysis justified?", levels: [["Missing", 0], ["Some steps shown", 2], ["Every step justified", 4]] },
+      { title: "Presentation", description: null, levels: [["Hard to follow", 0], ["Readable", 1], ["Clear and well organised", 2]] },
+    ] as const;
+    const rubricCriteria: { id: string; levels: { id: string; points: number }[] }[] = [];
+    for (const [position, c] of rubricSpec.entries()) {
+      const [row] = await tx.insert(schema.markingCriteria).values({ schemeId: rubric.id, position, title: c.title, description: c.description }).returning();
+      const levels = await tx
+        .insert(schema.markingLevels)
+        .values(c.levels.map(([description, points], i) => ({ criterionId: row.id, position: i, description, points })))
+        .returning({ id: schema.markingLevels.id, points: schema.markingLevels.points });
+      rubricCriteria.push({ id: row.id, levels });
+    }
+    const rubricMax = rubricCriteria.reduce((s, c) => s + Math.max(...c.levels.map((l) => l.points)), 0);
+    const lab1Subs = await tx
+      .insert(schema.submissions)
+      .values(students.map((s, i) => ({ assignmentId: lab1.id, studentId: s.id, text: "Report: f1 is O(n), f2 is O(n log n), f3 is O(n²). Steps for each are below.", submittedAt: new Date(lab1.dueAt.getTime() - (i + 2) * 3_600_000) })))
+      .returning();
+    await tx.insert(schema.submissionVersions).values(lab1Subs.map((x) => ({ submissionId: x.id, versionNumber: 1, text: x.text, submittedAt: x.submittedAt })));
+    // Chosen level index per criterion for the first 8 students (the other 4 are still to mark).
+    const picks = [[3, 2, 2], [3, 1, 1], [2, 2, 1], [1, 1, 1], [3, 2, 1], [2, 1, 2], [0, 1, 1], [3, 2, 2]];
+    const lab1GradedAt = new Date(now - 9 * DAY);
+    for (const [i, levelIdx] of picks.entries()) {
+      const sub = lab1Subs[i];
+      const chosen = rubricCriteria.map((c, k) => c.levels[levelIdx[k]]);
+      const grade = scaledGrade(chosen.reduce((s, l) => s + l.points, 0), rubricMax, lab1.maxPoints);
+      await tx
+        .update(schema.submissions)
+        .set({ grade, feedback: grade >= 15 ? "Solid analysis. Sample feedback." : "Revisit the nested loop in f3. Sample feedback.", gradedAt: lab1GradedAt, gradedBy: i % 2 ? karan.id : meera.id, markingSchemeId: rubric.id })
+        .where(eq(schema.submissions.id, sub.id));
+      await tx.insert(schema.markingResults).values(
+        rubricCriteria.map((c, k) => ({
+          submissionId: sub.id,
+          schemeId: rubric.id,
+          criterionId: c.id,
+          levelId: chosen[k].id,
+          comment: k === 0 && levelIdx[0] < 3 ? "Check the bound for f2: the inner loop halves each time." : null,
+        })),
+      );
+      await tx.insert(schema.gradeEvents).values({ submissionId: sub.id, graderId: i % 2 ? karan.id : meera.id, oldGrade: null, newGrade: grade, feedbackChanged: true, createdAt: lab1GradedAt });
+    }
+
+    // Lab 6 uses the marking workflow: six submissions, in every state from "not marked" to
+    // "released" (the TA marks and moves them; the instructor releases). Late window open,
+    // so students who haven't submitted don't count as missing yet.
+    const [lab6] = await tx
+      .insert(schema.assignments)
+      .values({
+        courseId: ds.id,
+        sectionId: sec[ds.id][5].id,
+        title: "Lab 6: Graph traversal (marking workflow)",
+        instructions: "### Objective\nImplement BFS and DFS on an adjacency list and print the visit order from a given source.\n\nMarks are released per submission after review.",
+        dueAt: at(-2),
+        maxPoints: 20,
+        lateDays: 3,
+        gradeCategoryId: labsCat.id,
+        markingWorkflow: true,
+      })
+      .returning();
+    const lab6Subs = await tx
+      .insert(schema.submissions)
+      .values(students.slice(0, 6).map((s, i) => ({ assignmentId: lab6.id, studentId: s.id, text: "BFS with a queue and DFS with recursion; visit orders printed for source 0.", submittedAt: new Date(lab6.dueAt.getTime() - (i + 1) * 3_600_000) })))
+      .returning();
+    await tx.insert(schema.submissionVersions).values(lab6Subs.map((x) => ({ submissionId: x.id, versionNumber: 1, text: x.text, submittedAt: x.submittedAt })));
+    const flow = ["in_marking", "in_review", "ready_for_release", "released"] as const;
+    // Target state per student (by index) and the grade given while marking (null = not marked yet).
+    const lab6Plan: { reach: number; grade: number | null }[] = [
+      { reach: 4, grade: 17 }, // released
+      { reach: 3, grade: 15 }, // ready for release
+      { reach: 2, grade: 12 }, // in review
+      { reach: 1, grade: 10 }, // in marking (a first mark, not reviewed yet)
+      { reach: 0, grade: null }, // not marked
+      { reach: 0, grade: null }, // not marked
+    ];
+    for (const [i, plan] of lab6Plan.entries()) {
+      const sub = lab6Subs[i];
+      if (plan.grade != null) {
+        await tx
+          .update(schema.submissions)
+          .set({ grade: plan.grade, feedback: "Correct traversal orders. Sample feedback.", gradedAt: new Date(now - DAY), gradedBy: karan.id })
+          .where(eq(schema.submissions.id, sub.id));
+        await tx.insert(schema.gradeEvents).values({ submissionId: sub.id, graderId: karan.id, oldGrade: null, newGrade: plan.grade, feedbackChanged: true, createdAt: new Date(now - DAY) });
+      }
+      // One step at a time, as in the app: the database logs each change in marking_events.
+      for (const state of flow.slice(0, plan.reach)) {
+        await tx.update(schema.submissions).set({ markingState: state, markingStateBy: state === "released" ? meera.id : karan.id }).where(eq(schema.submissions.id, sub.id));
+      }
+    }
+
     // Discussions.
     const [ann] = await tx
       .insert(schema.threads)
@@ -574,7 +683,7 @@ async function main() {
     );
   });
 
-  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade), live classes and discussions.");
+  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade; Lab 1 with a 3-criterion rubric and 8 rubric-marked submissions; Lab 6 with the marking workflow and submissions in every state), live classes and discussions.");
 }
 
 main()
