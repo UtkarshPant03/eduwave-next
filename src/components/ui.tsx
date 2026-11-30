@@ -64,7 +64,9 @@ export function Select({ className, ...props }: ComponentProps<"select">) {
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
   return (
-    <label className="grid gap-1.5 text-sm">
+    // One minmax(0, 1fr) column: a field may shrink to its grid cell. With the implicit auto
+    // column a date input kept its intrinsic width and spilled into the next column.
+    <label className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 text-sm">
       <span className="font-medium">{label}</span>
       {children}
       {hint && <span className="text-xs text-muted">{hint}</span>}

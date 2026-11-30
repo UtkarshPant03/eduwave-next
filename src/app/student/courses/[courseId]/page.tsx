@@ -113,8 +113,8 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
               </div>
             ),
           },
-          { id: "discussions", label: <><MessagesSquare className="size-4" /> Discussions</>, content: <Discussions courseId={course.id} role="student" now={now} /> },
-          { id: "attendance", label: <><CalendarCheck className="size-4" /> Attendance</>, content: <StudentAttendancePanel courseId={course.id} studentId={user.id} /> },
+          { id: "discussions", label: <><MessagesSquare className="size-4" /> Discussions</>, short: "Discuss", content: <Discussions courseId={course.id} role="student" now={now} /> },
+          { id: "attendance", label: <><CalendarCheck className="size-4" /> Attendance</>, short: "Attend.", content: <StudentAttendancePanel courseId={course.id} studentId={user.id} /> },
           {
             id: "grades",
             label: <><ClipboardCheck className="size-4" /> Grades</>,

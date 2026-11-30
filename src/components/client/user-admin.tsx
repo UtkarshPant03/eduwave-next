@@ -74,7 +74,7 @@ function ImportForm() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted">Columns: <code>name</code>, <code>email</code>, <code>studentId</code>, and optionally <code>role</code> (default student), <code>department</code>, <code>program</code>.</p>
-      <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} className="text-sm file:mr-3 file:rounded-control file:border file:border-border file:bg-surface file:px-3 file:py-1.5 file:text-sm" />
+      <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} className="text-sm file:mr-3 file:rounded-control file:border file:border-border-input file:bg-surface file:px-3 file:py-1.5 file:text-sm" />
       <Textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} className="font-mono text-xs" placeholder={"name,email,studentId,department,program\nAnanya Rao,ananya.rao@uni.edu,22CS1043,Computer Science,B.Tech CSE Year 2"} />
       <Button disabled={pending || !csv.trim()} onClick={() => start(async () => setResult(await importUsers(csv)))}>{pending ? "Importing…" : "Import"}</Button>
     </div>

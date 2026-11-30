@@ -200,9 +200,9 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
               </Card>
             ),
           },
-          { id: "discussions", label: label(MessagesSquare, "Discussions"), content: <Discussions courseId={course.id} role="instructor" now={now} /> },
+          { id: "discussions", label: label(MessagesSquare, "Discussions"), short: "Discuss", content: <Discussions courseId={course.id} role="instructor" now={now} /> },
           ...(canMarkAttendance
-            ? [{ id: "attendance", label: label(CalendarCheck, "Attendance"), content: <InstructorAttendancePanel course={course} canManage={canManage} canApprove={canApproveAttendance} /> }]
+            ? [{ id: "attendance", label: label(CalendarCheck, "Attendance"), short: "Attend.", content: <InstructorAttendancePanel course={course} canManage={canManage} canApprove={canApproveAttendance} /> }]
             : []),
           ...(canManage ? [{
             id: "settings",

@@ -4,6 +4,7 @@ import { CalendarDays, Plus, Trash2 } from "lucide-react";
 import { useOptimistic, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { addTask, deleteTask, setTaskDone } from "@/app/actions/tasks";
+import { buttonClass, cx, Input } from "@/components/ui";
 
 type Task = { id: string; text: string; done: boolean; dueDate: Date | null };
 type Op = { type: "add"; task: Task } | { type: "toggle"; id: string; done: boolean } | { type: "delete"; id: string };
@@ -53,21 +54,16 @@ export function TaskListClient({ tasks, today }: { tasks: Task[]; today: string 
         }}
       >
         <div className="flex gap-2">
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Add a task…"
-            maxLength={200}
-            aria-label="New task"
-            className="w-full rounded-control border border-border bg-surface px-3 py-2 text-sm placeholder:text-muted focus:outline-2 focus:outline-accent"
-          />
-          <button className="grid size-9 shrink-0 place-items-center rounded-control bg-accent text-accent-foreground" aria-label="Add task">
-            <Plus className="size-4" />
+          {/* The shared field style: --border-input is 3:1 against the card (WCAG 1.4.11); the
+              hairline border used before (1.3:1) left the field without a visible edge. */}
+          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a task…" maxLength={200} aria-label="New task" />
+          <button className={cx(buttonClass("primary"), "w-11 shrink-0 px-0 sm:w-10")} aria-label="Add task">
+            <Plus className="size-4" aria-hidden />
           </button>
         </div>
         <label className="flex items-center gap-2 text-xs text-muted">
-          <CalendarDays className="size-3.5" /> Due
-          <input type="date" value={due} min={today} onChange={(e) => setDue(e.target.value)} className="rounded border border-border bg-surface px-1.5 py-0.5" />
+          <CalendarDays className="size-3.5" aria-hidden /> Due
+          <Input type="date" value={due} min={today} onChange={(e) => setDue(e.target.value)} className="w-auto py-1 text-foreground" />
         </label>
       </form>
 

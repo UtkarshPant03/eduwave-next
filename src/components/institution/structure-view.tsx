@@ -179,7 +179,7 @@ export async function StructureView({ scope }: { scope: "all" | { departmentId: 
               ))}
             </Table>
           )}
-          <div className="mt-4 grid gap-6 border-t border-border pt-4 lg:grid-cols-2">
+          <div className="mt-4 grid items-start gap-6 border-t border-border pt-4 2xl:grid-cols-2">
             <ActionForm action={createSession} submitLabel="Add session">
               <Field label="Session name"><Input name="name" required maxLength={40} placeholder="e.g. 2026–27" /></Field>
               <div className="grid grid-cols-2 gap-3">
@@ -236,7 +236,7 @@ export async function StructureView({ scope }: { scope: "all" | { departmentId: 
             ))}
           </Table>
         )}
-        <div className="mt-4 grid gap-6 border-t border-border pt-4 lg:grid-cols-2">
+        <div className="mt-4 grid items-start gap-6 border-t border-border pt-4 2xl:grid-cols-2">
           {programmes.length === 0 ? hint("Add a programme first.") : (
             <ActionForm action={createBatch} submitLabel="Add batch">
               <Field label="Programme">

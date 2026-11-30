@@ -16,6 +16,14 @@
  *  4. motion     WCAG 2.3.3 / 2.2.2: under prefers-reduced-motion, no animation may loop
  *                forever or last longer than 1 ms. Probes the global CSS rule with the
  *                app's own animated classes plus whatever runs after a few interactions.
+ *  5. focus-contrast  WCAG 2.4.13 / 1.4.11, light AND dark theme: Tab through the page; the
+ *                focus indicator (outline, or a box-shadow ring) must be at least 3:1 against
+ *                the colour next to it: the surface outside the element for an outset ring,
+ *                the element's own fill for an inset ring (negative outline-offset).
+ *  6. field-border    WCAG 1.4.11, light AND dark theme: every visible, enabled text field,
+ *                select, textarea and file button must show its boundary at 3:1 against
+ *                the surface around it (its border, or its fill if that differs enough).
+ *                axe-core checks neither 5 nor 6.
  *
  * Known findings that belong to the UI before the redesign are listed in
  * tests/a11y-baseline.json (key -> reason) and reported as "baseline"; anything else fails.
@@ -57,7 +65,7 @@ async function pageList(browser, base) {
   await ictx.close();
   return [
     { account: null, paths: ["/", "/login"] },
-    { account: "24CS1001", paths: ["/student", "/student/courses", sCourse, sLab, sQuiz, "/student/grades", "/student/calendar", "/student/catalog"] },
+    { account: "24CS1001", paths: ["/student", "/student/courses", sCourse, sLab, sQuiz, "/student/grades", "/student/calendar", "/student/catalog", "/student/tools"] },
     { account: "meera.iyer@eduwave.edu", paths: ["/instructor", iCourse, "/instructor/calendar"] },
     { account: "admin@eduwave.edu", paths: ["/admin", "/admin/users"] },
   ];
@@ -165,6 +173,97 @@ const OBSCURED_PROBE = `(el) => {
   return visible === 0 ? "HIDDEN" : visible < pts.length ? "PARTLY" : null;
 }`;
 
+/**
+ * Colour helpers injected into the page (as source): any CSS colour -> [r, g, b, a] through a
+ * 1x1 canvas (so oklab(), color-mix() results and alpha all work), the effective background
+ * behind an element (its own and its ancestors' fills composited), and the WCAG ratio.
+ */
+const COLOUR_LIB = `
+  const cv = document.createElement("canvas"); cv.width = cv.height = 1;
+  const g = cv.getContext("2d", { willReadFrequently: true });
+  const rgba = (c) => { g.clearRect(0, 0, 1, 1); g.fillStyle = "rgba(0,0,0,0)"; g.fillStyle = c; g.fillRect(0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+  const bgOf = (el) => {
+    const layers = [];
+    for (let a = el; a; a = a.parentElement) {
+      const c = rgba(getComputedStyle(a).backgroundColor);
+      if (c[3] > 0) layers.push(c);
+      if (c[3] >= 1) break;
+    }
+    let out = [255, 255, 255, 1];
+    for (const l of layers.reverse()) out = over(l, out);
+    return out;
+  };
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const css = (c) => "rgb(" + c.slice(0, 3).map(Math.round).join(",") + ")";
+`;
+
+const FOCUS_CONTRAST_PROBE = `(el) => {
+  ${COLOUR_LIB}
+  const r = el.getBoundingClientRect();
+  if (r.width < 4 || r.height < 4) return null;
+  // The element that draws the indicator: the focused element, or the label card around a
+  // native option input (quiz options draw the ring on the label).
+  let host = el, s = getComputedStyle(el);
+  const drawn = (st) => (st.outlineStyle !== "none" && parseFloat(st.outlineWidth) > 0) || st.boxShadow !== "none";
+  if (!drawn(s)) { const l = el.closest("label"); if (l && drawn(getComputedStyle(l))) { host = l; s = getComputedStyle(l); } else return null; }
+  let colour, inset;
+  if (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) {
+    colour = s.outlineColor;
+    inset = parseFloat(s.outlineOffset) < 0;
+  } else {
+    // A box-shadow ring. Tailwind stacks several shadows (inset, ring offset, ring, shadow)
+    // and the unused ones are transparent, so use the first VISIBLE shadow in the list.
+    // (Doubled backslashes: this is source inside a template literal.)
+    const shadows = s.boxShadow.split(/,(?![^(]*\\))/);
+    // Ring-like only (no blur, a positive spread), so an elevation shadow never passes as one.
+    const ringLike = (sh, c) => { const n = sh.replace(c, "").match(/-?[\\d.]+px/g) ?? []; return n.length === 4 && parseFloat(n[2]) === 0 && parseFloat(n[3]) > 0; };
+    const shown = shadows.map((sh) => [sh, sh.match(/(rgba?|oklab|oklch|color|lab|lch|hsla?)\\([^)]*\\)/)?.[0]]).find(([sh, c]) => c && rgba(c)[3] > 0 && ringLike(sh, c));
+    if (!shown) return "focus indicator is transparent";
+    colour = shown[1];
+    inset = /\\binset\\b/.test(shown[0]);
+  }
+  const ring = rgba(colour);
+  if (ring[3] === 0) return "focus indicator is transparent";
+  const behind = inset ? bgOf(host) : bgOf(host.parentElement ?? host);
+  const solid = over(ring, behind);
+  const k = ratio(solid, behind);
+  return k < 3 ? "focus ring " + k.toFixed(2) + ":1 " + css(solid) + " on " + css(behind) : null;
+}`;
+
+/** Every visible, enabled field on the page whose boundary is under 3:1 (WCAG 1.4.11). */
+async function fieldBorders(page) {
+  return page.evaluate(`(() => {
+    ${COLOUR_LIB}
+    const out = [];
+    const fields = document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]):not([type=color]), select, textarea');
+    for (const el of fields) {
+      if (el.disabled) continue;
+      const b = el.getBoundingClientRect();
+      if (b.width < 4 || b.height < 4 || el.closest("[hidden],[inert]")) continue;
+      const st = getComputedStyle(el);
+      if (st.visibility === "hidden" || parseFloat(st.opacity) < 0.1) continue;
+      // A file input shows its edge on the button part.
+      const box = el.type === "file" ? getComputedStyle(el, "::file-selector-button") : st;
+      const around = bgOf(el.parentElement ?? el);
+      const fill = el.type === "file" ? over(rgba(box.backgroundColor), around) : bgOf(el);
+      let best = ratio(fill, around), seen = "fill " + css(fill);
+      for (const side of ["Top", "Right", "Bottom", "Left"]) {
+        if (box["border" + side + "Style"] === "none" || parseFloat(box["border" + side + "Width"]) <= 0) continue;
+        const c = over(rgba(box["border" + side + "Color"]), around);
+        const k = ratio(c, around);
+        if (k > best) { best = k; seen = "border " + css(c); }
+      }
+      if (best < 3) {
+        const name = (el.getAttribute("aria-label") || el.getAttribute("name") || el.getAttribute("placeholder") || "").slice(0, 30);
+        out.push(el.tagName.toLowerCase() + "[" + (el.type || "") + "]" + (name ? ' "' + name + '"' : "") + ": " + seen + " " + best.toFixed(2) + ":1 on " + css(around));
+      }
+    }
+    return [...new Set(out)];
+  })()`);
+}
+
 async function motion(page) {
   // Interact a little (focus and hover move transitions), then add the app's own animated classes.
   await page.keyboard.press("Tab");
@@ -205,11 +304,16 @@ export async function runExtraChecks(browser, base) {
         (await tabThrough(page, OBSCURED_PROBE, 40)).map((d) => ({ detail: d.replace(/: (HIDDEN|PARTLY)$/, ""), advisory: d.endsWith("PARTLY") })),
     })),
     { check: "motion", viewport: { width: 1366, height: 900 }, run: async (page) => (await motion(page)).map((d) => ({ detail: d })) },
+    // Colour regressions are the redesign's likeliest ones, and they differ per theme.
+    ...["light", "dark"].flatMap((theme) => [
+      { check: `focus-contrast ${theme}`, theme, viewport: { width: 1366, height: 900 }, run: async (page) => (await tabThrough(page, FOCUS_CONTRAST_PROBE)).map((d) => ({ detail: d })) },
+      { check: `field-border ${theme}`, theme, viewport: { width: 1366, height: 900 }, run: async (page) => (await fieldBorders(page)).map((d) => ({ detail: d })) },
+    ]),
   ];
 
   for (const cfg of configs) {
     for (const { account, paths } of lists) {
-      const ctx = await browser.newContext({ viewport: cfg.viewport, reducedMotion: "reduce", colorScheme: "light" });
+      const ctx = await browser.newContext({ viewport: cfg.viewport, reducedMotion: "reduce", colorScheme: cfg.theme ?? "light" });
       const page = await ctx.newPage();
       if (account) await signIn(page, base, account);
       for (const p of paths) {
@@ -223,7 +327,7 @@ export async function runExtraChecks(browser, base) {
 
   let failures = 0;
   const used = new Set();
-  console.log("\nExtra checks (reflow + text spacing + Hindi pseudo-locale, focus clipping, focus obscured, reduced motion):");
+  console.log("\nExtra checks (reflow + text spacing + Hindi pseudo-locale, focus clipping, focus obscured, reduced motion, focus and field contrast in both themes):");
   for (const f of found) {
     const key = `${f.check} | ${f.page} | ${f.detail}`;
     const known = BASELINE[key];

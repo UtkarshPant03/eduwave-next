@@ -382,6 +382,13 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  /* The ring colour at rest too. Tailwind's transition / transition-colors animate
+     outline-color, and its default is currentColor, so without this a focused primary button
+     or course chip faded its ring in from its own text colour (white on white, near-black on
+     the dark surface: about 1.1:1) for the first frames. */
+  *, ::before, ::after {
+    outline-color: var(--ring);
+  }
   ::selection {
     background: var(--selection);
     color: var(--foreground);
