@@ -375,6 +375,15 @@ try {
   check("a fake image as feedback is refused", Boolean(errorOf(r)), errorOf(r) ?? "");
   r = await addFb(meera, s4Sub, []);
   check("an upload with no file is refused", Boolean(errorOf(r)), errorOf(r) ?? "");
+  // (tester 2, round 3) A named empty file next to a real one is refused, not skipped in silence (T2-assign-14).
+  r = await addFb(meera, s4Sub, [file(`blank-fb-${run}.txt`, Buffer.alloc(0)), file(`real-fb-${run}.txt`, txt("real"))]);
+  const realFb = Object.keys((await gradingRows(meera, atk))["24CS1004"].feedback).some((n) => n === `real-fb-${run}.txt`);
+  check("feedback files: a named empty file in the upload is refused (nothing attached)", Boolean(errorOf(r)) && !realFb, errorOf(r) ?? `${successOf(r)}; real file attached: ${realFb}`);
+  if (realFb) {
+    // Keep the later 6 + 6 parallel check meaningful: remove the file this check attached.
+    const id = (await gradingRows(meera, atk))["24CS1004"].feedback[`real-fb-${run}.txt`].feedbackFileId;
+    await callFormAction(meera, "removeFeedbackFile", [], [["feedbackFileId", id]]);
+  }
   const six = (p) => Array.from({ length: 6 }, (_, i) => file(`${p}${i}-${run}.txt`, txt(`${p}${i}`)));
   const [pa, pb] = await Promise.all([addFb(meera, s4Sub, six("pa")), addFb(ta, s4Sub, six("pb"))]);
   const s4Fb = Object.keys((await gradingRows(meera, atk))["24CS1004"].feedback).length;
@@ -503,6 +512,19 @@ try {
     await html(s11, `/student/assignments/${lab5}`);
     const afterRefused = await s11.locator('input[name="keep"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
     check("UI: a replacement refused as too big keeps the attached file (1-file assignment)", keptAgain && afterRefused.length === 1 && afterRefused[0].includes(`two-${run}.txt`), `keep ticked: ${keptAgain}; latest version files: ${afterRefused.join(" | ") || "none"}`);
+    // (tester 2, round 3) An empty (0-byte) file chosen as the replacement unticks Keep in the
+    // form, but the server skips empty files: the new version must not lose the attached file
+    // (the submit is refused, or the attached file is kept) (T2-assign-14).
+    await replace.setInputFiles({ name: `empty-${run}.txt`, mimeType: "text/plain", buffer: Buffer.alloc(0) });
+    await s11.locator('textarea[name="text"]').fill(`empty pick ${run}`);
+    await s11.getByRole("button", { name: "Update submission" }).click();
+    await s11.locator("[data-sonner-toast], [role=alert]").filter({ hasText: /version \d+ saved|empty|Add some text|accepts at most/i }).first().waitFor();
+    await html(s11, `/student/assignments/${lab5}`);
+    const afterEmpty = await s11.locator('input[name="keep"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
+    check("UI: an empty file chosen as the replacement doesn't drop the attached file (1-file assignment)", afterEmpty.length === 1 && afterEmpty[0].includes(`two-${run}.txt`), `latest version files: ${afterEmpty.join(" | ") || "none"}`);
+    // The same through a crafted call: a named, empty file is refused, not skipped in silence.
+    r = await sub(s11, lab5, [["text", `crafted empty ${run}`], ["files", file(`blank-${run}.txt`, Buffer.alloc(0))]]);
+    check("a submission with text and a named empty file is refused, not saved without the file", Boolean(errorOf(r)), errorOf(r) ?? successOf(r) ?? r.text.slice(0, 100));
   } else check("UI: the replacement on a 1-file assignment holds only the new file", false, "input disabled");
 
   // Who may download.
