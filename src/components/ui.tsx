@@ -285,13 +285,13 @@ export function StatTile({ label, value, hint, icon, tone = "accent" }: { label:
  * in --track; the fill is a scaleX transform (animatable without layout) in the primary or,
  * with `course`, in that course's solid colour. Both pass 3:1 against the track.
  */
-export function Progress({ value, label, showValue = true, course }: { value: number; label: string; showValue?: boolean; course?: string }) {
+export function Progress({ value, label, showValue = true, course, grow }: { value: number; label: string; showValue?: boolean; course?: string; /** Fill grows in once on load (a result, §5.9). */ grow?: boolean }) {
   const pct = Math.max(0, Math.min(100, value));
   return (
     <div className="flex items-center gap-2" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
       <div className="ew-track h-2 min-w-10 flex-1 overflow-hidden rounded-full bg-track" data-course={course ? courseKey(course) : undefined}>
         <div
-          className={cx("ew-fill h-full w-full origin-left rounded-full transition-transform duration-[320ms] ease-out", course ? "bg-course" : "bg-primary")}
+          className={cx("ew-fill h-full w-full origin-left rounded-full transition-transform duration-[320ms] ease-out", course ? "bg-course" : "bg-primary", grow && "ew-grow")}
           style={{ transform: `scaleX(${pct / 100})` }}
         />
       </div>

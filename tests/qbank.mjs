@@ -141,7 +141,9 @@ async function answerAll(page, answers) {
     if (!a) throw new Error(`no answer for "${prompt}"`);
     if (a.pick) {
       for (const opt of a.pick) {
-        await page.locator("fieldset label").filter({ visible: true }).filter({ hasText: new RegExp(`^\\s*\\d\\s*${reEsc(opt)}\\s*$`) }).first().click();
+        // Option cards hold a native input and the option text (no number badge since the
+        // redesign removed the 1-6 shortcuts, DESIGN_PLAN.md §5.3).
+        await page.locator("fieldset label").filter({ visible: true }).filter({ hasText: new RegExp(`^\\s*${reEsc(opt)}\\s*$`) }).first().click();
         await settled(page);
       }
     } else {
@@ -564,7 +566,8 @@ try {
   await s.goto(BASE + quizPath);
   await s.getByRole("button", { name: "Start attempt 2 of 2" }).click();
   await s.getByText("Time left").waitFor();
-  const clock = await s.locator("p.text-4xl").filter({ visible: true }).first().innerText();
+  // The clock inside the "Time left" chip of the quiz status bar (redesign, DESIGN_PLAN.md §5.3).
+  const clock = await s.locator("aside").filter({ hasText: "Time left" }).locator("span.font-mono").filter({ visible: true }).first().innerText();
   const [mm, ss] = clock.split(":").map(Number);
   check("8. attempt 2 has its own timer (starts again from about 2:00)", mm * 60 + ss > 100, clock);
   check("attempt 2 is labelled", await seen(s.getByText(/^Attempt 2 of 2 ·/)));
@@ -739,7 +742,7 @@ try {
   await s12.getByRole("button", { name: "Start quiz" }).click();
   const num12 = () => s12.getByLabel("Your answer (a number)").filter({ visible: true });
   const text12 = () => s12.getByLabel("Your answer", { exact: true }).filter({ visible: true });
-  const option12 = (o) => s12.locator("label").filter({ hasText: new RegExp(`^\\d${o}$`) }).filter({ visible: true });
+  const option12 = (o) => s12.locator("label").filter({ hasText: new RegExp(`^${o}$`) }).filter({ visible: true });
   const saveThenFail = async (first, second) => {
     await first(); await seen(s12.getByText("Saved"));
     dropSaves = true;

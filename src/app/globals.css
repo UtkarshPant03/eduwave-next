@@ -364,6 +364,28 @@
 /* Continue target (§5.9): the item Continue jumped to keeps an inset primary outline for a
    moment. A static outline, not an animation, so reduced motion needs no change. */
 .ew-flash { outline: 2px solid var(--primary); outline-offset: -4px; }
+/* Result bar (§5.9 moment 4): the fill grows to the score once, in 320 ms, as a transform.
+   Only a `from` frame, so it ends on the element's own scaleX(); instant under reduced motion. */
+@keyframes ew-grow {
+  from { transform: scaleX(0); }
+}
+.ew-grow { animation: ew-grow var(--dur-slow) var(--ease-out) both; }
+/* Sun highlighter (§3C, §5.4): only under "Submitted" on a submission receipt, never on
+   scores. An aria-hidden underlay behind the word: a band under the lower half of the text
+   in light (dark text on sun is 14.35:1), a 2 px underline in dark (light text on sun would
+   fail). The sweep is a scaleX transform, 320 ms, played once; the end state is shown at
+   once under reduced motion. */
+.ew-hl { position: relative; isolation: isolate; display: inline-block; }
+.ew-hl-mark {
+  position: absolute; left: -0.06em; right: -0.06em; bottom: var(--hl-b); height: var(--hl-h);
+  background: var(--sun); border-radius: 2px; z-index: -1; transform-origin: left;
+  animation: ew-grow var(--dur-slow) var(--ease-out) both;
+}
+:root { --hl-h: 0.42em; --hl-b: 0.04em; }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) { --hl-h: 0.12em; --hl-b: -0.14em; }
+}
+:root[data-theme="dark"] { --hl-h: 0.12em; --hl-b: -0.14em; }
 @keyframes pulse-soft {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
@@ -450,6 +472,10 @@
   .ew-pattern { display: none; }
   .ew-mini { border: 1px solid CanvasText; }
   .ew-mini-done { background: Highlight !important; forced-color-adjust: none; }
+  .ew-seg { border: 1px solid CanvasText; }
+  .ew-seg-done { background: Highlight !important; color: HighlightText !important; forced-color-adjust: none; }
+  [aria-current="step"] { outline: 2px solid Highlight; outline-offset: 1px; }
+  .ew-hl-mark { display: none; }
 }
 
 /* Short or zoomed viewports (DESIGN_PLAN.md §4.11): sticky chrome stops being sticky so
@@ -465,6 +491,16 @@
 @media (max-width: 1023.98px) {
   .ew-has-tabbar { padding-bottom: calc(4.75rem + env(safe-area-inset-bottom)); }
   html:has(.ew-has-tabbar) { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+}
+/* Taking a quiz on a phone or tablet (§5.3): the quiz's own status bar replaces the app bar
+   at the top (the app header scrolls away instead of sticking) and its footer replaces the
+   tab bar at the bottom, so the question keeps most of the screen. "Leave quiz" and the
+   breadcrumbs still lead out. Focused elements scroll clear of both bars (2.4.11). */
+@media (max-width: 1023.98px) and (min-height: 500.02px) {
+  html:has(.ew-quiz-bar) .ew-app-header { position: static; }
+  html:has(.ew-quiz-bar) .ew-tabbar { display: none; }
+  html:has(.ew-quiz-bar) .ew-has-tabbar { padding-bottom: 0; }
+  html:has(.ew-quiz-bar) { scroll-padding-top: 7rem; scroll-padding-bottom: 7rem; }
 }
 @media (max-width: 1023.98px) and (max-height: 500px) {
   .ew-has-tabbar { padding-bottom: 0; }

@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Keyboard, Maximize2, Minimize2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, ChevronLeft, ChevronRight, Maximize2, Minimize2, Timer } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { saveAnswer, submitAttempt, type SaveAnswerResult } from "@/app/actions/student";
-import { Button, Card, Input } from "@/components/ui";
+import { Button, Card, cx, Input } from "@/components/ui";
 import { parseNumberInput } from "@/lib/number-input";
 import type { QuestionType } from "@/lib/questions";
 
@@ -49,16 +50,40 @@ function answered(q: RunnerQuestion, d: Draft | undefined) {
   return (d.text ?? "").trim() !== "";
 }
 
+const MINUTE = 60_000;
+/** Spoken once each by the hidden status region (DESIGN_PLAN.md §5.3); the chip itself is silent. */
+const ANNOUNCE_AT = [5 * MINUTE, 2 * MINUTE];
+const clockTime = new Intl.DateTimeFormat("en-IN", { timeStyle: "short" });
+
 /**
  * Runs an in-progress attempt. The countdown here is only a display: the server
  * decides when the attempt closes (see lib/quiz-engine.ts), so changing this code or
  * the device clock cannot buy extra time. Option indexes are display positions; the
  * server maps them back to the original options using this attempt's stored layout.
+ *
+ * Layout (DESIGN_PLAN.md §5.3): a status bar (timer chip, answered count, question
+ * segments) that stays at the top on phones and is the right rail on wide screens; the
+ * question card with native radio/checkbox options in 56 px label cards; a footer with the
+ * save status and Previous / Next that stays above the phone tab bar.
  */
-export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }: { quizId: string; questions: RunnerQuestion[]; endsAtMs: number; serverNowMs: number; totalMs: number }) {
+export function QuizRunner({
+  quizId,
+  questions,
+  endsAtMs,
+  serverNowMs,
+  leaveHref,
+}: {
+  quizId: string;
+  questions: RunnerQuestion[];
+  endsAtMs: number;
+  serverNowMs: number;
+  /** Where "Leave quiz" goes (the course page). */
+  leaveHref?: string;
+}) {
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>(() => Object.fromEntries(questions.map((q) => [q.id, initialDraft(q)])));
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [savedAt, setSavedAt] = useState<string>();
   // Per question: the runner refused the box's text after the student paused or left it. The
   // warning stays with that question (saves on other questions don't replace it).
   const [refused, setRefused] = useState<Record<string, boolean>>({});
@@ -71,6 +96,8 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // A typed answer waiting for its debounce: sent before the attempt is submitted.
   const pendingSend = useRef<(() => Promise<void>) | undefined>(undefined);
+  // The last save the runner tried: "Try again" repeats it after a failure.
+  const lastSave = useRef<(() => Promise<unknown>) | undefined>(undefined);
 
   const submit = useCallback(() => {
     if (submittedRef.current) return;
@@ -93,13 +120,25 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
     }
   }, [remaining, submit]);
 
+  // Screen readers hear the time once at 5 and once at 2 minutes left (only when the
+  // countdown crosses them; never on load, never every second).
+  const [announcement, setAnnouncement] = useState("");
+  const lastRemaining = useRef(remaining);
+  useEffect(() => {
+    const crossed = ANNOUNCE_AT.find((t) => lastRemaining.current > t && remaining <= t);
+    lastRemaining.current = remaining;
+    if (crossed) setAnnouncement(`${crossed / MINUTE} minutes left in this quiz.`);
+  }, [remaining]);
+
   const persist = useCallback(
     async (payload: Parameters<typeof saveAnswer>[0]) => {
       setSaveState("saving");
       try {
         const result: SaveAnswerResult = await saveAnswer(payload);
-        if (result.ok) setSaveState("saved");
-        else if (result.reason === "closed") submit();
+        if (result.ok) {
+          setSaveState("saved");
+          setSavedAt(clockTime.format(new Date()));
+        } else if (result.reason === "closed") submit();
         else setSaveState("error");
         return result.ok;
       } catch {
@@ -116,11 +155,12 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
         const current = drafts[q.id]?.indexes ?? [];
         const next = current.includes(displayIndex) ? current.filter((i) => i !== displayIndex) : [...current, displayIndex].sort((a, b) => a - b);
         setDrafts((d) => ({ ...d, [q.id]: { indexes: next } }));
-        void persist({ quizId, questionId: q.id, displayIndexes: next });
+        lastSave.current = () => persist({ quizId, questionId: q.id, displayIndexes: next });
       } else {
         setDrafts((d) => ({ ...d, [q.id]: { index: displayIndex } }));
-        void persist({ quizId, questionId: q.id, displayIndex });
+        lastSave.current = () => persist({ quizId, questionId: q.id, displayIndex });
       }
+      void lastSave.current();
     },
     [drafts, persist, quizId],
   );
@@ -132,6 +172,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
       clearTimeout(typingTimer.current);
       const send = async () => {
         pendingSend.current = undefined;
+        lastSave.current = send;
         if (q.type === "numerical") {
           const n = parseNumberInput(text);
           setRefused((r) => (Boolean(r[q.id]) === (n === undefined) ? r : { ...r, [q.id]: n === undefined }));
@@ -150,26 +191,29 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
 
   const q = questions[index];
 
-  // Keyboard: 1-6 pick an option, ←/→ move between questions (not while typing an answer).
+  // Keyboard: ← → move between questions while focus is not in an answer control (a radio
+  // group uses the arrows itself). No single-character shortcuts (WCAG 2.1.4; they also
+  // collide with screen-reader quick keys), so the number keys no longer pick options.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement && e.target.type !== "radio" && e.target.type !== "checkbox") return;
-      if (e.target instanceof HTMLTextAreaElement) return;
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+      if (t instanceof HTMLElement && t.isContentEditable) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "ArrowRight") setIndex((i) => Math.min(i + 1, questions.length - 1));
       else if (e.key === "ArrowLeft") setIndex((i) => Math.max(i - 1, 0));
-      else if (q.options.length && /^[1-6]$/.test(e.key) && Number(e.key) <= q.options.length && !submittedRef.current) choose(q, Number(e.key) - 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [q, questions.length, choose]);
+  }, [questions.length]);
 
   const answeredCount = questions.filter((qq) => answered(qq, drafts[qq.id])).length;
-  const pct = remaining / totalMs;
-  const timeTone = pct < 0.1 ? "text-danger" : pct < 0.25 ? "text-warning" : "";
+  const lowTime = remaining <= 2 * MINUTE;
   const firstUnanswered = questions.findIndex((qq) => !answered(qq, drafts[qq.id]));
   const draft = drafts[q.id];
   const showRefused = Boolean(refused[q.id]) && unreadable(q, draft);
   const keptNumber = savedNumber[q.id];
+  const last = index === questions.length - 1;
 
   function trySubmit() {
     // A box the runner can't read is never submitted silently: name it and say what is graded.
@@ -181,40 +225,109 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
           (kept != null ? `Your last saved answer, ${kept}, will be graded instead.` : "It will be submitted with no answer."),
       ];
     });
+    const blank = questions.flatMap((qq, i) => (!answered(qq, drafts[qq.id]) && !unreadable(qq, drafts[qq.id]) ? [i + 1] : []));
     const unanswered = questions.length - answeredCount - notes.length;
     if (notes.length === 0 && unanswered === 0) return submit();
-    const lines = [...notes, ...(unanswered > 0 ? [`${unanswered} ${notes.length ? "other " : ""}question(s) unanswered.`] : []), "Submit anyway?"];
+    const lines = [
+      ...notes,
+      ...(unanswered > 0 ? [`${unanswered} ${notes.length ? "other " : ""}question(s) unanswered (${blank.map((n) => `question ${n}`).join(", ")}).`] : []),
+      "Submit anyway?",
+    ];
     if (confirm(lines.join("\n\n"))) submit();
   }
 
+  const kindNote =
+    q.type === "multiple" ? "Select all that apply." : isChoice(q.type) ? "Choose one." : q.type === "numerical" ? "Type a number." : "Type your answer.";
+
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_17rem] [&>*]:min-w-0">
-      <Card className="relative overflow-hidden">
-        <div className="ew-track absolute inset-x-0 top-0 h-1 bg-track" aria-hidden>
-          <div className={`ew-fill h-full transition-[width] duration-500 ${pct < 0.1 ? "bg-danger" : pct < 0.25 ? "bg-warning" : "bg-primary"}`} style={{ width: `${pct * 100}%` }} />
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-6">
+      {/* Status bar: sticky under the app header on phones (static on short screens, §4.11),
+          the right rail from 1024 px. The chip is plain text: no aria-live, no flashing. */}
+      <aside
+        aria-label="Quiz progress"
+        className="ew-sticky ew-quiz-bar sticky top-0 z-30 -mx-4 border-b border-border bg-surface px-4 py-2.5 sm:-mx-6 sm:px-6 lg:static lg:col-start-2 lg:row-start-1 lg:m-0 lg:self-start lg:rounded-card lg:border lg:p-5 lg:shadow-e1"
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {leaveHref && (
+            <Link href={leaveHref} className="-ml-2 grid size-11 shrink-0 place-items-center rounded-control text-foreground hover:bg-surface-2 lg:hidden" aria-label="Leave quiz (the timer keeps running)">
+              <ArrowLeft className="size-5" aria-hidden />
+            </Link>
+          )}
+          <p
+            className={cx(
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold lg:text-base",
+              lowTime ? "border-warning bg-warning-tint text-warning-ink" : "border-border-strong bg-surface-2 text-foreground",
+            )}
+          >
+            <Timer className="size-4 shrink-0" aria-hidden /> Time left <span className="font-mono tabular-nums">{formatClock(remaining)}</span>
+          </p>
+          <p className="ml-auto text-xs text-muted lg:ml-0 lg:basis-full">{answeredCount} of {questions.length} answered</p>
         </div>
-        <div className="flex items-center justify-between text-sm text-muted">
-          <span>Question {index + 1} of {questions.length}{q.points !== 1 ? ` · ${q.points} points` : ""}</span>
-          {q.options.length > 0 && <span className="hidden items-center gap-1 text-xs sm:flex"><Keyboard className="size-3.5" /> 1–{q.options.length} to answer · ← → to move</span>}
+        <p role="status" className="sr-only">{announcement}</p>
+        {/* Segments double as the question navigator: answered = primary fill, current = 2 px
+            primary border, unanswered = 1 px input border, so every state is visible. */}
+        <ol className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(2rem,1fr))] gap-1.5 lg:mt-4 lg:grid-cols-5">
+          {questions.map((qq, i) => {
+            const done = answered(qq, drafts[qq.id]);
+            const bad = unreadable(qq, drafts[qq.id]);
+            const current = i === index;
+            return (
+              <li key={qq.id} className="flex">
+                <button
+                  type="button"
+                  onClick={() => setIndex(i)}
+                  aria-label={`Go to question ${i + 1}${done ? " (answered)" : bad ? " (number not readable)" : ""}`}
+                  aria-current={current ? "step" : undefined}
+                  className={cx(
+                    "grid min-h-8 w-full place-items-center rounded-control text-floor font-semibold tabular-nums transition-colors lg:aspect-square lg:min-h-0 lg:text-sm",
+                    // The current segment has a 2 px primary border (an inner surface line
+                    // keeps it visible on a filled segment); the focus ring sits outside it.
+                    done
+                      ? cx("ew-seg-done bg-primary text-on-primary", current ? "border-2 border-primary shadow-[inset_0_0_0_2px_var(--surface)]" : "border border-transparent")
+                      : bad
+                        ? cx("border-danger bg-danger-tint text-danger-ink", current ? "border-2" : "border")
+                        : cx("ew-seg bg-surface hover:bg-surface-2", current ? "border-2 border-primary text-foreground" : "border border-border-input text-muted"),
+                  )}
+                >
+                  {i + 1}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </aside>
+
+      <Card className="lg:col-start-1 lg:row-span-2 lg:row-start-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <p className="text-sm font-semibold">Question {index + 1} of {questions.length}</p>
+          <p className="text-xs text-muted">{q.points === 1 ? "1 point" : `${q.points} points`}</p>
         </div>
-        <h2 key={q.id} className="mt-3 text-lg font-medium leading-snug">{q.prompt}</h2>
-        {q.type === "multiple" && <p className="mt-1 text-sm text-muted">Select all that apply. All-or-nothing: you get the points only if you pick exactly the correct options.</p>}
-        <fieldset className="mt-5 grid gap-2" disabled={submitting}>
-          <legend className="sr-only">{q.options.length ? "Options" : "Your answer"}</legend>
+        <h2 key={q.id} className="mt-3 text-lg font-semibold leading-[1.45] [overflow-wrap:anywhere]">{q.prompt}</h2>
+        <fieldset className="mt-4 grid min-w-0 gap-2.5" disabled={submitting}>
+          <legend className={q.options.length ? "mb-2.5 text-sm text-muted" : "sr-only"}>
+            {q.options.length ? kindNote : "Your answer"}
+            {q.type === "multiple" && <span className="mt-0.5 block text-xs">All-or-nothing: you get the points only if you pick exactly the correct options.</span>}
+          </legend>
           {q.options.map((opt, k) => {
             const isPicked = q.type === "multiple" ? (draft?.indexes ?? []).includes(k) : draft?.index === k;
             return (
               <label
                 key={`${q.id}-${k}`}
-                className={`flex cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
-                  isPicked ? "border-2 border-primary bg-primary-tint px-[15px] py-[11px]" : "border-border-input hover:bg-surface-2"
-                }`}
+                className={cx(
+                  // Native inputs (arrow keys, Space and screen readers work as usual) in a
+                  // 56 px card; the ring is drawn on the card with a 2 px surface gap (§4.9).
+                  "flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-4 py-2.5 text-read font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-[:focus-visible]:[outline-style:solid]",
+                  isPicked ? "border-2 border-primary bg-primary-tint px-[15px] py-[9px]" : "border border-border-input bg-surface hover:bg-surface-2",
+                )}
               >
-                <input type={q.type === "multiple" ? "checkbox" : "radio"} name={`q-${q.id}`} checked={isPicked} onChange={() => choose(q, k)} className="sr-only" />
-                <span aria-hidden className={`grid size-7 shrink-0 place-items-center ${q.type === "multiple" ? "rounded-md" : "rounded-control"} border text-xs font-semibold ${isPicked ? "border-transparent bg-primary text-on-primary" : "border-border-input text-muted"}`}>
-                  {k + 1}
-                </span>
-                <span>{opt}</span>
+                <input
+                  type={q.type === "multiple" ? "checkbox" : "radio"}
+                  name={`q-${q.id}`}
+                  checked={isPicked}
+                  onChange={() => choose(q, k)}
+                  className="size-5 shrink-0 accent-primary focus-visible:outline-none"
+                />
+                <span className="min-w-0 [overflow-wrap:anywhere]">{opt}</span>
               </label>
             );
           })}
@@ -233,6 +346,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
                   aria-describedby={q.type === "numerical" ? `num-note-${q.id}` : undefined}
                   onChange={(e) => type(q, e.target.value)}
                   onBlur={(e) => type(q, e.target.value, true)}
+                  className="min-h-12 text-base"
                 />
               </label>
               {q.type === "short_answer" && <span className="text-xs text-muted">Capital letters and extra spaces don&apos;t matter.</span>}
@@ -249,52 +363,53 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
             </div>
           )}
         </fieldset>
-        <div className="mt-6 flex items-center justify-between">
-          <Button variant="secondary" onClick={() => setIndex((i) => i - 1)} disabled={index === 0}><ChevronLeft className="size-4" /> Previous</Button>
-          <span className="text-xs text-muted" aria-live="polite">
-            {saveState === "saving" && "Saving…"}
-            {saveState === "saved" && "Saved"}
-            {saveState === "error" && <span className="text-danger">Couldn&apos;t save. Check your connection and try again.</span>}
-          </span>
-          {index < questions.length - 1 ? (
-            <Button variant="secondary" onClick={() => setIndex((i) => i + 1)}>Next <ChevronRight className="size-4" /></Button>
+
+        {/* Footer: save status, then Previous / Next. Above the phone tab bar while the
+            question scrolls; static on short screens. Saves are silent; a failure is an alert. */}
+        <div className="ew-sticky ew-quiz-foot -mx-4 mt-6 border-t border-border bg-surface px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 max-lg:sticky max-lg:bottom-0 sm:-mx-5 sm:px-5 lg:mx-0 lg:border-0 lg:px-0 lg:pb-0">
+          {saveState === "error" ? (
+            <div role="alert" className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-control border border-danger bg-danger-tint px-3 py-2 text-sm text-danger-ink">
+              <AlertCircle className="size-4 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">Couldn&apos;t save. Check your connection and try again.</span>
+              <Button type="button" variant="secondary" size="sm" onClick={() => void lastSave.current?.()}>Try again</Button>
+            </div>
           ) : (
-            <Button onClick={trySubmit} disabled={submitting}>Finish</Button>
+            <p className="mb-2.5 flex min-h-5 items-center gap-1.5 text-xs text-muted">
+              {saveState === "saving" && "Saving…"}
+              {saveState === "saved" && (
+                <>
+                  <Check className="size-3.5 shrink-0 text-success" aria-hidden />
+                  <span>Saved</span>
+                  {savedAt && <span>· {savedAt}</span>}
+                </>
+              )}
+            </p>
           )}
+          <div className="flex gap-2.5">
+            <Button variant="secondary" className="flex-1 sm:flex-none" onClick={() => setIndex((i) => i - 1)} disabled={index === 0}>
+              <ChevronLeft className="size-4" aria-hidden /> Previous
+            </Button>
+            {!last ? (
+              <Button className="flex-[1.4] sm:ml-auto sm:flex-none" onClick={() => setIndex((i) => i + 1)}>
+                Next question <ChevronRight className="size-4" aria-hidden />
+              </Button>
+            ) : (
+              <Button className="flex-[1.4] sm:ml-auto sm:flex-none" onClick={trySubmit} disabled={submitting}>Finish</Button>
+            )}
+          </div>
         </div>
       </Card>
 
-      <aside className="space-y-4">
-        <Card>
-          <p className="text-sm text-muted">Time left</p>
-          <p className={`mt-1 text-4xl font-semibold tabular-nums ${timeTone}`}>{formatClock(remaining)}</p>
-        </Card>
-        <Card>
-          <p className="mb-3 text-sm text-muted">{answeredCount} of {questions.length} answered</p>
-          <div className="grid grid-cols-5 gap-2">
-            {questions.map((qq, i) => {
-              const done = answered(qq, drafts[qq.id]);
-              const bad = unreadable(qq, drafts[qq.id]);
-              return (
-                <button
-                  key={qq.id}
-                  onClick={() => setIndex(i)}
-                  aria-label={`Go to question ${i + 1}${done ? " (answered)" : bad ? " (number not readable)" : ""}`}
-                  aria-current={i === index ? "step" : undefined}
-                  className={`aspect-square rounded-control border text-sm tabular-nums transition ${i === index ? "border-accent font-semibold ring-2 ring-primary" : bad ? "border-danger" : "border-border"} ${done ? "bg-primary-tint" : "hover:bg-surface-2"} ${bad ? "text-danger" : ""}`}
-                >
-                  {i + 1}
-                </button>
-              );
-            })}
-          </div>
-          {firstUnanswered >= 0 && (
-            <button onClick={() => setIndex(firstUnanswered)} className="mt-3 text-xs text-accent hover:underline">Jump to first unanswered →</button>
-          )}
-          <Button className="mt-4 w-full" disabled={submitting} onClick={trySubmit}>{submitting ? "Submitting…" : "Submit"}</Button>
-        </Card>
+      <div className="space-y-3 lg:col-start-2 lg:row-start-2">
+        {firstUnanswered >= 0 && (
+          <button type="button" onClick={() => setIndex(firstUnanswered)} className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline underline-offset-4 lg:min-h-0">
+            Jump to first unanswered
+          </button>
+        )}
+        <p className="text-xs text-muted">Before you submit, any unanswered questions are listed.</p>
+        <Button className="w-full" disabled={submitting} onClick={trySubmit}>{submitting ? "Submitting…" : "Submit"}</Button>
         <FocusToggle />
-      </aside>
+      </div>
     </div>
   );
 }
@@ -325,7 +440,7 @@ function FocusToggle() {
   }, []);
   return (
     <Button variant="secondary" className="w-full" onClick={() => (on ? document.exitFullscreen() : document.documentElement.requestFullscreen())}>
-      {on ? <><Minimize2 className="size-4" /> Exit focus mode</> : <><Maximize2 className="size-4" /> Focus mode</>}
+      {on ? <><Minimize2 className="size-4" aria-hidden /> Exit focus mode</> : <><Maximize2 className="size-4" aria-hidden /> Focus mode</>}
     </Button>
   );
 }

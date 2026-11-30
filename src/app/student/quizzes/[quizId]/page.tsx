@@ -1,40 +1,60 @@
 import Link from "next/link";
-import { CalendarClock, CheckCircle2, Clock, Info, Lock, RotateCcw, Shuffle, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock, Info, Lock, Play, RotateCcw, Save, Shuffle, XCircle } from "lucide-react";
+import type { ReactNode } from "react";
 import { startAttempt } from "@/app/actions/student";
 import { QuizRunner } from "@/components/client/quiz-runner";
-import { Badge, Button, Card, PageHeader, Progress, Table } from "@/components/ui";
+import { RelativeTime } from "@/components/client/relative-time";
+import { Badge, Button, buttonClass, Card, CourseChip, cx, IconChip, PageHeader, Progress, Table } from "@/components/ui";
 import { requireStudent } from "@/lib/auth/dal";
 import { getStudentQuiz, type StudentQuizQuestion } from "@/lib/data/assessments";
+import { studentCourseColors } from "@/lib/data/courses";
 import { formatDateTime, requestTime } from "@/lib/format";
 import { GRADING_METHOD_LABEL } from "@/lib/questions";
 import { attemptEndsAt } from "@/lib/quiz-engine";
 import { routeIds } from "@/lib/route-ids";
 
+/**
+ * A student's quiz (DESIGN_PLAN.md §5.3): the intro (or the locked intro before it opens),
+ * the attempt runner, and the result. The result leads with the score in display type (no
+ * highlighter: the sun marks finished work, never scores), a bar, the next step in words and
+ * the review action; once answers are released, question chips name each result.
+ */
 export default async function StudentQuizPage({ params, searchParams }: PageProps<"/student/quizzes/[quizId]">) {
   const { quizId } = routeIds(await params);
   const sp = await searchParams;
   const requested = typeof sp.attempt === "string" && /^\d{1,2}$/.test(sp.attempt) ? Number(sp.attempt) : undefined;
   const user = await requireStudent();
-  const { course, quiz, attempt, attempts, graded, canStart, notOpenYet, questionCount, questions, revealAnswers } = await getStudentQuiz(user, quizId, requested);
+  const [{ course, quiz, attempt, attempts, graded, canStart, notOpenYet, questionCount, questions, revealAnswers }, colors] = await Promise.all([
+    getStudentQuiz(user, quizId, requested),
+    studentCourseColors(user.id),
+  ]);
+  const color = colors.get(course.id) ?? course.color;
   const now = requestTime();
   const multi = quiz.maxAttempts > 1;
   const finished = attempts.filter((a) => a.submittedAt);
   const header = {
     breadcrumbs: [{ label: "My courses", href: "/student/courses" }, { label: course.code, href: `/student/courses/${course.id}` }, { label: quiz.title }],
-    eyebrow: "Quiz",
+    eyebrow: (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        <CourseChip code={course.code} color={color} /> Quiz
+      </span>
+    ),
     title: quiz.title,
     subtitle: `${questionCount} questions · ${quiz.timeLimitMinutes} min · ${quiz.opensAt && notOpenYet ? `opens ${formatDateTime(quiz.opensAt)} · ` : ""}due ${formatDateTime(quiz.deadline)}`,
   };
   const minutesToDeadline = Math.floor((quiz.deadline.getTime() - now) / 60_000);
+  const rule = (icon: ReactNode, text: ReactNode) => (
+    <li className="flex items-start gap-3">
+      <IconChip size="sm">{icon}</IconChip>
+      <span className="pt-1">{text}</span>
+    </li>
+  );
   const rules = (
     <ul className="space-y-3 text-sm">
-      <li className="flex gap-3"><Clock className="size-4 shrink-0 text-accent" /> You have {Math.min(quiz.timeLimitMinutes, minutesToDeadline)} minutes. The timer starts when you press Start and keeps running if you leave.</li>
-      <li className="flex gap-3"><CheckCircle2 className="size-4 shrink-0 text-accent" /> Each answer is saved as you give it. When time runs out, saved answers are submitted.</li>
-      <li className="flex gap-3">
-        <Lock className="size-4 shrink-0 text-accent" />
-        {multi ? `Up to ${quiz.maxAttempts} attempts, each with its own timer. ${GRADING_METHOD_LABEL[quiz.gradingMethod]} counts.` : "One attempt only."}
-      </li>
-      {quiz.shuffle && <li className="flex gap-3"><Shuffle className="size-4 shrink-0 text-accent" /> Questions and options are shuffled for each student.</li>}
+      {rule(<Clock />, <>You have {Math.min(quiz.timeLimitMinutes, minutesToDeadline)} minutes. The timer starts when you press Start and keeps running if you leave.</>)}
+      {rule(<Save />, "Each answer is saved as you give it. When time runs out, saved answers are submitted.")}
+      {rule(<Lock />, multi ? `Up to ${quiz.maxAttempts} attempts, each with its own timer. ${GRADING_METHOD_LABEL[quiz.gradingMethod]} counts.` : "One attempt only.")}
+      {quiz.shuffle && rule(<Shuffle />, "Questions and options are shuffled for each student.")}
     </ul>
   );
 
@@ -44,21 +64,28 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
     return (
       <>
         <PageHeader {...header} />
-        <Card className="mx-auto max-w-xl">
+        <Card className="mx-auto max-w-2xl">
           {closed ? (
-            <p className="flex items-center gap-2 text-sm"><Lock className="size-4" /> The deadline has passed. This quiz can no longer be attempted.</p>
+            <p className="flex items-center gap-2 text-sm"><Lock className="size-4" aria-hidden /> The deadline has passed. This quiz can no longer be attempted.</p>
           ) : notOpenYet && quiz.opensAt ? (
             <div className="space-y-5">
-              {quiz.description && <p className="text-sm">{quiz.description}</p>}
-              <p className="flex items-center gap-2 rounded-control bg-surface-2 p-3 text-sm"><CalendarClock className="size-4 shrink-0 text-accent" /> This quiz opens {formatDateTime(quiz.opensAt)}. Come back then to start it.</p>
+              {/* Locked intro: when it opens in display type, how long until then in words
+                  (updated each minute, not a countdown animation). */}
+              <div className="rounded-control bg-surface-2 p-4">
+                <p className="flex items-center gap-2 text-sm font-semibold"><CalendarClock className="size-4 text-primary-ink" aria-hidden /> Not open yet</p>
+                <p className="mt-2 text-h2 font-bold">Opens {formatDateTime(quiz.opensAt)}</p>
+                <p className="mt-1 text-sm text-muted"><RelativeTime at={quiz.opensAt.getTime()} serverNow={now} /></p>
+              </div>
+              <p className="text-sm">This quiz opens {formatDateTime(quiz.opensAt)}. Come back then to start it.</p>
+              {quiz.description && <p className="text-read">{quiz.description}</p>}
               {rules}
             </div>
           ) : (
             <form action={startAttempt} className="space-y-5">
               <input type="hidden" name="quizId" value={quiz.id} />
-              {quiz.description && <p className="text-sm">{quiz.description}</p>}
+              {quiz.description && <p className="text-read">{quiz.description}</p>}
               {rules}
-              <Button className="w-full">Start quiz</Button>
+              <Button size="lg" className="w-full"><Play className="size-4" aria-hidden /> Start quiz</Button>
             </form>
           )}
         </Card>
@@ -77,7 +104,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
           questions={questions.map(({ id, type, prompt, points, options, response }) => ({ id, type, prompt, points, options, response }))}
           endsAtMs={endsAt}
           serverNowMs={now}
-          totalMs={endsAt - attempt.startedAt.getTime()}
+          leaveHref={`/student/courses/${course.id}`}
         />
       </>
     );
@@ -88,36 +115,82 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
   const message = revealAnswers
     ? "Answers and explanations are shown below."
     : "Answers and explanations will be available after the quiz deadline.";
+  // Per-question results exist only once answers are released (never sent before).
+  const results = revealAnswers ? questions.map((q, i) => ({ n: i + 1, right: Boolean(q.key?.correct) })) : [];
+  const toReview = results.filter((r) => !r.right);
+  const nextStep = !revealAnswers
+    ? null
+    : toReview.length === 0
+      ? "Every answer is correct."
+      : toReview.length === 1
+        ? `1 question to review: question ${toReview[0].n}.`
+        : `${toReview.length} questions to review, starting with question ${toReview[0].n}.`;
+
   return (
     <>
       <PageHeader {...header} />
-      <Card className="mb-6">
-        <div className="flex flex-wrap items-center gap-6">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-muted">{multi ? `Your score (attempt ${attempt.attemptNumber})` : "Your score"}</p>
-            <p className="text-3xl font-semibold tabular-nums">{attempt.score} / {attempt.total}</p>
-            {/* A bar with the percentage beside it replaces the small ring (DESIGN_PLAN.md §7 Phase 1a). */}
-            <div className="mt-2 max-w-xs"><Progress value={percent} label="Score" /></div>
+      <section aria-labelledby="score-h" data-course={color} className="mb-6 rounded-card border border-border-strong bg-surface shadow-e2">
+        <div aria-hidden className="h-1.5 rounded-t-[13px] bg-course" />
+        <div className="grid gap-5 p-4 sm:p-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+          <div className="min-w-0">
+            <h2 id="score-h" className="text-sm text-muted">{multi ? `Your score (attempt ${attempt.attemptNumber})` : "Your score"}</h2>
+            {/* The score alone in its own element (tests read "4 / 5"); "points" beside it. */}
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-display font-bold">
+              <span className="tabular-nums">{attempt.score} / {attempt.total}</span>
+              <span className="text-h2 font-semibold text-muted">points</span>
+            </p>
+            <div className="mt-3 max-w-sm"><Progress value={percent} label="Score" course={color} grow /></div>
+            <p className="mt-2 text-xs text-muted">Submitted {formatDateTime(attempt.submittedAt)}</p>
             {multi && graded && finished.length > 1 && (
-              <p className="mt-1 text-sm">
+              <p className="mt-2 text-sm">
                 Counts towards your grade: <strong className="tabular-nums">{graded.score} / {graded.total}</strong> ({GRADING_METHOD_LABEL[quiz.gradingMethod].toLowerCase()})
               </p>
             )}
-            <p className="mt-1 text-sm">{message}</p>
+            {nextStep && <p className="mt-3 text-read">{nextStep}</p>}
+            <p className="mt-2 text-sm">{message}</p>
           </div>
-          {canStart && (
-            <form action={startAttempt} className="ml-auto">
-              <input type="hidden" name="quizId" value={quiz.id} />
-              <Button><RotateCcw className="size-4" /> Start attempt {finished.length + 1} of {quiz.maxAttempts}</Button>
-            </form>
-          )}
+          <div className="flex flex-col gap-2 sm:flex-row md:flex-col md:items-stretch">
+            {toReview.length > 0 && (
+              <a href={`#q-${toReview[0].n}`} className={buttonClass("primary", "lg")}>Review question {toReview[0].n}</a>
+            )}
+            {revealAnswers && <a href="#answers" className={buttonClass(toReview.length ? "secondary" : "primary")}>Review all answers</a>}
+            {canStart && (
+              <form action={startAttempt}>
+                <input type="hidden" name="quizId" value={quiz.id} />
+                <Button variant={toReview.length || revealAnswers ? "secondary" : "primary"} className="w-full"><RotateCcw className="size-4" aria-hidden /> Start attempt {finished.length + 1} of {quiz.maxAttempts}</Button>
+              </form>
+            )}
+          </div>
         </div>
+        {results.length > 0 && (
+          <div className="border-t border-border px-4 py-4 sm:px-6">
+            <h3 className="mb-2 text-sm font-semibold">Questions</h3>
+            {/* Status pills with an icon AND words; the name says the result (R-A 9). */}
+            <ul className="flex flex-wrap gap-2">
+              {results.map((r) => (
+                <li key={r.n}>
+                  <a
+                    href={`#q-${r.n}`}
+                    className={cx(
+                      "inline-flex min-h-11 items-center gap-1 rounded-full border px-3 text-floor font-semibold sm:min-h-8 [&>svg]:size-3.5",
+                      r.right ? "border-success bg-success-tint text-success-ink" : "border-danger bg-danger-tint text-danger-ink",
+                    )}
+                  >
+                    {r.right ? <CheckCircle2 aria-hidden /> : <XCircle aria-hidden />}
+                    {r.right ? `Q${r.n}` : `Q${r.n} · Review`}
+                    <span className="sr-only"> ({r.right ? "correct" : "incorrect"})</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {!revealAnswers && (
-          <p className="mt-4 flex items-center gap-2 rounded-control bg-surface-2 p-3 text-sm text-muted">
-            <Info className="size-4 shrink-0" /> Correct answers and explanations appear after the deadline ({formatDateTime(quiz.deadline)}), once everyone has finished.
+          <p className="flex items-start gap-2 rounded-b-[13px] border-t border-border bg-surface-2 px-4 py-3 text-sm text-muted sm:px-6">
+            <Info className="mt-0.5 size-4 shrink-0" aria-hidden /> Correct answers and explanations appear after the deadline ({formatDateTime(quiz.deadline)}), once everyone has finished.
           </p>
         )}
-      </Card>
+      </section>
 
       {multi && (
         <Card title="Your attempts" className="mb-6" description={`${finished.length} of ${quiz.maxAttempts} used. ${GRADING_METHOD_LABEL[quiz.gradingMethod]} counts towards your grade.`}>
@@ -129,7 +202,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
                 <td className="px-2 py-2 text-muted">{a.submittedAt ? formatDateTime(a.submittedAt) : "–"}</td>
                 <td className="px-2 py-2 text-right">
                   {a.submittedAt && a.attemptNumber !== attempt.attemptNumber && (
-                    <Link href={`/student/quizzes/${quiz.id}?attempt=${a.attemptNumber}`} className="text-accent hover:underline">Review attempt {a.attemptNumber}</Link>
+                    <Link href={`/student/quizzes/${quiz.id}?attempt=${a.attemptNumber}`} className="text-accent underline underline-offset-2">Review attempt {a.attemptNumber}</Link>
                   )}
                   {a.attemptNumber === attempt.attemptNumber && <span className="text-xs text-muted">Shown below</span>}
                 </td>
@@ -139,33 +212,49 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
         </Card>
       )}
 
-      <Card title={multi ? `Your answers (attempt ${attempt.attemptNumber})` : "Your answers"}>
-        <ol className="space-y-6">
+      <section id="answers" aria-labelledby="answers-h" className="scroll-mt-24">
+        <h2 id="answers-h" className="mb-3 text-h2 font-bold">{multi ? `Your answers (attempt ${attempt.attemptNumber})` : "Your answers"}</h2>
+        <ol className="space-y-4">
           {questions.map((q, i) => <ReviewItem key={q.id} q={q} n={i + 1} revealed={revealAnswers} />)}
         </ol>
-      </Card>
+      </section>
     </>
   );
 }
 
+/**
+ * One reviewed question as a card. Once answers are released it leads with "Correct" or
+ * "Incorrect" (icon plus word; "Not quite" is gone, R-S 11) and explains the right answer at
+ * reading size. Low scores are never painted red as a whole: only this pill and the picked
+ * option carry the status colour.
+ */
 function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; revealed: boolean }) {
   const key = q.key;
   const r = q.response;
   const right = revealed && key?.correct;
   const noAnswer = r.selectedIndex == null && !r.selectedIndexes?.length && r.text == null && r.number == null;
   return (
-    <li className="text-sm">
-      <p className="flex items-start gap-2 font-medium">
-        {revealed && (right ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-label="Correct" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-danger" aria-label="Incorrect" />)}
-        <span>{n}. {q.prompt}{q.points !== 1 && <span className="ml-1 font-normal text-muted">({q.points} points)</span>}</span>
+    <li id={`q-${n}`} className="scroll-mt-24 rounded-card border border-border bg-surface p-4 text-sm shadow-e1 sm:p-5">
+      <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+        <span className="font-semibold text-foreground">Question {n}</span>
+        {q.points !== 1 && <span>{q.points} points</span>}
+        {/* The icon names the result (tests count these images); the word beside it is the
+            same text shown visually, hidden from screen readers so it isn't read twice. */}
+        {revealed &&
+          (right ? (
+            <Badge tone="success" icon={<CheckCircle2 aria-label="Correct" />}><span aria-hidden>Correct</span></Badge>
+          ) : (
+            <Badge tone="danger" icon={<XCircle aria-label="Incorrect" />}><span aria-hidden>Incorrect</span></Badge>
+          ))}
       </p>
+      <p className="font-semibold leading-snug [overflow-wrap:anywhere]">{q.prompt}</p>
       {q.options.length > 0 ? (
-        <ul className="mt-2 grid gap-1.5">
+        <ul className="mt-3 grid gap-1.5">
           {q.options.map((opt, k) => {
             const picked = q.type === "multiple" ? (r.selectedIndexes ?? []).includes(k) : r.selectedIndex === k;
             const correct = q.type === "multiple" ? (key?.correctIndexes ?? []).includes(k) : key?.correctIndex === k;
             return (
-              <li key={k} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-control border px-3 py-2 ${correct ? "border-success bg-success-tint" : picked && revealed ? "border-danger bg-danger-tint" : picked ? "border-accent" : "border-border"}`}>
+              <li key={k} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-control border px-3 py-2 ${correct ? "border-success bg-success-tint" : picked && revealed ? "border-danger bg-danger-tint" : picked ? "border-primary bg-primary-tint" : "border-border"}`}>
                 {opt}
                 <span className="flex flex-wrap gap-1">
                   {picked && <Badge tone={revealed ? (correct ? "success" : "danger") : "accent"}>Your answer</Badge>}
@@ -176,9 +265,9 @@ function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; rev
           })}
         </ul>
       ) : (
-        <div className="mt-2 grid gap-1.5">
+        <div className="mt-3 grid gap-1.5">
           {(r.text != null || r.number != null) && (
-            <p className={`rounded-control border px-3 py-2 ${revealed ? (right ? "border-success bg-success-tint" : "border-danger bg-danger-tint") : "border-accent"}`}>
+            <p className={`rounded-control border px-3 py-2 ${revealed ? (right ? "border-success bg-success-tint" : "border-danger bg-danger-tint") : "border-primary bg-primary-tint"}`}>
               Your answer: <strong>{r.text ?? r.number}</strong>
             </p>
           )}
@@ -191,9 +280,9 @@ function ReviewItem({ q, n, revealed }: { q: StudentQuizQuestion; n: number; rev
           )}
         </div>
       )}
-      {q.type === "multiple" && <p className="mt-1 text-xs text-muted">Multiple answer: all-or-nothing.</p>}
-      {noAnswer && <p className="mt-1 text-muted">Not answered.</p>}
-      {key?.explanation && <p className="mt-2 rounded-control bg-surface-2 p-3 text-muted"><strong className="text-foreground">Why:</strong> {key.explanation}</p>}
+      {q.type === "multiple" && <p className="mt-2 text-xs text-muted">Multiple answer: all-or-nothing.</p>}
+      {noAnswer && <p className="mt-2 text-muted">Not answered.</p>}
+      {key?.explanation && <p className="mt-3 rounded-control bg-surface-2 p-3 text-read"><strong>Why:</strong> {key.explanation}</p>}
     </li>
   );
 }

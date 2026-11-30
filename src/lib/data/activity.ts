@@ -101,8 +101,22 @@ export async function quizOpenings(courseIds: string[], from: Date, to: Date) {
  * same grade and comment the assignment page already shows the student once it is graded.
  */
 export async function latestFeedback(courseIds: string[], studentId: string) {
-  if (!courseIds.length) return null;
-  const [row] = await db
+  return (await gradedWork(courseIds, studentId, 1, false))[0] ?? null;
+}
+
+/**
+ * The student's most recently graded assignments that carry a written comment (the Grades
+ * page's "Recent feedback", DESIGN_PLAN.md §5.5). Read-only; the same data the assignment page
+ * shows the student. There is no "read" flag (that would need a migration), so it lists the
+ * latest ones rather than unread ones.
+ */
+export function recentFeedback(courseIds: string[], studentId: string, limit = 3) {
+  return gradedWork(courseIds, studentId, limit, true);
+}
+
+async function gradedWork(courseIds: string[], studentId: string, limit: number, withComment: boolean) {
+  if (!courseIds.length) return [];
+  return db
     .select({
       assignmentId: assignments.id,
       title: assignments.title,
@@ -119,8 +133,14 @@ export async function latestFeedback(courseIds: string[], studentId: string) {
     .innerJoin(assignments, eq(assignments.id, submissions.assignmentId))
     .innerJoin(courses, eq(courses.id, assignments.courseId))
     .leftJoin(users, eq(users.id, submissions.gradedBy))
-    .where(and(eq(submissions.studentId, studentId), inArray(assignments.courseId, courseIds), isNotNull(submissions.grade)))
+    .where(
+      and(
+        eq(submissions.studentId, studentId),
+        inArray(assignments.courseId, courseIds),
+        isNotNull(submissions.grade),
+        withComment ? sql`nullif(trim(${submissions.feedback}), '') is not null` : undefined,
+      ),
+    )
     .orderBy(sql`${submissions.gradedAt} desc nulls last`, desc(submissions.submittedAt))
-    .limit(1);
-  return row ?? null;
+    .limit(limit);
 }

@@ -1,12 +1,12 @@
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, FileText, Video } from "lucide-react";
 import Link from "next/link";
-import { buttonClass, Card, cx, PageHeader } from "@/components/ui";
+import { buttonClass, Card, CourseChip, cx, PageHeader } from "@/components/ui";
 import { requireUser, type Role } from "@/lib/auth/dal";
 import { courseKey } from "@/lib/course-colors";
 import { calendarEvents, type CalendarEvent } from "@/lib/data/activity";
 import { studentCourseColors } from "@/lib/data/courses";
 import { taughtCourseIds, visibleCourseIds } from "@/lib/data/shared";
-import { formatTime, requestTime } from "@/lib/format";
+import { dayName, formatTime, requestTime } from "@/lib/format";
 
 const ICON = { assignment: FileText, quiz: ClipboardList, live: Video };
 const TZ = process.env.APP_TIME_ZONE ?? "Asia/Kolkata";
@@ -62,7 +62,7 @@ export async function CalendarPage({ role, searchParams }: { role: Exclude<Role,
       <div className="grid gap-6 xl:grid-cols-[1fr_18rem] [&>*]:min-w-0">
         <Card title={<span className="flex items-center gap-2"><CalendarDays className="size-4 text-accent" /> {label}</span>}>
           {/* Phones: an agenda list (a 7-column grid is ~45px per day at 375px, unreadable). */}
-          <MonthAgenda days={days} month={m} byDay={byDay} todayKey={todayKey} hrefFor={hrefFor} />
+          <MonthAgenda days={days} month={m} byDay={byDay} todayKey={todayKey} tomorrowKey={dayKey(new Date(today.getTime() + 86_400_000))} hrefFor={hrefFor} />
           <div className="hidden grid-cols-7 gap-px overflow-hidden rounded-card border border-border bg-border text-xs sm:grid">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
               <div key={d} className="bg-surface-2 px-2 py-1.5 text-center font-medium text-muted">{d}</div>
@@ -113,17 +113,19 @@ export async function CalendarPage({ role, searchParams }: { role: Exclude<Role,
           {upcoming.length === 0 ? (
             <p className="text-sm text-muted">Nothing scheduled.</p>
           ) : (
-            <ol className="relative space-y-4 border-l border-border pl-4">
+            <ol className="-mx-2 space-y-1">
               {upcoming.map((e) => {
                 const Icon = ICON[e.kind];
                 return (
-                  <li key={e.id} className="relative">
-                    <span data-course={courseKey(e.color)} className="absolute -left-[22px] top-1 size-3 rounded-full bg-course ring-4 ring-surface" aria-hidden />
-                    <Link href={hrefFor(e)} className="group block text-sm">
-                      <span className="flex items-center gap-1.5 font-medium group-hover:text-accent"><Icon className="size-3.5" /> {e.title}</span>
-                      <span className="text-xs text-muted">
-                        {e.courseCode} · {e.at.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: TZ })} {formatTime(e.at)}
-                        {e.done && " · done"}
+                  <li key={e.id}>
+                    <Link href={hrefFor(e)} className="group flex min-h-11 items-start gap-2.5 rounded-control px-2 py-2 text-sm hover:bg-surface-2 focus-visible:outline-offset-[-2px]">
+                      <CourseChip code={e.courseCode} color={e.color} className="mt-0.5" />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 font-medium group-hover:underline"><Icon className="size-3.5 shrink-0 text-muted" aria-hidden /> <span className="[overflow-wrap:anywhere]">{e.title}</span></span>
+                        <span className="block text-xs text-muted">
+                          {dayName(e.at, today.getTime())} · {formatTime(e.at)}
+                          {e.done && " · done"}
+                        </span>
                       </span>
                     </Link>
                   </li>
@@ -143,12 +145,14 @@ function MonthAgenda({
   month,
   byDay,
   todayKey,
+  tomorrowKey,
   hrefFor,
 }: {
   days: Date[];
   month: number;
   byDay: Map<string, CalendarEvent[]>;
   todayKey: string;
+  tomorrowKey: string;
   hrefFor: (e: CalendarEvent) => string;
 }) {
   const withEvents = days.filter((d) => d.getUTCMonth() === month - 1 && (byDay.get(d.toISOString().slice(0, 10))?.length ?? 0) > 0);
@@ -163,25 +167,29 @@ function MonthAgenda({
         const key = d.toISOString().slice(0, 10);
         return (
           <li key={key}>
-            <h3 className="mb-1.5 text-sm font-semibold">
+            {/* Day headers stay under the app bar while their rows scroll (static on short
+                screens, §4.11); "Today" and "Tomorrow" are words, today also a sun pill. */}
+            <h3 className="ew-sticky sticky top-[3.5625rem] z-10 -mx-1 mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 bg-surface px-1 py-1.5 text-sm font-semibold">
+              {key === todayKey && <span className="ew-today rounded-full border border-sun-ink bg-sun px-2 py-0.5 text-xs font-semibold text-on-sun">Today</span>}
+              {key === tomorrowKey && <span>Tomorrow ·</span>}
               {d.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}
-              {key === todayKey && <span className="ml-2 rounded-full border border-sun-ink bg-sun px-2 py-0.5 text-xs font-semibold text-on-sun">Today</span>}
             </h3>
             <ul className="divide-y divide-border rounded-control border border-border">
               {(byDay.get(key) ?? []).map((e) => {
                 const Icon = ICON[e.kind];
                 return (
                   <li key={e.id}>
-                    <Link href={hrefFor(e)} className="flex min-h-11 items-center gap-3 px-3 py-2 text-sm hover:bg-surface-2 focus-visible:outline-offset-[-4px]">
+                    <Link href={hrefFor(e)} className="flex min-h-14 items-center gap-3 px-3 py-2 text-sm hover:bg-surface-2 focus-visible:outline-offset-[-4px]">
                       <span data-course={courseKey(e.color)} className="h-8 w-1 shrink-0 rounded-full bg-course" aria-hidden />
                       <Icon className="size-4 shrink-0 text-muted" aria-hidden />
                       <span className="min-w-0 flex-1">
-                        <span className={cx("block font-medium", e.done && "text-muted line-through")}>{e.title}</span>
+                        <span className={cx("block font-medium [overflow-wrap:anywhere]", e.done && "text-muted line-through")}>{e.title}</span>
                         <span className="block text-xs text-muted">
-                          {e.courseCode} · {formatTime(e.at)}
+                          {formatTime(e.at)}
                           {e.done && " · done"}
                         </span>
                       </span>
+                      <CourseChip code={e.courseCode} color={e.color} />
                     </Link>
                   </li>
                 );

@@ -47,7 +47,7 @@ export function AppShell({ role, links, more, children }: { role: keyof typeof R
 
       <div className={`flex min-w-0 flex-col ${tabbar ? "ew-has-tabbar lg:pb-0" : ""}`}>
         {/* flex-wrap: at 320 px with text spacing or longer translated labels the controls wrap instead of scrolling the page. */}
-        <header className="ew-sticky sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2.5 sm:px-6">
+        <header className="ew-sticky ew-app-header sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2.5 sm:px-6">
           {!tabbar && (
             <Suspense fallback={<span className="size-9 lg:hidden" />}>
               <MobileNav links={links} header={<Logo href={home} />} footer={logoutForm} />

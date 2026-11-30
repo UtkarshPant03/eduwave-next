@@ -1,10 +1,10 @@
 "use client";
 
-import { FileUp } from "lucide-react";
+import { FileUp, Paperclip } from "lucide-react";
 import { useState } from "react";
 import { submitAssignment } from "@/app/actions/student";
 import { ActionForm } from "@/components/action-form";
-import { Field, Textarea } from "@/components/ui";
+import { buttonClass, cx, Field, Textarea } from "@/components/ui";
 import { formatBytes } from "@/lib/format";
 
 type CurrentFile = { id: string; name: string; size: number };
@@ -35,7 +35,8 @@ export function SubmissionForm({
   // Files the student unticked. Tracked this way (not as "kept") so a new latest version,
   // arriving after a successful submit, starts with all of its files ticked.
   const [dropped, setDropped] = useState<Set<string>>(() => new Set());
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<{ name: string; size: number }[]>([]);
+  const [dragging, setDragging] = useState(false);
   const [problem, setProblem] = useState<string>();
   // A new latest version arrived (successful submit): start over from its files.
   const signature = currentFiles.map((f) => f.id).join(",");
@@ -60,7 +61,7 @@ export function SubmissionForm({
         <fieldset className="grid gap-1.5 text-sm">
           <legend className="mb-1 font-medium">Files in your latest version</legend>
           {currentFiles.map((f) => (
-            <label key={f.id} className="flex items-center gap-2">
+            <label key={f.id} className="flex min-h-11 items-center gap-2.5 sm:min-h-9">
               <input
                 type="checkbox"
                 name="keep"
@@ -72,7 +73,7 @@ export function SubmissionForm({
                   else next.add(f.id);
                   setDropped(next);
                 }}
-                className="size-4 accent-[var(--color-accent)]"
+                className="size-5 shrink-0 accent-primary"
               />
               Keep {f.name} <span className="text-xs text-muted">{formatBytes(f.size)}</span>
             </label>
@@ -80,11 +81,23 @@ export function SubmissionForm({
           <span className="text-xs text-muted">Unticked files are left out of the new version. Earlier versions always keep their files.</span>
         </fieldset>
       )}
-      <label className="relative grid cursor-pointer place-items-center gap-1 rounded-card border-2 border-dashed border-border px-4 py-6 text-center text-sm transition hover:border-primary">
-        <FileUp className="size-6 text-accent" />
+      {/* Drop zone (DESIGN_PLAN.md §5.4): at least 120 px, a visible "Choose files" button
+          shape, and the one real file input stretched over it, so a click, a tap, the keyboard
+          or a drop all reach the same input. The ring is drawn on the zone. */}
+      <label
+        onDragEnter={() => setDragging(true)}
+        onDragLeave={() => setDragging(false)}
+        onDrop={() => setDragging(false)}
+        className={cx(
+          "relative grid min-h-[7.5rem] cursor-pointer place-items-center gap-1.5 rounded-card border-2 border-dashed px-4 py-5 text-center text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-[:focus-visible]:[outline-style:solid] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70",
+          dragging ? "border-primary bg-primary-tint" : "border-border-input bg-surface hover:border-primary hover:bg-surface-2",
+        )}
+      >
+        <FileUp className="size-6 text-primary-ink" aria-hidden />
         <span className="font-medium">
-          {chosen.length ? chosen.join(", ") : slots <= 0 ? "File limit reached: untick a file to replace it" : maxFiles === 1 ? (currentFiles.length ? "Replace attached file (optional)" : "Attach a file (optional)") : `Attach files (optional, ${slots} more allowed)`}
+          {chosen.length ? `${chosen.length === 1 ? "1 file" : `${chosen.length} files`} chosen` : slots <= 0 ? "File limit reached: untick a file to replace it" : maxFiles === 1 ? (currentFiles.length ? "Replace attached file (optional)" : "Attach a file (optional)") : `Attach files (optional, ${slots} more allowed)`}
         </span>
+        {slots > 0 && <span aria-hidden className={cx(buttonClass("secondary", "sm"), "pointer-events-none")}>Choose files</span>}
         <span className="text-xs text-muted">{limitText}</span>
         <input
           type="file"
@@ -105,11 +118,22 @@ export function SubmissionForm({
             if (issue) {
               e.target.value = "";
               setChosen([]);
-            } else setChosen(list.map((f) => f.name));
+            } else setChosen(list.map((f) => ({ name: f.name, size: f.size })));
           }}
-          className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+          className="absolute inset-0 size-full cursor-pointer opacity-0 focus-visible:outline-none disabled:cursor-not-allowed"
         />
       </label>
+      {chosen.length > 0 && (
+        <ul aria-label="Files chosen for this version" className="flex flex-wrap gap-2">
+          {chosen.map((f, i) => (
+            <li key={`${f.name}-${i}`} className="inline-flex max-w-full items-center gap-1.5 rounded-control border border-border-strong bg-surface-2 px-2.5 py-1 text-sm">
+              <Paperclip className="size-3.5 shrink-0 text-muted" aria-hidden />
+              <span className="truncate">{f.name}</span>
+              <span className="shrink-0 text-xs text-muted">· {formatBytes(f.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {problem && <p role="alert" className="text-sm text-danger">{problem}</p>}
       <p className="text-xs text-muted">
         You can update your submission until the deadline (or late window), unless it has been graded. Each update is saved as a new version; earlier versions stay visible to you and your instructors.

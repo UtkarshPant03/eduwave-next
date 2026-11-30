@@ -272,7 +272,9 @@ try {
   await diya.getByRole("button", { name: "Submit assignment" }).click();
   check("student submits 2 files at once", await seen(diya.getByText("Submitted. Good luck!")));
   await diya.reload();
-  const subBox = (p) => p.locator("main div.mb-4.rounded-xl.border").filter({ visible: true }).first().locator(":scope > ul");
+  // The latest version's files in the student's receipt (the region named "Your submission").
+  // Located by role and structure, not by radius classes (the redesign renamed rounded-xl).
+  const subBox = (p) => p.getByRole("region", { name: "Your submission" }).filter({ visible: true }).first().locator('ul:has(a[href^="/files/"])').first();
   let latestLinks = await fileLinks(subBox(diya));
   check("both files are in the submission", Object.keys(latestLinks).sort().join() === "code.txt,report.pdf", JSON.stringify(Object.keys(latestLinks)));
   const reportHref = latestLinks["report.pdf"];
@@ -380,7 +382,7 @@ try {
   await ta.reload();
   taRow = ta.locator("details").filter({ hasText: "24CS1003" }).filter({ visible: true }).first();
   if (!(await taRow.evaluate((d) => d.open))) await taRow.locator("summary").first().click();
-  const fbBox = taRow.locator("div.rounded-xl.border").filter({ hasText: "Files for the student" });
+  const fbBox = taRow.locator("div").filter({ has: ta.locator(":scope > p", { hasText: "Files for the student" }) });
   const fb = await fileLinks(fbBox);
   check("the feedback files are listed for staff", Object.keys(fb).sort().join() === "comments.txt,marked-report.pdf", JSON.stringify(Object.keys(fb)));
   const markedHref = fb["marked-report.pdf"];
