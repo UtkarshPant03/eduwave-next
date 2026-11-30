@@ -24,7 +24,7 @@ export function QuizReviewCard({
   ] as const;
   const description = (
     <>
-      “Closes” means after the latest deadline of anyone, including <Link href={`/instructor/courses/${courseId}/overrides`} className="text-accent hover:underline">overrides</Link>, so nobody can pass the answers to a student who is still working.
+      “Closes” means after the latest deadline of anyone, including <Link href={`/instructor/courses/${courseId}/overrides`} className="text-accent underline">overrides</Link>, so nobody can pass the answers to a student who is still working.
       {!quiz.gradesReleased && " Grades of this quiz are not released: students see no score, marks, answers or explanations until you release them."}
       {isDefaultReview(quiz.reviewImmediate, quiz.reviewAfterClose) && " These are the defaults."}
     </>
