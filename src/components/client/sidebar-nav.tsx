@@ -10,6 +10,7 @@ import {
   Library,
   LayoutDashboard,
   Menu,
+  MessageCircleQuestion,
   PenTool,
   ScrollText,
   ShieldCheck,
@@ -20,6 +21,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { DoubtsNavBadge } from "./doubts-badge";
 
 // Icons are mapped here because components can't be passed from Server to Client Components.
 const ICONS = {
@@ -35,8 +37,10 @@ const ICONS = {
   users: Users,
   school: GraduationCap,
   log: ScrollText,
+  doubts: MessageCircleQuestion,
 };
-export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; group?: string };
+// badge "doubts" (5.2): the unread doubts count, fetched in the browser (the nav itself is static).
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; group?: string; badge?: "doubts" };
 
 function NavLinks({ links, pathname, onNavigate }: { links: NavItem[]; pathname: string | null; onNavigate?: () => void }) {
   return (
@@ -60,6 +64,7 @@ function NavLinks({ links, pathname, onNavigate }: { links: NavItem[]; pathname:
               {active && <span className="bg-brand absolute inset-y-1.5 left-0 w-[3px] rounded-full" aria-hidden />}
               <Icon className="size-4" aria-hidden />
               {l.label}
+              {l.badge === "doubts" && <DoubtsNavBadge />}
             </Link>
           </li>
         );

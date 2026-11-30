@@ -1,4 +1,4 @@
-import { Activity, Award, CalendarCheck, CalendarClock, ClipboardCheck, ClipboardList, Download, FolderPlus, LayoutList, Library, ListChecks, MessagesSquare, NotebookPen, PenLine, ScrollText, Settings2, SlidersHorizontal, Upload, Users, UsersRound, Video } from "lucide-react";
+import { Activity, Award, CalendarCheck, CalendarClock, ClipboardCheck, ClipboardList, Download, FolderPlus, LayoutList, Library, ListChecks, MessageCircleQuestion, MessagesSquare, NotebookPen, PenLine, ScrollText, Settings2, SlidersHorizontal, Upload, Users, UsersRound, Video } from "lucide-react";
 import Link from "next/link";
 import { addSection, updateCourseSettings } from "@/app/actions/instructor";
 import { ActionForm } from "@/components/action-form";
@@ -26,6 +26,7 @@ import { db } from "@/db";
 import { formatDate, formatRelative, requestTime } from "@/lib/format";
 import { liveLinksFor } from "@/lib/jitsi/server";
 import { courseBoardChoices } from "@/lib/data/shared";
+import { staffDoubtCourses } from "@/lib/data/doubts";
 import { ACCEPT_ATTR } from "@/lib/uploads";
 import { routeIds } from "@/lib/route-ids";
 
@@ -46,7 +47,9 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
   const canEditGrades = user.role === "admin" || staffCan(myRole, "grade.edit");
   const canViewGrades = user.role === "admin" || staffCan(myRole, "grade.view");
   const now = requestTime();
-  const [outline, sections, participants, fullBook, live, staff, groupOptions, filterMembers, boards] = await Promise.all([
+  // 5.2: the course's doubt inbox, for staff whose role answers doubts (admins: not course members).
+  const canAnswerDoubts = user.role === "instructor" && staffCan(myRole, "chat.reply");
+  const [outline, sections, participants, fullBook, live, staff, groupOptions, filterMembers, boards, doubtCourses] = await Promise.all([
     courseOutline(course.id),
     listSections(course.id),
     courseParticipants(course.id),
@@ -56,7 +59,9 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
     groupChoices(course.id),
     groupFilter ? groupMemberIds(course.id, groupFilter) : null,
     canManage ? courseBoardChoices(course.id) : [],
+    canAnswerDoubts ? staffDoubtCourses(user.id) : [],
   ]);
+  const doubtUnread = doubtCourses.find((c) => c.courseId === course.id)?.unread ?? 0;
   const book = filterMembers ? { ...fullBook, rows: fullBook.rows.filter((r) => filterMembers.has(r.student.id)) } : fullBook;
   // Configured Jitsi (5.0): only course staff get a join token, so admins get no link.
   const liveLinks = liveLinksFor(live, user.name, now, myRole != null);
@@ -110,6 +115,11 @@ export default async function InstructorCoursePage({ params, searchParams }: Pag
             {canMarkAttendance && (
               <Link href={`/instructor/courses/${course.id}/live`} className={buttonClass("secondary")}>
                 <Video className="size-4" /> Live classes
+              </Link>
+            )}
+            {canAnswerDoubts && (
+              <Link href={`/instructor/courses/${course.id}/doubts`} className={buttonClass("secondary")}>
+                <MessageCircleQuestion className="size-4" aria-hidden /> Doubts {doubtUnread > 0 && <Badge tone="accent">{doubtUnread} unread</Badge>}
               </Link>
             )}
           </>

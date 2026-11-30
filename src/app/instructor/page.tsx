@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ArrowRight, BookOpen, CalendarClock, Inbox, Users, Video } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarClock, Inbox, MessageCircleQuestion, Users, Video } from "lucide-react";
 import Link from "next/link";
 import { CourseCard } from "@/components/course-cover";
 import { TaskList } from "@/components/task-list";
@@ -9,6 +9,7 @@ import { calendarEvents } from "@/lib/data/activity";
 import { gradingQueue } from "@/lib/data/assessments";
 import { listInstructorCourses } from "@/lib/data/courses";
 import { taughtCourseIds } from "@/lib/data/shared";
+import { staffDoubtCourses } from "@/lib/data/doubts";
 import { managedDepartmentList } from "@/lib/data/institution";
 import { DEPARTMENT_ROLE_LABEL } from "@/lib/auth/scope";
 import { formatDateTime, formatRelative, requestTime } from "@/lib/format";
@@ -20,12 +21,15 @@ export default async function InstructorHome() {
   const user = await requireInstructor();
   const now = requestTime();
   // All three in parallel: the calendar needs only course ids, not the per-course statistics.
-  const [courses, queue, events, departments] = await Promise.all([
+  const [courses, queue, events, departments, doubtCourses] = await Promise.all([
     listInstructorCourses(user.id),
     gradingQueue(user.id),
     taughtCourseIds(user.id).then((ids) => calendarEvents(ids, new Date(now), new Date(now + 14 * 86_400_000))),
     managedDepartmentList(user.id),
+    // 5.2: course doubt inboxes with something waiting or unread.
+    staffDoubtCourses(user.id),
   ]);
+  const doubtsToShow = doubtCourses.filter((c) => c.waiting > 0 || c.unread > 0);
   const students = courses.reduce((s, c) => s + c.students, 0);
   const toGrade = courses.reduce((s, c) => s + c.toGrade, 0);
 
@@ -113,6 +117,23 @@ export default async function InstructorHome() {
               </ul>
             )}
           </Card>
+          {doubtsToShow.length > 0 && (
+            <Card title="Student doubts" icon={<MessageCircleQuestion />} action={<Link href="/instructor/doubts" className="text-sm text-accent hover:underline">All inboxes</Link>}>
+              <ul className="space-y-2 text-sm">
+                {doubtsToShow.map((c) => (
+                  <li key={c.courseId}>
+                    <Link href={`/instructor/courses/${c.courseId}/doubts`} className="group flex items-center justify-between gap-2">
+                      <span className="font-medium group-hover:text-accent">{c.code}</span>
+                      <span className="flex flex-wrap justify-end gap-1">
+                        {c.unread > 0 && <Badge tone="accent">{c.unread} unread</Badge>}
+                        {c.waiting > 0 && <Badge tone="warning">{c.waiting} waiting</Badge>}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <TaskList userId={user.id} />
         </div>
       </div>

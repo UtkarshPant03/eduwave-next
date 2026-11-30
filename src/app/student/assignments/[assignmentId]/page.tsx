@@ -1,9 +1,10 @@
-import { AlarmClock, Award, CheckCircle2, FileText, Files, ListChecks, MessageSquareQuote, UsersRound } from "lucide-react";
+import { AlarmClock, Award, CheckCircle2, FileText, Files, ListChecks, MessageCircleQuestion, MessageSquareQuote, UsersRound } from "lucide-react";
+import Link from "next/link";
 import { SubmissionForm } from "@/components/client/submission-form";
 import { ResultsView, SchemeView } from "@/components/course/marking";
 import { FileLinks, VersionHistory } from "@/components/course/submission-files";
 import { Markdown } from "@/components/markdown";
-import { Badge, Card, IconChip, PageHeader, ProgressRing } from "@/components/ui";
+import { Badge, buttonClass, Card, IconChip, PageHeader, ProgressRing } from "@/components/ui";
 import { RestrictedActivity } from "@/components/course/restricted-activity";
 import { requireStudent } from "@/lib/auth/dal";
 import { studentActivityGate } from "@/lib/data/activity-gate";
@@ -38,6 +39,12 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
         breadcrumbs={[{ label: "My courses", href: "/student/courses" }, { label: course.code, href: `/student/courses/${course.id}` }, { label: assignment.title }]}
         eyebrow="Assignment"
         title={assignment.title}
+        action={
+          // 5.2: a private doubt to the course staff, linked to this assignment.
+          <Link href={`/student/courses/${course.id}/doubts/new?item=${assignment.id}`} className={buttonClass("secondary", "sm")}>
+            <MessageCircleQuestion className="size-3.5" aria-hidden /> Ask about this
+          </Link>
+        }
       />
       <div className="grid gap-6 xl:grid-cols-[1fr_22rem] [&>*]:min-w-0">
         <div className="space-y-6">

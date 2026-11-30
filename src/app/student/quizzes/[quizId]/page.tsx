@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { CalendarClock, CheckCircle2, Clock, Info, Lock, RotateCcw, Shuffle, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock, Info, Lock, MessageCircleQuestion, RotateCcw, Shuffle, XCircle } from "lucide-react";
 import { startAttempt } from "@/app/actions/student";
 import { QuizRunner } from "@/components/client/quiz-runner";
-import { Badge, Button, Card, PageHeader, ProgressRing, Table } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, PageHeader, ProgressRing, Table } from "@/components/ui";
 import { RestrictedActivity } from "@/components/course/restricted-activity";
 import { requireStudent } from "@/lib/auth/dal";
 import { studentActivityGate } from "@/lib/data/activity-gate";
@@ -31,6 +31,12 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
     title: quiz.title,
     subtitle: `${questionCount} questions · ${quiz.timeLimitMinutes} min · ${quiz.opensAt && notOpenYet ? `opens ${formatDateTime(quiz.opensAt)} · ` : ""}due ${formatDateTime(quiz.deadline)}${quiz.overridden ? " (your own dates and limits)" : ""}`,
   };
+  // 5.2: a private doubt about this quiz (offered before and after an attempt, not during one).
+  const ask = (
+    <Link href={`/student/courses/${course.id}/doubts/new?item=${quiz.id}`} className={buttonClass("secondary", "sm")}>
+      <MessageCircleQuestion className="size-3.5" aria-hidden /> Ask about this
+    </Link>
+  );
   const minutesToDeadline = Math.floor((quiz.deadline.getTime() - now) / 60_000);
   const rules = (
     <ul className="space-y-3 text-sm">
@@ -49,7 +55,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
     const closed = quiz.deadline.getTime() <= now;
     return (
       <>
-        <PageHeader {...header} />
+        <PageHeader {...header} action={ask} />
         <Card className="mx-auto max-w-xl">
           {closed ? (
             <p className="flex items-center gap-2 text-sm"><Lock className="size-4" /> The deadline has passed. This quiz can no longer be attempted.</p>
@@ -108,7 +114,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
             : "No further feedback is shown for this quiz.";
   return (
     <>
-      <PageHeader {...header} />
+      <PageHeader {...header} action={ask} />
       <Card className="mb-6">
         <div className="flex flex-wrap items-center gap-6">
           {show.score && <ProgressRing value={percent} size={96} label="Score" />}

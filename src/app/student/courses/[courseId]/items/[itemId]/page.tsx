@@ -1,4 +1,5 @@
-import { Download, FileText, FolderOpen } from "lucide-react";
+import { Download, FileText, FolderOpen, MessageCircleQuestion } from "lucide-react";
+import Link from "next/link";
 import { Markdown } from "@/components/markdown";
 import { RestrictedActivity } from "@/components/course/restricted-activity";
 import { buttonClass, Card, Empty, PageHeader } from "@/components/ui";
@@ -22,11 +23,17 @@ export default async function StudentContentItemPage({ params }: PageProps<"/stu
         title={item.resource.title}
         subtitle={item.description ?? undefined}
         action={
-          item.resource.kind === "folder" && item.files.length > 0 ? (
-            <a href={`/folders/${item.resource.id}/zip`} className={buttonClass("secondary", "sm")}>
-              <Download className="size-3.5" /> Download all (ZIP)
-            </a>
-          ) : undefined
+          <>
+            {item.resource.kind === "folder" && item.files.length > 0 && (
+              <a href={`/folders/${item.resource.id}/zip`} className={buttonClass("secondary", "sm")}>
+                <Download className="size-3.5" /> Download all (ZIP)
+              </a>
+            )}
+            {/* 5.2: a private doubt to the course staff, linked to this page or folder. */}
+            <Link href={`/student/courses/${item.course.id}/doubts/new?item=${item.resource.id}`} className={buttonClass("secondary", "sm")}>
+              <MessageCircleQuestion className="size-3.5" aria-hidden /> Ask about this
+            </Link>
+          </>
         }
       />
       {item.resource.kind === "page" ? (

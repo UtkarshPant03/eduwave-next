@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { AlarmClock, ArrowRight, BookOpen, CheckCircle2, ClipboardList, Library, Megaphone, NotebookPen, Timer, Video } from "lucide-react";
+import { AlarmClock, ArrowRight, BookOpen, CheckCircle2, ClipboardList, Library, Megaphone, MessageCircleQuestion, NotebookPen, Timer, Video } from "lucide-react";
 import Link from "next/link";
 import { StudyTimer } from "@/components/client/study-timer";
 import { CourseCard } from "@/components/course-cover";
@@ -10,6 +10,7 @@ import { coverFor } from "@/lib/course-colors";
 import { calendarEvents } from "@/lib/data/activity";
 import { recentAnnouncements } from "@/lib/data/community";
 import { listStudentCourses } from "@/lib/data/courses";
+import { listStudentDoubts } from "@/lib/data/doubts";
 import { formatDateTime, formatRelative, requestTime } from "@/lib/format";
 import { greeting } from "@/lib/greeting";
 import { plainText } from "@/components/markdown";
@@ -23,10 +24,13 @@ export default async function StudentHome() {
   const courses = await listStudentCourses(user.id);
   const ids = courses.map((c) => c.id);
   const now = requestTime();
-  const [events, announcements] = await Promise.all([
+  const [events, announcements, doubts] = await Promise.all([
     calendarEvents(ids, new Date(now - 2 * 3_600_000), new Date(now + 14 * 86_400_000), user.id),
     recentAnnouncements(ids, 4),
+    // 5.2: the student's private doubts (shown when there are any).
+    listStudentDoubts(user.id),
   ]);
+  const unreadDoubts = doubts.filter((d) => d.unread).length;
   const due = events.filter((e) => e.kind !== "live" && !e.done);
   const nextLive = events.find((e) => e.kind === "live");
   const totalActs = courses.reduce((s, c) => s + c.activities, 0);
@@ -108,6 +112,27 @@ export default async function StudentHome() {
               </ul>
             )}
           </Card>
+          {doubts.length > 0 && (
+            <Card
+              title={unreadDoubts ? `Doubts (${unreadDoubts} with new replies)` : "Doubts"}
+              icon={<MessageCircleQuestion />}
+              action={<Link href="/student/doubts" className="text-sm text-accent hover:underline">All doubts</Link>}
+            >
+              <ul className="space-y-3">
+                {doubts.slice(0, 3).map((d) => (
+                  <li key={d.id}>
+                    <Link href={`/student/courses/${d.courseId}/doubts/${d.id}`} className="group block text-sm">
+                      <span className="flex items-center gap-2 text-xs text-muted">
+                        {d.courseCode} · {formatRelative(d.lastMessageAt, now)}
+                        {d.unread && <Badge tone="accent">New reply</Badge>}
+                      </span>
+                      <span className={`mt-0.5 block truncate group-hover:text-accent ${d.unread ? "font-semibold" : "font-medium"}`}>{d.subject}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card title="Study timer" icon={<Timer />}>
             <StudyTimer />
           </Card>

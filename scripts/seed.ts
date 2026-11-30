@@ -9,12 +9,14 @@
  *               sara.thomas@eduwave.edu (HS101)
  *   TA          karan.mehra@eduwave.edu (teaching assistant on CS201)
  *   (Meera Iyer is also HOD of Computer Science & Engineering; Sara Thomas coordinates HS101.)
+ *   Doubts (5.2): 24CS1001 and 24CS1002 each have a private CS201 doubt.
  *   Student     24CS1001 … 24CS1012   (or their emails)
  *
  * Sample passwords are deliberately simple; real accounts must pass the password policy.
  */
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
+import { deflateSync } from "node:zlib";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "../src/db";
 import { deploymentMode } from "../src/lib/env";
@@ -54,6 +56,49 @@ function tinyPdf(line: string) {
   pdf += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n ${NL}`).join("");
   pdf += `trailer${NL}<< /Size ${objs.length + 1} /Root 1 0 R >>${NL}startxref${NL}${xref}${NL}%%EOF${NL}`;
   return Buffer.from(pdf, "latin1");
+}
+/** CRC-32 (PNG chunk checksums). */
+function crc32(buf: Buffer) {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+/**
+ * A small PNG "screenshot" of a terminal with an error (sample data only): a light background,
+ * a dark terminal panel and red and grey "text" bars. No metadata chunks.
+ */
+function samplePng(width = 240, height = 140) {
+  const px = (x: number, y: number): [number, number, number] => {
+    const inPanel = x >= 12 && x < width - 12 && y >= 14 && y < height - 14;
+    if (!inPanel) return [241, 245, 249];
+    const line = Math.floor((y - 24) / 14);
+    const inLine = y >= 24 && (y - 24) % 14 < 6 && line < 6;
+    const lineEnd = [150, 110, 180, 90, 200, 130][line] ?? 0;
+    if (inLine && x >= 24 && x < 24 + lineEnd) return line === 3 ? [239, 68, 68] : [148, 163, 184];
+    return [30, 41, 59];
+  };
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 3 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < width; x++) raw.set(px(x, y), row + 1 + x * 3);
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8); // 8-bit RGB
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 const none2 = { selectedIndex: null, selectedIndexes: null, textAnswer: null, numberAnswer: null };
 
@@ -813,6 +858,58 @@ async function main() {
       { courseId: ds.id, userId: students[5].id, kind: "post_created" as const, createdAt: new Date(now - 2 * DAY) },
     ]);
 
+    // 5.2: two private CS201 doubts (SAMPLE content). One answered by the instructor with a code
+    // block and a linked assignment; one waiting for staff, with a screenshot and a TA reply. The
+    // database derives each status from who wrote last.
+    const t = (hours: number) => new Date(now - hours * 3_600_000);
+    const [loadDoubt, segfaultDoubt] = await tx
+      .insert(schema.doubtConversations)
+      .values([
+        { courseId: ds.id, studentId: students[0].id, subject: "Lab 5: do we have to resize the table?", createdAt: t(50), lastMessageAt: t(50) },
+        { courseId: ds.id, studentId: students[1].id, subject: "reverse() crashes on an empty list", createdAt: t(30), lastMessageAt: t(30) },
+      ])
+      .returning({ id: schema.doubtConversations.id });
+    const doubtMsg = (conversationId: string, authorId: string, body: string, createdAt: Date, item?: { id: string; kind: "assignment" }) =>
+      tx
+        .insert(schema.doubtMessages)
+        .values({ conversationId, courseId: ds.id, authorId, body, createdAt, itemId: item?.id ?? null, itemKind: item?.kind ?? null })
+        .returning({ id: schema.doubtMessages.id })
+        .then((r) => r[0]);
+    await doubtMsg(loadDoubt.id, students[0].id, "In Lab 5, do we have to resize the table when the load factor goes above 0.75, or is that optional? The brief only asks us to report it.", t(50), { id: a3.id, kind: "assignment" });
+    await doubtMsg(
+      loadDoubt.id,
+      meera.id,
+      [
+        "Resizing is optional for Lab 5, but report the load factor either way. If you do resize, a typical check after each insert looks like this:",
+        "",
+        "```cpp",
+        "if (static_cast<double>(size) / buckets > 0.75) {",
+        "  rehash(buckets * 2);  // move every entry into the bigger table",
+        "}",
+        "```",
+        "",
+        "Mention in your note whether you resized and why. (Sample reply.)",
+      ].join("\n"),
+      t(47),
+      { id: a3.id, kind: "assignment" },
+    );
+    const crash = await doubtMsg(segfaultDoubt.id, students[1].id, "My `reverse()` crashes when the list is empty. Screenshot of the terminal attached.", t(30));
+    const screenshot = samplePng();
+    await tx.insert(schema.doubtAttachments).values({ messageId: crash.id, conversationId: segfaultDoubt.id, uploaderId: students[1].id, name: "segfault.png", mimeType: "image/png", size: screenshot.length, data: screenshot, position: 0 });
+    await doubtMsg(segfaultDoubt.id, karan.id, "Check for `head == nullptr` before the loop: with an empty list, `head->next` is the crash. What does your loop condition look like?", t(26));
+    await doubtMsg(segfaultDoubt.id, students[1].id, "Thanks, the check fixed it. Should `reverse()` return the new head, or update `head` in place?", t(3));
+    // Read state: each author has read up to their own last message; nobody else has opened them.
+    await tx.insert(schema.doubtReads).values([
+      { conversationId: loadDoubt.id, userId: students[0].id, readAt: t(50) },
+      { conversationId: loadDoubt.id, userId: meera.id, readAt: t(47) },
+      { conversationId: segfaultDoubt.id, userId: students[1].id, readAt: t(3) },
+      { conversationId: segfaultDoubt.id, userId: karan.id, readAt: t(26) },
+    ]);
+    await tx.insert(schema.notifications).values([
+      { userId: students[0].id, title: "New reply in your CS201 doubt", link: `/student/courses/${ds.id}/doubts/${loadDoubt.id}`, createdAt: t(47) },
+      ...[meera.id, karan.id].map((userId) => ({ userId, title: "New message in a CS201 doubt", link: `/instructor/courses/${ds.id}/doubts/${segfaultDoubt.id}`, createdAt: t(3) })),
+    ]);
+
     // Some notifications for students.
     await tx.insert(schema.notifications).values(
       students.flatMap((s) => [
@@ -822,7 +919,7 @@ async function main() {
     );
   });
 
-  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade; Lab 1 with a 3-criterion rubric and 8 rubric-marked submissions; Lab 6 with the marking workflow and submissions in every state; a page, a folder with two files and a label; Quiz 4 with non-default review options; a quiz override and an assignment extension; course activity for the participation reports), live classes (one past CS201 class with sample participation for the session history), two CS201 course boards (one view-only, one collaborative linked to a live class) and discussions.");
+  console.log("Seeded: 1 admin, 3 instructors + 1 teaching assistant, 12 students in sections A/B, 4 courses with sections, materials, assignments, quizzes (CS201: question bank, a random-question quiz with 2 attempts, a quiz that opens later; Lab 2 takes 3 files, with a resubmitted version and a feedback file; sample weighted gradebook categories, one override, Lab 4 grades not released; a material greyed until Lab 4 is submitted, one hidden until a date, Quiz 1 complete at 60%, course completion criteria; \"Lab teams\" group set with a group assignment, one graded group submission and one individual grade; Lab 1 with a 3-criterion rubric and 8 rubric-marked submissions; Lab 6 with the marking workflow and submissions in every state; a page, a folder with two files and a label; Quiz 4 with non-default review options; a quiz override and an assignment extension; course activity for the participation reports), live classes (one past CS201 class with sample participation for the session history), two CS201 course boards (one view-only, one collaborative linked to a live class), two private CS201 doubts (one answered by the instructor, one waiting for staff with a screenshot and a TA reply) and discussions.");
 }
 
 main()

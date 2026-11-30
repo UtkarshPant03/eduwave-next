@@ -1,4 +1,4 @@
-import { Award, CalendarCheck, CheckCircle2, CircleDashed, ClipboardCheck, Info, LayoutList, Megaphone, MessagesSquare, UsersRound } from "lucide-react";
+import { Award, CalendarCheck, CheckCircle2, CircleDashed, ClipboardCheck, Info, LayoutList, Megaphone, MessageCircleQuestion, MessagesSquare, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { Tabs } from "@/components/client/tabs";
 import { CourseHero } from "@/components/course/course-hero";
@@ -7,13 +7,14 @@ import { StudentLiveParticipation } from "@/components/course/live-history";
 import { Discussions } from "@/components/course/discussions";
 import { CourseOutline } from "@/components/course/outline";
 import { Markdown, plainText } from "@/components/markdown";
-import { Badge, Card, Empty, Table } from "@/components/ui";
+import { Badge, buttonClass, Card, Empty, Table } from "@/components/ui";
 import { db } from "@/db";
 import { courseForStudent } from "@/lib/access";
 import { requireStudent } from "@/lib/auth/dal";
 import { recordActivity } from "@/lib/data/activity-log";
 import { recentAnnouncements } from "@/lib/data/community";
 import { courseOutline } from "@/lib/data/courses";
+import { listStudentDoubts } from "@/lib/data/doubts";
 import { studentCourseCompletion } from "@/lib/data/course-completion";
 import { gradebook } from "@/lib/data/gradebook";
 import { studentGroups } from "@/lib/data/groups";
@@ -28,7 +29,7 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
   // Participation reports (4.10): last course access.
   await recordActivity(user, course.id, "course_viewed");
   const now = requestTime();
-  const [outline, book, instructor, live, [announcement], completion, groups] = await Promise.all([
+  const [outline, book, instructor, live, [announcement], completion, groups, doubts] = await Promise.all([
     courseOutline(course.id, user.id),
     // Student view: unreleased items carry no value (see lib/data/gradebook.ts).
     gradebook(course.id, { audience: "student", studentId: user.id }),
@@ -38,7 +39,10 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
     studentCourseCompletion(course.id, user.id),
     // Own groups only, with fellow members' names (4.8).
     studentGroups(course.id, user.id),
+    // 5.2: the student's private doubts in this course (for the hero links).
+    listStudentDoubts(user.id, course.id),
   ]);
+  const unreadDoubts = doubts.filter((d) => d.unread).length;
   // Required activities the student can't see are never named (restrict access, 4.7).
   const visibleIds = new Set(outline.flatMap((s) => s.items.map((i) => i.id)));
   // Labels (4.10) are headings, not activities: they don't count towards progress.
@@ -51,7 +55,24 @@ export default async function StudentCoursePage({ params }: PageProps<"/student/
 
   return (
     <>
-      <CourseHero course={course} instructor={instructor?.name} progress={progress} breadcrumbs={[{ label: "My courses", href: "/student/courses" }, { label: course.code }]} />
+      <CourseHero
+        course={course}
+        instructor={instructor?.name}
+        progress={progress}
+        breadcrumbs={[{ label: "My courses", href: "/student/courses" }, { label: course.code }]}
+        actions={
+          <>
+            <Link href={`/student/courses/${course.id}/doubts/new`} className={buttonClass("secondary")}>
+              <MessageCircleQuestion className="size-4" aria-hidden /> Ask a doubt
+            </Link>
+            {doubts.length > 0 && (
+              <Link href={`/student/doubts?course=${course.id}`} className={buttonClass("ghost")}>
+                Your doubts ({doubts.length}){unreadDoubts > 0 && <Badge tone="accent">{unreadDoubts} new</Badge>}
+              </Link>
+            )}
+          </>
+        }
+      />
 
       <Tabs
         tabs={[
