@@ -1813,3 +1813,148 @@ export const liveParticipation = pgTable(
     check("live_participation_left_check", sql`(${t.leftAt} is null) = (${t.leftSource} is null) and (${t.leftAt} is null or ${t.leftAt} >= ${t.joinedAt})`),
   ],
 );
+
+/* ======================= course doubt chat (5.2) ======================= */
+/*
+ * Phase 4c (SPEC-10). A private conversation ("doubt") between ONE student and the staff of ONE
+ * course. Only that student and the course's staff may read it (checked on the server; admins get
+ * no access). Status is derived by a trigger from who wrote last; messages are never edited and
+ * can be deleted by their author for 5 minutes only, with an append-only history. Triggers in
+ * drizzle/0014_doubt_chat.sql. See docs/DATABASE.md ("Plan for 0014_doubt_chat").
+ */
+
+export const doubtStatusEnum = pgEnum("doubt_status", ["open", "answered", "resolved"]);
+export const doubtEventKindEnum = pgEnum("doubt_event_kind", ["resolved", "locked", "unlocked", "message_deleted"]);
+
+export const doubtConversations = pgTable(
+  "doubt_conversations",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    // RESTRICT: a conversation is never deleted as a side effect of deleting a course or a user.
+    courseId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => courses.id, { onDelete: "restrict" }),
+    studentId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    subject: text().notNull(),
+    // open = new or the student wrote last; answered = staff wrote last (both derived by a trigger).
+    status: doubtStatusEnum().notNull().default("open"),
+    createdAt: createdAt(),
+    lastMessageAt: ts().notNull().defaultNow(),
+    lastStudentMessageAt: ts(),
+    lastStaffMessageAt: ts(),
+    resolvedAt: ts(),
+    resolvedBy: uuid().references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    lockedAt: ts(),
+    lockedBy: uuid().references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    lockReason: text(),
+    // Who made the last manual change (resolve, lock, unlock): the actor of its history event.
+    changedBy: uuid().references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+  },
+  (t) => [
+    unique("doubt_conversations_id_course_unique").on(t.id, t.courseId),
+    index().on(t.courseId, t.lastMessageAt),
+    index().on(t.studentId, t.lastMessageAt),
+    check("doubt_conversations_subject_check", sql`char_length(${t.subject}) between 3 and 150`),
+    check("doubt_conversations_resolved_check", sql`(${t.status} = 'resolved') = (${t.resolvedAt} is not null) and (${t.resolvedAt} is null) = (${t.resolvedBy} is null)`),
+    check(
+      "doubt_conversations_lock_check",
+      sql`num_nonnulls(${t.lockedAt}, ${t.lockedBy}, ${t.lockReason}) in (0, 3) and (${t.lockReason} is null or char_length(${t.lockReason}) between 3 and 500)`,
+    ),
+  ],
+);
+
+export const doubtMessages = pgTable(
+  "doubt_messages",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    conversationId: uuid().notNull(),
+    // The conversation's course (composite FK): a message can't be filed under another course.
+    courseId: uuid().notNull(),
+    authorId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    // Safe Markdown (src/components/markdown.tsx). '' = attachments or an item link only, or deleted.
+    body: text().notNull().default(""),
+    // "Link a course item": an activity of the same course (checked by a trigger).
+    itemId: uuid(),
+    itemKind: activityKindEnum(),
+    createdAt: createdAt(),
+    // Set when the author deletes the message (within 5 minutes; text, item and attachments removed).
+    deletedAt: ts(),
+  },
+  (t) => [
+    foreignKey({ name: "doubt_messages_conversation_fk", columns: [t.conversationId, t.courseId], foreignColumns: [doubtConversations.id, doubtConversations.courseId] }).onDelete("restrict"),
+    unique("doubt_messages_id_conversation_unique").on(t.id, t.conversationId),
+    index().on(t.conversationId, t.createdAt),
+    index().on(t.authorId),
+    check("doubt_messages_body_check", sql`char_length(${t.body}) <= 4000`),
+    check("doubt_messages_item_check", sql`(${t.itemId} is null) = (${t.itemKind} is null)`),
+    check("doubt_messages_deleted_check", sql`${t.deletedAt} is null or (${t.body} = '' and ${t.itemId} is null)`),
+  ],
+);
+
+/** Images and PDFs attached to a message (stored privately, never in `files`: see the plan). */
+export const doubtAttachments = pgTable(
+  "doubt_attachments",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    messageId: uuid().notNull(),
+    conversationId: uuid().notNull(),
+    uploaderId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    name: text().notNull(),
+    mimeType: text().notNull(),
+    size: integer().notNull(),
+    data: bytea().notNull(),
+    // 0..2 and unique per message: at most 3 attachments per message.
+    position: integer().notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({ name: "doubt_attachments_message_fk", columns: [t.messageId, t.conversationId], foreignColumns: [doubtMessages.id, doubtMessages.conversationId] }).onDelete("restrict"),
+    unique("doubt_attachments_position_unique").on(t.messageId, t.position),
+    index().on(t.conversationId),
+    check("doubt_attachments_type_check", sql`${t.mimeType} in ('image/png', 'image/jpeg', 'image/webp', 'application/pdf')`),
+    check("doubt_attachments_size_check", sql`${t.size} between 1 and 8388608 and ${t.size} = octet_length(${t.data})`),
+    check("doubt_attachments_name_check", sql`char_length(${t.name}) between 1 and 120`),
+    check("doubt_attachments_position_check", sql`${t.position} between 0 and 2`),
+  ],
+);
+
+/** When each participant last read a conversation (unread badges). Not a record: CASCADE. */
+export const doubtReads = pgTable(
+  "doubt_reads",
+  {
+    conversationId: uuid()
+      .notNull()
+      .references(() => doubtConversations.id, { onDelete: "cascade" }),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    readAt: ts().notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.userId] }), index().on(t.userId)],
+);
+
+/** Append-only history: deleted messages, resolving, locking and unlocking (written by triggers). */
+export const doubtEvents = pgTable(
+  "doubt_events",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    conversationId: uuid()
+      .notNull()
+      .references(() => doubtConversations.id, { onDelete: "restrict" }),
+    messageId: uuid().references(() => doubtMessages.id, { onDelete: "restrict" }),
+    kind: doubtEventKindEnum().notNull(),
+    actorId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    // The lock reason (locked events).
+    note: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.conversationId, t.createdAt), index().on(t.messageId), check("doubt_events_message_check", sql`(${t.kind} = 'message_deleted') = (${t.messageId} is not null)`)],
+);

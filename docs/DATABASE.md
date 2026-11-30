@@ -25,9 +25,57 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 | `0011_resources_overrides.sql` | Pages, folders and labels as resource kinds, quiz review options, per-student/per-group quiz overrides and assignment extensions with append-only history, students' course activity events (Phase 4; plan below). |
 | `0012_live_attendance.sql` | Live classes on a self-hosted Jitsi: received server events (deduplicated, append-only), participation intervals per live class and user, the minimum used to propose attendance from a live class (Phase 4a; plan below). |
 | `0013_course_boards.sql` | Course whiteboards: a board can belong to a course (view-only or collaborative for students), and a live class can link one of its course's boards (Phase 4b; plan below). |
+| `0014_doubt_chat.sql` | Course doubt chat: private conversations between a student and a course's staff, messages with attachments and course item links, read state, append-only history of deletions, resolving and locking (Phase 4c; plan below). |
 
 ```bash
 npm run db:migrate        # applies pending migrations; running it again is a no-op
+```
+
+### Plan for `0014_doubt_chat` (Phase 4c, written before the change)
+
+**Status.** Implemented in 5.2.0 (in QA). Verified on PGlite as a fresh install (migrate + seed, `drizzle-kit generate` reports no pending change) and by a scripted check of the rules below on the seeded data (34 cases: a doubt by a non-enrolled student, one starting resolved, a short subject, changing the student or subject, messages by another student, another course's staff or an admin, a message filed under another course, an item of another course, a 4,001-character body, editing a message, deleting one after 5 minutes, hard-deleting a message, conversation or live attachment, editing an attachment, a wrong attachment type, another uploader, a 4th attachment, a size that doesn't match the data, editing history, locking by a student or without a reason, resolving by another student or another course's staff, a message into or resolving of a locked doubt, deleting the course: all refused; a staff reply makes it answered, resolving then a message reopens it, lock and unlock are written to the history, a fresh message deleted within 5 minutes is emptied with its attachments removed and an event written, and a maintenance-transaction purge works). **Not yet verified as an upgrade of a seeded 0013 database, and not on PostgreSQL** (QA).
+
+**Design choices.**
+- **A doubt is a private conversation between one student and the staff of one course.** It has a short subject, belongs to one course and one student, and a student may open several per course (one per doubt). All course staff (coordinators, instructors, teaching assistants) share one inbox per course; every message records its author, so each reply shows who wrote it.
+- **Nobody else can read it.** Not other students, not staff of other courses, not department managers and not administrators. This is enforced on the server (pages, Server Actions, the attachment route, the polling endpoints, notifications); the database stores no access list because course staff and enrolments already say who belongs to a course.
+- **Status is derived by the database.** `open` = new, or the student wrote last; `answered` = staff wrote last; `resolved` = marked by the student or staff (who and when are stored). A new message reopens a resolved doubt. The database recomputes `open`/`answered` from the last student and staff message times on every change, so the status can never disagree with the messages.
+- **Locking.** Staff can lock a doubt with a reason; a locked doubt accepts no message and no status change until it is unlocked.
+- **Messages are kept** (they may matter academically). The author can delete their own message within 5 minutes of sending it: its text, item link and attachments are removed, the row stays as "Message deleted", and the deletion is written to an append-only history (`doubt_events`). Messages are never edited.
+- **Attachments live in their own table** (`doubt_attachments`), not in `files`: the general file route (`/files/...`) lets members of a course read course files and lets administrators read all of them, which would break the privacy rule. Attachments are served only by `/doubts/attachments/...`, which checks the conversation.
+- **A course item link** stores the item's id and kind; the database checks it is an item of the same course (reusing `eduwave_activity_kind()` from 0008). The title is looked up when the message is shown, so an item that is later hidden from the student is shown as "An item that isn't available" and is never named.
+- **Unread state** is a per-user read time per conversation (`doubt_reads`): a student has unread staff messages, a staff member has unread student messages.
+- **Retention is open decision D7.** Nothing is purged. Every history table accepts deletes only inside a maintenance transaction (`eduwave.allow_history_maintenance`, as for the audit log), so a purge job is a few SQL statements (see *Retention*).
+
+**Change.** Additive. Five new tables, two new enums, helper functions and triggers. No existing table or row changes.
+
+| Object | Change |
+|---|---|
+| `doubt_status` (new enum) | `open`, `answered`, `resolved` |
+| `doubt_event_kind` (new enum) | `resolved`, `locked`, `unlocked`, `message_deleted` |
+| `doubt_conversations` (new) | `course_id` (FK courses, RESTRICT), `student_id` (FK users, RESTRICT), `subject` (3–150 characters), `status`, `created_at`, `last_message_at`, `last_student_message_at`, `last_staff_message_at`, `resolved_at`/`resolved_by`, `locked_at`/`locked_by`/`lock_reason`, `changed_by` (who made the last manual change); UNIQUE `(id, course_id)`; indexes `(course_id, last_message_at)`, `(student_id, last_message_at)` |
+| `doubt_messages` (new) | `conversation_id` + `course_id` (composite FK to the conversation, RESTRICT), `author_id` (FK users, RESTRICT), `body` (≤ 4,000 characters), `item_id` + `item_kind` (`activity_kind`, both or neither), `created_at`, `deleted_at`; UNIQUE `(id, conversation_id)`; a deleted message has no text and no item |
+| `doubt_attachments` (new) | `message_id` + `conversation_id` (composite FK to the message, RESTRICT), `uploader_id` (FK users, RESTRICT), `name`, `mime_type` (PNG, JPEG, WebP or PDF only), `size` (1 byte–8 MB, equal to the stored data), `data` bytea, `position` 0–2 (UNIQUE per message: at most 3 per message) |
+| `doubt_reads` (new) | `(conversation_id, user_id)` PK, `read_at` (CASCADE: read state is not a record) |
+| `doubt_events` (new) | `conversation_id` (FK, RESTRICT), `message_id` (only for `message_deleted`), `kind`, `actor_id` (FK users, RESTRICT), `note` (the lock reason), `created_at`; append-only |
+
+**Rules enforced by the database:**
+- A doubt is started by a student enrolled in the course, and starts open, unlocked and without messages; its course, student, subject and start time never change (trigger `doubt_conversations_rules`).
+- Messages belong to their conversation's course and attachments to their message's conversation (composite FKs); at most 3 attachments per message, only images (PNG, JPEG, WebP) and PDFs up to 8 MB (UNIQUE position 0–2, CHECKs).
+- A message is written by the conversation's student (still enrolled) or by a member of the course's staff, never into a locked conversation; a linked item is an item of the same course of the stated kind (trigger `doubt_messages_rules`). An attachment is uploaded by its message's author, to a message that isn't deleted.
+- Messages are never edited. The only change allowed is the author's deletion within 5 minutes of sending, which empties the text and item, removes the attachments and writes a `message_deleted` event (triggers). Messages, attachments of live messages, conversations and events can't be deleted except in a maintenance transaction.
+- Status `open`/`answered` always follows the last student and staff message; a new message reopens a resolved doubt; resolving names the student or a staff member; locking needs a reason and a staff member; a locked doubt is read-only; resolving, locking and unlocking are written to `doubt_events` (trigger).
+- Deleting a course or a user never deletes conversations (RESTRICT; accounts are deactivated, never deleted).
+
+**Not enforced by the database (server):** who may read a conversation (the student and the course's staff with `chat.reply`; never administrators), rate limits (20 messages per minute and 10 new doubts per hour per user), the file checks of `src/lib/uploads.ts` (magic bytes) and the removal of image metadata, that a linked item is visible to the student (restrict access, 4.7), notification batching, and that attachments are added in the same transaction as their message.
+
+**Rollback.** Discards every doubt conversation, message and attachment (take a backup first). Nothing else changes.
+
+```sql
+DROP TABLE doubt_events, doubt_reads, doubt_attachments, doubt_messages, doubt_conversations;
+DROP FUNCTION eduwave_doubt_conversation_rules(), eduwave_doubt_message_rules(), eduwave_doubt_message_after(),
+  eduwave_doubt_attachment_rules(), eduwave_is_course_staff(uuid, uuid);
+DROP TYPE doubt_event_kind, doubt_status;
+-- then remove 0014 from drizzle.__drizzle_migrations and drizzle/meta/_journal.json
 ```
 
 ### Plan for `0013_course_boards` (Phase 4b, written before the change)
@@ -642,6 +690,7 @@ These hold even if application code has a bug, or someone edits the database by 
 | Activity events can't be edited (deleting old ones for retention is allowed) (4.10) | Append-only trigger on UPDATE |
 | Marking workflow: a new submission starts not marked; states change only with the workflow on and name who made the change; ready/released need a grade; released only from ready and final; every change is written to an append-only history; the workflow can't be switched off while a graded submission is unreleased (4.9) | Triggers on `submissions` → `marking_events`; append-only trigger; trigger on `assignments` |
 | A course board has a student access mode and isn't also shared; a board never moves to or from a course; a course board is created by the course's staff; a live class links only a board of its own course (5.1) | CHECK on `boards`; triggers on `boards` and `live_sessions` |
+| Doubt chat (5.2): a doubt is started by an enrolled student and its course, student and subject never change; messages belong to their conversation's course and attachments to their message; authors are the student (still enrolled) or the course's staff; a locked doubt is read-only; open/answered follow who wrote last; linked items belong to the course; at most 3 image/PDF attachments up to 8 MB; messages never edited, only emptied by their author within 5 minutes; deletions, resolving, locking and unlocking go to an append-only history; nothing is deleted except in maintenance; courses and users with doubts can't be deleted | Composite FKs, CHECKs, UNIQUE (message, position 0–2), triggers on `doubt_conversations`, `doubt_messages`, `doubt_attachments`; append-only trigger on `doubt_events`; `ON DELETE RESTRICT` |
 
 ## Transactions and locking
 
@@ -700,4 +749,14 @@ Any failure, including a silent early exit, gives exit code 1, so a scheduler ca
   ```
 - **Users are never deleted, only deactivated.** Their academic records reference them with `RESTRICT`.
 - `override_events`: kept permanently and append-only (same maintenance switch as the audit log).
+- **Doubt chat (5.2):** conversations, messages, attachments and their history are kept; there is no automatic purge (open decision D7). A message can be removed by its author only within 5 minutes (emptied, the row and a `message_deleted` event stay). A purge, once a retention period is decided, deletes children first inside the maintenance switch, for example everything last active more than N years ago:
+  ```sql
+  BEGIN; SET LOCAL eduwave.allow_history_maintenance = 'on';
+  CREATE TEMP TABLE old_doubts ON COMMIT DROP AS SELECT id FROM doubt_conversations WHERE last_message_at < now() - interval '4 years';
+  DELETE FROM doubt_attachments WHERE conversation_id IN (SELECT id FROM old_doubts);
+  DELETE FROM doubt_events WHERE conversation_id IN (SELECT id FROM old_doubts);
+  DELETE FROM doubt_messages WHERE conversation_id IN (SELECT id FROM old_doubts);
+  DELETE FROM doubt_conversations WHERE id IN (SELECT id FROM old_doubts);  -- doubt_reads go with them (CASCADE)
+  COMMIT;
+  ```
 - `activity_events` (4.10, participation reports): never edited, but may be deleted. How long to keep them is open decision D7; nothing is purged automatically. `npm run db:purge-activity -- <days>` (or `ACTIVITY_RETENTION_DAYS`) deletes events older than that, for example from a scheduled job.
