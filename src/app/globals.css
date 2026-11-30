@@ -23,6 +23,7 @@
   --accent-2: var(--accent);
   --accent-foreground: #ffffff;
   --danger: #a63d3d;
+  --danger-foreground: #ffffff; /* text on a solid danger fill (badges) */
   --success: #1f6b49;
   --warning: #8a5a12;
   --ring: rgb(49 92 125 / 0.35);
@@ -50,6 +51,7 @@
     --accent-2: var(--accent);
     --accent-foreground: #0f1720;
     --danger: #f19b9b;
+    --danger-foreground: #0f1720;
     --success: #7fcfa5;
     --warning: #e8b25c;
     --ring: rgb(141 187 219 / 0.4);
@@ -76,6 +78,7 @@
   --accent-2: var(--accent);
   --accent-foreground: #0f1720;
   --danger: #f19b9b;
+  --danger-foreground: #0f1720;
   --success: #7fcfa5;
   --warning: #e8b25c;
   --ring: rgb(141 187 219 / 0.4);
@@ -100,6 +103,7 @@
   --color-accent-2: var(--accent-2);
   --color-accent-foreground: var(--accent-foreground);
   --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-series-1: var(--series-1);

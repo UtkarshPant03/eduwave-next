@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Keyboard, Maximize2, Minimize2 } from "lucide-react";
+import { unstable_rethrow } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { saveAnswer, submitAttempt, type SaveAnswerResult } from "@/app/actions/student";
@@ -30,10 +31,23 @@ type Payload = Parameters<typeof saveAnswer>[0];
  *  - synced: nothing left to send (the newest change is saved, or was a number the runner refused)
  *  - pending: changed, not sent yet (typing pause)
  *  - saving: the newest change is on its way
- *  - failed: the newest change didn't reach the server; it stays queued and is retried
+ *  - failed: the newest change's last try didn't go through; it stays queued
+ * `unsaved` is sticky: set when a try of the newest change fails and kept while it is retried
+ * (status "saving" again), so the warnings, the "!" mark and the answered count don't flicker
+ * and the alert isn't re-announced on every retry. Only a successful save of the newest change
+ * (or a change that leaves nothing to send) clears it.
+ *  - offline: no reply (network); retried on the next change, when the browser comes back
+ *    online, every few seconds and before submitting
+ *  - refused: the server answered and refused it; retrying the same payload can't help, so it
+ *    is sent again only with the student's next change to that question
+ *
+ * One request per question at a time: a change made while that question's save is on its way
+ * waits for the reply and is sent right after it, so the server always ends up holding the
+ * newest change, whatever order the network or Next.js delivers requests in.
  */
 type Sync = {
   status: "synced" | "pending" | "saving" | "failed";
+  unsaved?: "offline" | "refused";
   /** The answer the server confirmed (undefined: none), in the inputs' shape. */
   confirmed: Draft | undefined;
   /** Bumped on every change. A reply only moves `confirmed` forward, never back to an older change. */
@@ -45,7 +59,16 @@ type Sync = {
 };
 
 const isChoice = (t: QuestionType) => t === "single" || t === "true_false";
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(ms, 0)));
+
+/** Waits for `p` or `ms`, whichever comes first, and clears the timer either way. */
+async function within(p: Promise<unknown>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([p, new Promise<void>((resolve) => (timer = setTimeout(resolve, Math.max(ms, 0))))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function initialDraft(q: RunnerQuestion): Draft | undefined {
   const r = q.response;
@@ -88,9 +111,12 @@ function describe(q: RunnerQuestion, d: Draft | undefined): string | null {
  * the device clock cannot buy extra time. Option indexes are display positions; the
  * server maps them back to the original options using this attempt's stored layout.
  *
- * Saving: every change is saved per question (typed answers after a short pause). A save
- * that fails stays queued and is retried on the next change, when the browser comes back
- * online, every few seconds, and before submitting. Progress counts only answers the server
+ * Saving: every change is saved per question (typed answers after a short pause, or at once
+ * when the field is left or the runner unmounts). A save that gets no reply stays queued and
+ * is retried on the next change, when the browser comes back online, every few seconds, and
+ * before submitting; one the server refuses waits for the student's next change to that
+ * question. Until a save of the newest change succeeds the question stays marked unsaved
+ * (retries don't clear the mark). Progress counts only answers the server
  * confirmed. Finish/Submit first waits for saves on their way and retries failed ones; if an
  * answer still isn't saved, it names each one and the value that will be graded instead.
  */
@@ -103,8 +129,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
   // Mirrors for async code (Submit reads them after awaiting the saves).
   const syncRef = useRef(syncs);
   const draftsRef = useRef(drafts);
-  // Requests on their way, and a "Saved" line only after a save succeeded (cleared by a refused number).
-  const [busy, setBusy] = useState(0);
+  // A "Saved" line only after a save succeeded (cleared by a refused number).
   const [lastOk, setLastOk] = useState(false);
   // Per question: the runner refused the box's text after the student paused or left it.
   const [refused, setRefused] = useState<Record<string, boolean>>({});
@@ -116,16 +141,27 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
   const lockedRef = useRef(false);
   const warned = useRef(false);
   const inflight = useRef(new Set<Promise<void>>());
+  // Questions with a request on its way (at most one each; see Sync).
+  const flying = useRef(new Set<string>());
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  // Per question: a change waiting for the typing pause. Run early before submitting.
+  // Per question: a change waiting for the typing pause. Run early before submitting or leaving.
   const commits = useRef<Record<string, () => void>>({});
+  // False while unmounted or hidden (React Activity cleans effects up when a page is navigated away from).
+  const mounted = useRef(false);
 
   useEffect(() => {
     draftsRef.current = drafts;
   }, [drafts]);
   useEffect(() => {
+    mounted.current = true;
     const t = timers.current;
-    return () => Object.values(t).forEach(clearTimeout);
+    const c = commits.current;
+    return () => {
+      mounted.current = false;
+      // Leaving within the typing pause (browser Back, Alt+Left) sends the change instead of dropping it.
+      for (const run of Object.values(c)) run();
+      Object.values(t).forEach(clearTimeout);
+    };
   }, []);
 
   const patch = useCallback((id: string, fn: (s: Sync) => Sync) => {
@@ -134,12 +170,13 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
     setSyncs(next);
   }, []);
 
-  /** Sends question `id`'s newest change, unless it is already on its way. */
+  /** Sends question `id`'s newest change, unless it is synced or a request for the question is already on its way (then it is sent when that reply arrives). */
   const send = useCallback(
-    (id: string) => {
+    function sendNow(id: string) {
       const s = syncRef.current[id];
-      if (!s?.payload || s.status === "saving" || s.status === "synced") return;
+      if (!s?.payload || s.status === "saving" || s.status === "synced" || flying.current.has(id)) return;
       const { seq, payload, draft } = s;
+      flying.current.add(id);
       patch(id, (x) => ({ ...x, status: "saving" }));
       const p = (async () => {
         let result: SaveAnswerResult | null = null;
@@ -152,24 +189,26 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
         patch(id, (x) => {
           let y = x;
           if (ok && seq >= x.okSeq) y = { ...y, okSeq: seq, confirmed: draft };
-          if (seq === x.seq && x.status === "saving") y = ok ? { ...y, status: "synced", payload: undefined, draft: undefined } : { ...y, status: "failed" };
+          if (seq === x.seq && x.status === "saving")
+            y = ok ? { ...y, status: "synced", unsaved: undefined, payload: undefined, draft: undefined } : { ...y, status: "failed", unsaved: result ? "refused" : "offline" };
           return y;
         });
+        flying.current.delete(id);
         if (ok) setLastOk(true);
         if (result && !result.ok && result.reason === "closed") setClosed(true);
+        // A newer change made meanwhile waited for this reply: send it now (inside this promise,
+        // so a flush waiting on it also waits for the follow-up).
+        if (syncRef.current[id]?.status === "pending") sendNow(id);
       })();
       inflight.current.add(p);
-      setBusy((n) => n + 1);
-      void p.finally(() => {
-        inflight.current.delete(p);
-        setBusy((n) => n - 1);
-      });
+      void p.finally(() => inflight.current.delete(p));
     },
     [patch],
   );
 
+  /** Retries saves that got no reply (refused ones go again only with the next change to that question). */
   const retryFailed = useCallback(() => {
-    for (const [id, s] of Object.entries(syncRef.current)) if (s.status === "failed") send(id);
+    for (const [id, s] of Object.entries(syncRef.current)) if (s.status === "failed" && s.unsaved !== "refused") send(id);
   }, [send]);
 
   /** Sends every change still waiting for its typing pause, optionally retries failed saves, and waits (up to capMs) for all saves on their way. */
@@ -179,20 +218,33 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
       if (retry) retryFailed();
       const until = Date.now() + capMs;
       while (inflight.current.size > 0 && Date.now() < until) {
-        await Promise.race([Promise.allSettled([...inflight.current]), wait(until - Date.now())]);
+        await within(Promise.allSettled([...inflight.current]), until - Date.now());
       }
     },
     [retryFailed],
   );
 
-  /** Submits for real. Used by the timer and when the attempt has closed, so it never asks anything. */
+  /**
+   * Submits for real. Used by the timer and when the attempt has closed, so it never asks anything.
+   * Saves are given up to 4 s; Next.js runs Server Actions one at a time, so a save that hangs
+   * still delays the submit until it returns (the server's deadline decides what counts).
+   * If the submit request itself fails (offline), the runner stays usable and says so; an
+   * automatic submit is tried again every 5 s.
+   */
   const submit = useCallback(
-    (retry = true) => {
+    function submitNow(retry = true, auto = true) {
       if (submittedRef.current) return;
       submittedRef.current = true;
       startSubmit(async () => {
         await flush(4000, retry);
-        await submitAttempt(quizId);
+        try {
+          await submitAttempt(quizId);
+        } catch (err) {
+          unstable_rethrow(err);
+          submittedRef.current = false;
+          toast.error(auto ? "Couldn't submit: no connection. Trying again…" : "Couldn't submit: check your connection and press Submit again. Your answers stay on this page.", { id: "submit-failed" });
+          if (auto) setTimeout(() => mounted.current && submitNow(true, true), 5000);
+        }
       });
     },
     [flush, quizId],
@@ -207,8 +259,8 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
     }
   }, [remaining, closed, submit]);
 
-  // A failed save is retried when the browser comes back online and every few seconds.
-  const anyFailed = Object.values(syncs).some((s) => s.status === "failed");
+  // A save that got no reply is retried when the browser comes back online and every few seconds.
+  const anyFailed = Object.values(syncs).some((s) => s.unsaved === "offline");
   useEffect(() => {
     if (!anyFailed) return;
     window.addEventListener("online", retryFailed);
@@ -232,7 +284,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
         clearTimeout(timers.current[id]);
         delete commits.current[id];
         const made = make();
-        patch(id, (x) => (made ? { ...x, payload: made.payload, draft: made.draft } : { ...x, status: "synced" }));
+        patch(id, (x) => (made ? { ...x, payload: made.payload, draft: made.draft } : { ...x, status: "synced", unsaved: undefined }));
         if (made) send(id);
         retryFailed();
       };
@@ -295,17 +347,29 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
     return () => window.removeEventListener("keydown", onKey);
   }, [q, questions.length, choose]);
 
-  // Counted as answered only when the server confirmed an answer AND the newest change didn't fail or get refused.
-  const done = (qq: RunnerQuestion) => answered(qq, syncs[qq.id].confirmed) && syncs[qq.id].status !== "failed" && !unreadable(qq, drafts[qq.id]);
+  // Counted as answered only when the server confirmed an answer AND the newest change isn't
+  // unsaved (failed, also while it is being retried) or refused by the runner.
+  const done = (qq: RunnerQuestion) => answered(qq, syncs[qq.id].confirmed) && !syncs[qq.id].unsaved && !unreadable(qq, drafts[qq.id]);
   const answeredCount = questions.filter(done).length;
-  const failedNums = questions.flatMap((qq, i) => (syncs[qq.id].status === "failed" ? [i + 1] : []));
+  const numsWhere = (pred: (s: Sync) => boolean) => questions.flatMap((qq, i) => (pred(syncs[qq.id]) ? [i + 1] : []));
+  const failedNums = numsWhere((s) => Boolean(s.unsaved));
+  const offlineNums = numsWhere((s) => s.unsaved === "offline");
+  const refusedNums = numsWhere((s) => s.unsaved === "refused");
+  const listNums = (nums: number[]) => `${nums.length === 1 ? "question" : "questions"} ${nums.join(", ")}`;
+  // Stays mounted with changing text, so it is announced when the set of unsaved questions changes, not on every retry.
+  const alertText = [
+    offlineNums.length ? `Couldn't save ${listNums(offlineNums)}. Check your connection; it will be tried again.` : "",
+    refusedNums.length ? `Couldn't save ${listNums(refusedNums)}: the server didn't accept the answer. Change it to try again.` : "",
+  ].filter(Boolean).join(" ");
   const pct = remaining / totalMs;
   const timeTone = pct < 0.1 ? "text-danger" : pct < 0.25 ? "text-warning" : "";
   const firstUnanswered = questions.findIndex((qq) => !done(qq));
   const draft = drafts[q.id];
   const showRefused = Boolean(refused[q.id]) && unreadable(q, draft);
   const keptNumber = describe(q, syncs[q.id].confirmed);
-  const failedHere = syncs[q.id].status === "failed";
+  const unsavedHere = syncs[q.id].unsaved;
+  const saveNoteId = `save-note-${q.id}`;
+  const describedBy = (...ids: (string | false)[]) => ids.filter(Boolean).join(" ") || undefined;
 
   async function trySubmit() {
     if (submittedRef.current || lockedRef.current) return;
@@ -317,6 +381,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
     lockedRef.current = false;
     setChecking(false);
     if (submittedRef.current) return; // the timer or a closed attempt submitted meanwhile
+    if (!mounted.current) return; // the student left the quiz meanwhile: no dialog over another page
 
     const now = syncRef.current;
     const ds = draftsRef.current;
@@ -326,24 +391,31 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
       const instead = kept != null ? `Your last saved answer, ${kept}, will be graded instead.` : "It will be submitted with no answer.";
       if (unreadable(qq, ds[qq.id]))
         return [`Question ${i + 1}: "${(ds[qq.id]?.text ?? "").trim()}" isn't a number we can read (use a dot for decimals, e.g. 3.5). ${instead}`];
-      if (s.status === "failed") return [`Question ${i + 1}: your newest answer couldn't be saved (check your connection). ${instead}`];
+      if (s.unsaved === "refused") return [`Question ${i + 1}: the server didn't accept your newest answer. ${instead}`];
+      if (s.unsaved) return [`Question ${i + 1}: your newest answer couldn't be saved (check your connection). ${instead}`];
       if (s.status !== "synced")
         return [`Question ${i + 1}: your newest answer is still on its way to the server. If it arrives in time it is graded; otherwise ${kept != null ? `${kept} is graded` : "this question has no answer"}.`];
       return [];
     });
     const unanswered = questions.filter((qq, i) => !answered(qq, now[qq.id].confirmed) && !notes.some((n) => n.startsWith(`Question ${i + 1}:`))).length;
-    if (notes.length === 0 && unanswered === 0) return submit(false);
-    const anyUnsaved = questions.some((qq) => now[qq.id].status !== "synced");
+    if (notes.length === 0 && unanswered === 0) return submit(false, false);
+    // Saves that Cancel can try again (a refused one goes again only with a new change).
+    const anyUnsaved = questions.some((qq) => now[qq.id].status !== "synced" && now[qq.id].unsaved !== "refused");
     const lines = [
       ...notes,
       ...(unanswered > 0 ? [`${unanswered} ${notes.length ? "other " : ""}question(s) unanswered.`] : []),
       anyUnsaved ? "Submit anyway? OK submits now. Cancel goes back and tries saving again." : "Submit anyway?",
     ];
-    if (confirm(lines.join("\n\n"))) submit(false);
+    if (confirm(lines.join("\n\n"))) submit(false, false);
     else if (anyUnsaved) retryFailed(); // "Try again"
   }
 
-  const statusText = busy > 0 ? "Saving…" : failedNums.length === 0 && lastOk ? "Saved" : "";
+  // "Saving…" only for first tries: retries of an unsaved answer don't flip the line (the alert covers them).
+  const savingNow = questions.some((qq) => {
+    const s = syncs[qq.id];
+    return !s.unsaved && (s.status === "saving" || (s.status === "pending" && Boolean(s.payload)));
+  });
+  const statusText = savingNow ? "Saving…" : failedNums.length === 0 && lastOk ? "Saved" : "";
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_17rem] [&>*]:min-w-0">
@@ -357,7 +429,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
         </div>
         <h2 key={q.id} className="mt-3 text-lg font-medium leading-snug">{q.prompt}</h2>
         {q.type === "multiple" && <p className="mt-1 text-sm text-muted">Select all that apply. All-or-nothing: you get the points only if you pick exactly the correct options.</p>}
-        <fieldset className="mt-5 grid gap-2" disabled={submitting || checking}>
+        <fieldset className="mt-5 grid gap-2" disabled={submitting || checking} aria-describedby={describedBy(Boolean(unsavedHere) && saveNoteId)}>
           <legend className="sr-only">{q.options.length ? "Options" : "Your answer"}</legend>
           {q.options.map((opt, k) => {
             const isPicked = q.type === "multiple" ? (draft?.indexes ?? []).includes(k) : draft?.index === k;
@@ -368,7 +440,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
                   isPicked ? "border-accent bg-accent/10 shadow-sm" : "border-border hover:border-muted hover:bg-surface-2"
                 }`}
               >
-                <input type={q.type === "multiple" ? "checkbox" : "radio"} name={`q-${q.id}`} checked={isPicked} onChange={() => choose(q, k)} className="sr-only" />
+                <input type={q.type === "multiple" ? "checkbox" : "radio"} name={`q-${q.id}`} checked={isPicked} onChange={() => choose(q, k)} aria-describedby={describedBy(Boolean(unsavedHere) && saveNoteId)} className="sr-only" />
                 <span aria-hidden className={`grid size-7 shrink-0 place-items-center ${q.type === "multiple" ? "rounded-md" : "rounded-lg"} border text-xs font-semibold ${isPicked ? "bg-brand border-transparent text-white" : "border-border text-muted"}`}>
                   {k + 1}
                 </span>
@@ -388,7 +460,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
                   autoComplete="off"
                   spellCheck={false}
                   aria-invalid={showRefused || undefined}
-                  aria-describedby={q.type === "numerical" ? `num-note-${q.id}` : undefined}
+                  aria-describedby={describedBy(q.type === "numerical" && `num-note-${q.id}`, Boolean(unsavedHere) && saveNoteId)}
                   onChange={(e) => type(q, e.target.value)}
                   onBlur={(e) => type(q, e.target.value, true)}
                 />
@@ -407,26 +479,24 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
             </div>
           )}
         </fieldset>
-        {failedHere && (
-          <p className="mt-3 text-sm text-danger">
-            Couldn&apos;t save your newest answer to this question yet; it will be tried again.{" "}
+        {unsavedHere && (
+          <p id={saveNoteId} className="mt-3 text-sm text-danger">
+            {unsavedHere === "refused"
+              ? "The server didn't accept your newest answer to this question; change it to try again. "
+              : "Couldn't save your newest answer to this question yet; it will be tried again. "}
             {keptNumber != null ? `Until it goes through, the answer that counts is ${keptNumber}.` : "Until it goes through, this question has no answer on the server."}
           </p>
         )}
         <div className="mt-6 flex items-center justify-between gap-3">
           <Button variant="secondary" onClick={() => setIndex((i) => i - 1)} disabled={index === 0}><ChevronLeft className="size-4" /> Previous</Button>
           <div className="min-w-0 flex-1 text-center text-xs">
-            {failedNums.length > 0 && (
-              <p role="alert" className="text-danger">
-                Couldn&apos;t save {failedNums.length === 1 ? "question" : "questions"} {failedNums.join(", ")}. Check your connection; it will be tried again.
-              </p>
-            )}
+            <p role="alert" className="text-danger">{alertText}</p>
             <p role="status" className="text-muted">{statusText}</p>
           </div>
           {index < questions.length - 1 ? (
             <Button variant="secondary" onClick={() => setIndex((i) => i + 1)}>Next <ChevronRight className="size-4" /></Button>
           ) : (
-            <Button onClick={trySubmit} disabled={submitting || checking}>Finish</Button>
+            <Button onClick={trySubmit} disabled={submitting} aria-disabled={checking || undefined} className={checking ? "cursor-wait opacity-60" : undefined}>Finish</Button>
           )}
         </div>
       </Card>
@@ -442,7 +512,7 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
             {questions.map((qq, i) => {
               const isDone = done(qq);
               const bad = unreadable(qq, drafts[qq.id]);
-              const failed = syncs[qq.id].status === "failed";
+              const failed = Boolean(syncs[qq.id].unsaved);
               const warn = bad || failed;
               return (
                 <button
@@ -462,7 +532,10 @@ export function QuizRunner({ quizId, questions, endsAtMs, serverNowMs, totalMs }
           {firstUnanswered >= 0 && (
             <button onClick={() => setIndex(firstUnanswered)} className="mt-3 text-xs text-accent hover:underline">Jump to first unanswered →</button>
           )}
-          <Button className="mt-4 w-full" disabled={submitting || checking} onClick={trySubmit}>{submitting || checking ? "Submitting…" : "Submit"}</Button>
+          {/* While answers are checked the button stays focusable (aria-disabled), so focus returns to it after the confirm. */}
+          <Button className={`mt-4 w-full ${checking ? "cursor-wait opacity-60" : ""}`} disabled={submitting} aria-disabled={checking || undefined} onClick={trySubmit}>
+            {submitting ? "Submitting…" : checking ? "Checking answers…" : "Submit"}
+          </Button>
         </Card>
         <FocusToggle />
       </aside>

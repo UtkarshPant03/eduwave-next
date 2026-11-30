@@ -74,6 +74,9 @@ export function NotificationBell() {
     };
   }, [open]);
 
+  // What the badge shows; capped so it fits the icon.
+  const badge = data.unread > 9 ? "9+" : data.unread > 0 ? String(data.unread) : "";
+
   async function readAll() {
     setData((d) => ({ unread: 0, items: d.items.map((i) => ({ ...i, readAt: i.readAt ?? new Date().toISOString() })) }));
     await markAllNotificationsRead();
@@ -87,20 +90,24 @@ export function NotificationBell() {
           setOpen((o) => !o);
         }}
         className="relative grid size-9 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
-        aria-label={`Notifications${data.unread ? `, ${data.unread} unread` : ""}`}
+        // The name contains the badge's visible text ("9+" too), so speech-input users can say
+        // what they see (WCAG 2.5.3); the open panel's header gives the exact count.
+        aria-label={`Notifications${badge ? `, ${badge} unread` : ""}`}
         aria-expanded={open}
       >
         <Bell className="size-4" />
         {data.unread > 0 && (
-          <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white animate-pop">
-            {data.unread > 9 ? "9+" : data.unread}
+          <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-danger-foreground animate-pop">
+            {badge}
           </span>
         )}
       </button>
       {open && (
         <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] animate-pop rounded-xl border border-border bg-surface shadow-lg">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <p className="text-sm font-semibold">Notifications</p>
+            <p className="text-sm font-semibold">
+              Notifications{data.unread > 0 && <span className="font-normal text-muted"> · {data.unread} unread</span>}
+            </p>
             {data.unread > 0 && (
               <button onClick={readAll} className="flex items-center gap-1 text-xs text-accent hover:underline">
                 <CheckCheck className="size-3.5" /> Mark all read

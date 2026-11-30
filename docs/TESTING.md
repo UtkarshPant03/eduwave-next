@@ -36,7 +36,7 @@ npm run test:qbank-attacks && npm run test:a11y
 
 The suites up to `test:qbank` run in that order against one database. Each creates its own users and courses with unique names, so they can be re-run. `test:qbank-attacks` expects the untouched seed (`test:qbank` adds to the CS201 bank), so CI restarts the server on a fresh database before it.
 
-## Results, 4.4.0 QA fix round 3: failed saves in the quiz runner (2026-11-29, Windows 11, Node 22, Edge, branch `hotfix/qbank-save`)
+## Results, 4.4.0 QA fix round 3: failed saves in the quiz runner (2026-11-30, Windows 11, Node 22, Edge, branch `hotfix/qbank-save`)
 
 | Check | Result |
 |---|---|
@@ -45,11 +45,11 @@ The suites up to `test:qbank` run in that order against one database. Each creat
 | test:e2e / test:stability / test:security (one fresh seed, in that order) | 42/42, 15/15, 10/10 |
 | test:qbank (same database, after the suites above) | 69/69 |
 | test:qbank-attacks (fresh seed) | 87/87 |
-| test:a11y (fresh seed) | no violations |
+| test:a11y (same database, right after test:qbank-attacks, as in CI) | no violations |
 
-The round-3 regression checks (`test:qbank` check 12; the three `test:qbank-attacks` checks on delayed or failed saves) failed on `47e7fde` (QA report) and pass with the fix. A manual probe also covered what the suites don't: with saves still failing at Submit, the confirm lists each question and the value that will be graded; Cancel retries; going back online saves both answers within about 0.1 s and the attempt is graded 2 / 2; when the timer runs out with a failed save, the attempt is submitted without a prompt.
+The round-3 regression checks (`test:qbank` check 12; the three `test:qbank-attacks` checks on delayed or failed saves) failed on `47e7fde` (QA report) and pass with the fix. Manual probes also covered what the suites don't: with saves still failing at Submit, the confirm lists each question and the value that will be graded; Cancel retries and keyboard focus stays on Submit; going back online saves the answer on the next 8 s retry and the count goes to "1 of 2 answered"; while offline for 20 s (retried every 8 s) the alert text, the status line and the answered count did not change once after the first failure; the note under the question is in the inputs' `aria-describedby`; the first probe of this fix (not repeated) showed that when the timer runs out with a failed save, the attempt is submitted without a prompt.
 
-Known issue, not caused by this fix: `test:a11y` run on the same database right after `test:qbank-attacks` (the CI order) fails on the notification bell (`label-content-name-mismatch`: the badge shows "9+" while the name says "11 unread"; `color-contrast` on the badge in dark mode), because the extra round-3 quizzes give 24CS1001 more than 9 unread notifications. Not run: test:db, test:institution, test:attendance, PostgreSQL.
+`test:a11y` used to fail when run right after `test:qbank-attacks` (the CI order): the round-3 quizzes give 24CS1001 11 unread notifications, and the bell's badge showed "9+" while its name said "11 unread" (`label-content-name-mismatch`), with a badge that failed `color-contrast` in dark mode. Fixed in the bell (name "Notifications, 9+ unread", exact count in the panel header, `--danger-foreground` token); the probe confirmed the new name for that student. Not run: test:db, test:institution, test:attendance, PostgreSQL.
 
 ## Results, 4.4.0 QA fix round 2 (2026-11-29, Windows 11, Node 22, Edge, branch `p3-integration`)
 
