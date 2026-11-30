@@ -190,7 +190,8 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | COM-05 | Email notifications (optional SMTP) | Advanced | ✅ | Sent **after** the response (a slow mail server never blocks the action); BCC; plain text. |
 | COM-06 | Anti-spam rate limits | Standard | ✅ | Thread/reply creation limited per user per hour. |
 | COM-07 | Real-time updates (SSE/WebSockets) | Advanced | ⬜ | |
-| COM-08 | Direct messages | Advanced | ⬜ | |
+| COM-08 | Direct messages | Advanced | ⬜ | Student-to-student messages are not planned; see COM-09 for student ↔ course staff. |
+| COM-09 | Course doubt chat: private student ↔ course staff conversations (5.2) | Advanced | 🟡 built, in QA (5.2) | One inbox per course shared by all course staff; replies show who wrote them. Safe Markdown with code blocks, up to 3 images/PDFs (image metadata removed), a link to a course item the student can see. Waiting/answered/resolved, lock with reason, delete within 5 minutes (kept in history). Updates by polling; notifications name only the course. Only the student and the course's staff can read a doubt: not admins. |
 
 ### 3.8 Scheduling (`SCH`)
 
@@ -342,6 +343,7 @@ Add a row whenever a feature's status changes. Newest first.
 
 | Date | Version | Change | Feature IDs |
 |---|---|---|---|
+| 2026-11-30 | 5.2 | Course doubt chat: private conversations between a student and the staff of one course, shared staff inbox with filters and unread counts, attachments with image metadata removed, course item links that respect restrict access, live updates by polling, batched notifications without message text. Built, in QA (see docs/CHANGELOG.md) | COM-09 |
 | 2026-11-29 | 5.1 | Course boards (view-only or collaborative for students), real-time collaboration through a self-hosted Socket.IO relay with per-board tokens (off until the relay is run), saves merged per element, snapshot published to the course, class whiteboard next to a live class. Built, in QA (see docs/CHANGELOG.md) | TOOL-06 |
 | 2026-11-29 | 5.0 | Self-hosted Jitsi with signed join tokens (off until the university has a server), live-class participation from server events, session history with CSV, attendance proposed from a live class. Built, in QA; never tested with a real Jitsi server (see docs/CHANGELOG.md) | SCH-06 |
 | 2026-11-29 | 4.10 | Pages, folders and labels; quiz review options; quiz overrides and assignment extensions per student or group with history; participation and activity reports with CSV. Built, in QA (see docs/CHANGELOG.md) | CRS-14, CRS-15, QZ-13, QZ-16 |
