@@ -2,6 +2,51 @@
 
 ## 4.6.0 (unreleased)
 
+### Redesign: "Bright Notebook", phase 3 and design QA round A fixes (2026-11-30, branch `p3-design`, not yet in QA)
+
+Visual redesign only: no database migration, and no change to Server Actions, permissions or the rules for what a student may see or do. One new read-only query (`recentFeedback()`, the latest graded assignments with a comment) feeds the Grades page. Quiz extra time is not part of this (Dev 1, SPEC-7).
+
+**Quiz (DESIGN_PLAN.md §5.3)**
+- Taking a quiz: a status bar with the timer chip "Time left 11:42" (plain text, no live region, warning tint from 2 minutes left, no flashing, and the old shrinking countdown bar is gone), "N of M answered" and question segments that double as the navigator. Screen readers hear "5 minutes left" and "2 minutes left" once each through a separate hidden status line.
+- Options are native radio buttons and checkboxes inside 56 px cards in a `fieldset` whose legend says "Choose one." or "Select all that apply."; the picked card has a 2 px primary border on the primary tint. The number-key shortcuts (1-6) are removed (WCAG 2.1.4, and they clashed with screen-reader keys); the arrow keys still move between questions when focus is not in an answer.
+- The footer shows "Saved · 9:41 pm" (not announced); a failed save is an alert with **Try again**. Previous and "Next question" (or Finish) follow. The Submit confirmation now names the unanswered questions.
+- Phones and tablets: the status bar stays at the top and the footer at the bottom while answering; the app bar scrolls away and the tab bar is hidden during an attempt; "Leave quiz (the timer keeps running)" goes back to the course. On short screens nothing sticks.
+- Result: "Your score", the score in display type with "points", a course-coloured bar that grows in once, the submitted time, the next step in words and **Review question N** first, then "Review all answers". After the answers are released, question chips ("Q1 · Review", "Q2") and each review card say Correct or Incorrect in words. Explanations are at reading size. Nothing about correctness appears before the release (unchanged rule).
+- The locked intro shows "Opens <date>" at heading size with "in 2 days" updated every minute.
+
+**Assignment (§5.4)**
+- A status strip comes first at every width: a status pill (Not started, Late window open, Submitted v2, Graded 18 / 20, Closed), due date with relative time, points, late window and files allowed. Graded work shows the feedback next, then the instructions (reading size, 65-character lines, long ones collapsed behind "Show all").
+- After submitting, a receipt replaces the old box: "Submitted" with the sun highlighter (the only place it appears; the sweep plays once just after submitting), version, time, file count, a Late pill when late and until when it can be replaced, then the text, files and version history. The form to replace the submission follows.
+- The upload area is a 120 px drop zone with a "Choose files" button shape; chosen files are listed with their sizes.
+
+**Grades (§5.5)**
+- The subtitle states courses and credits. **Recent feedback** (up to 3 graded assignments with a comment) and the **running GPA** ("Provisional" first, heading size, display size only once 2 courses have graded work, and what it rests on) replace the three number tiles.
+- By course: a table on wide screens and cards on phones, with the code chip, credits, points, a bar in the course colour and the grade pill "O (10)". Each course expands to its items: points, "Late window open · until ...", "Submitted, not graded yet" or "Not submitted · counts as 0". Courses without grades name the next graded item. The chart appears only when 2 or more courses have grades. No class average.
+
+**Calendar (§5.6)**
+- The phone agenda's day headers stay under the app bar and say "Today" or "Tomorrow"; rows are 56 px with the course code chip. The "Coming up" rail uses code chips and "Tomorrow · 11:00 am".
+
+**Fixes from design QA round A (Tester 3)**
+- T3-A-1: the task list's text and date inputs (dashboard tools, instructor dashboard) used the hairline border (1.3:1); they now use the shared `Input` with the 3:1 input border, the add button is a standard primary button, and the user-import file button uses the input border.
+- T3-A-5: the phone course tabs are one row of four text segments ("Content", "Discuss", "Attend.", "Grades") from 360 px, two rows of two at 320 px, three per row for staff; every cell is laid out the same way. Accessible names stay the full labels.
+- T3-A-7: `Field` now lets a control shrink to its grid cell, and the academic-structure session/term and batch/section forms stack until 2xl, so date inputs no longer spill into the next column or truncate.
+- Focus rings at full contrast from the first frame: Tailwind's colour transitions animated `outline-color` from the element's text colour, so a focused primary button or course chip briefly showed a ring of about 1.1:1 (found by the new check below). Every element now has `outline-color: var(--ring)` at rest.
+- T3-A-2 and T3-A-3 were already fixed by the phase 2 rewrite (the late-window row became Up next with the badge on its own line; the outline no longer passes a second check icon); re-checked at 320 and 360 px.
+
+**Tests**
+- `tests/a11y-extra.mjs` (T3-A-6): two new checks in light **and** dark: **focus-contrast** (every focus indicator, outline or ring-like box-shadow, at least 3:1 against what is next to it) and **field-border** (every visible field's edge at 3:1). `/student/tools` added to the page list.
+- `tests/qbank.mjs`: the option locators no longer expect a number before the option text (the number badges went with the shortcuts), and the attempt-2 clock is read from the "Time left" chip instead of the removed `p.text-4xl`.
+- `tests/assign.mjs`: two locators used `div.rounded-xl.border`, broken since the phase 1b radius rename; they now use the "Your submission" region and the box whose paragraph reads "Files for the student".
+- Results on fresh seeds (port 3205): `test:a11y` 0 axe violations, extra checks 0 failing (2 advisory, unchanged); `test:e2e` 42/42; `test:stability` 15/15; `test:assign` 86/87; `test:qbank` 68/69; `test:qbank-attacks` 84/87; `test:unit` 106/107. Every failure is pre-existing and outside this round: the ZIP long-name case (unit and assign) and three failed-save cases in the quiz runner whose fix is on the unmerged `hotfix/qbank-save` branch (qbank check 12, qbank-attacks numerical/choice save checks).
+
+**Limitations**
+- The quiz still confirms submission with the browser's `confirm()` (it lists unanswered questions); a styled confirmation sheet would change how the browser suites drive submission. The assignment submit has no confirmation step and the text answer is not autosaved.
+- "Add to calendar" on the locked quiz intro is not built.
+- Grades shows recent feedback, not unread feedback (no read flag without a migration), and items instead of categories (none exist until SPEC-3).
+- The quiz question is 18 px (the plan says 19 px): a test locates the prompt by its `text-lg` class.
+- Performance (T3-A-4) was not re-measured as an interleaved A/B against the pre-redesign build (it needs a second build and server). This build on the throttled phone profile, median of 5: LCP `/student` 824 ms, course 1168 ms, quiz 944 ms, grades 776 ms; CLS 0; transfer 291 / 306 / 288 / 407 KB.
+- Not checked by hand: NVDA/TalkBack, Windows Contrast themes, zoom and Android font scaling beyond the automated checks.
+
 ### Redesign: "Bright Notebook", phases 1b and 2 (2026-11-29, branch `p3-design`, not yet in QA)
 
 Visual redesign only: no database migration, and no change to Server Actions, permissions or the rules for what a student may see or do. New read-only queries feed the dashboard (below). `DESIGN_SYSTEM.md` describes what is built.

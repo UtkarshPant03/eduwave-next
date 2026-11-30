@@ -127,7 +127,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 |---|---|---|---|---|
 | ASG-01 | Create assignment | Core | ✅ | Title, instructions, due date, max points, section. Students notified. |
 | ASG-02 | Markdown instructions with preview | Standard | ✅ | Rendered **without** raw HTML (no XSS). |
-| ASG-03 | Submit text and/or file | Core | ✅ | One submission per student per assignment (DB constraint); resubmission updates it until graded. |
+| ASG-03 | Submit text and/or file | Core | ✅ | One submission per student per assignment (DB constraint); resubmission updates it until graded. Since 4.6 (redesign): the page starts with a status strip (status, due, points, late window, files allowed); after submitting, a receipt ("Submitted", version, time, files, until when it can be replaced) sits above the form; files can be dropped on a 120 px zone or chosen with "Choose files" and are listed with their sizes. |
 | ASG-04 | Deadline & late window | Standard | ✅ | Accepted until due + N days, marked **Late**; closed afterwards. Enforced on the server. |
 | ASG-05 | Grading with feedback | Core | ✅ | Grade can't exceed max (server-checked); student notified. |
 | ASG-06 | Grading view | Standard | ✅ | All enrolled students listed, incl. non-submitters; counts of submitted/to grade/graded; average. |
@@ -152,9 +152,9 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | QZ-03 | Server-side grading | Core | ✅ | Client sends only answers; score computed on the server. |
 | QZ-04 | Answer key protection | Core | ✅ | Correct answers **never** sent to the browser before the student submits **and** the deadline passes. |
 | QZ-05 | One attempt per student | Core | ✅ | Enforced by a unique DB constraint (safe against double-clicks/races). Since 4.4 this is the default of a per-quiz limit (QZ-15). |
-| QZ-06 | Autosave each answer | Standard | ✅ | Reloading or losing connection keeps answers; auto-submit at zero. |
+| QZ-06 | Autosave each answer | Standard | ✅ | Reloading or losing connection keeps answers; auto-submit at zero. Since 4.6 (redesign): the save line shows "Saved · <time>"; a failed save is an alert with **Try again**; the timer chip reads "Time left mm:ss" as plain text (no live region, warning tint from 2 minutes, no flashing) and screen readers hear "5 minutes left" and "2 minutes left" once each; options are native radio buttons and checkboxes in 56 px cards; the number-key shortcuts are gone (WCAG 2.1.4); on phones the timer bar and Previous/Next stay on screen. |
 | QZ-07 | Per-student shuffling | Standard | ✅ | Question and option order shuffled per attempt; client sends display positions, server maps back. |
-| QZ-08 | Results & explanations after deadline | Standard | ✅ | |
+| QZ-08 | Results & explanations after deadline | Standard | ✅ | Since 4.6 (redesign): the result leads with the score, a bar and the next step ("1 question to review: question 1.", "Review question 1"); once answers are released, question chips say Correct / Review in words and each review card starts with "Correct" or "Incorrect". Nothing about correctness is shown earlier. |
 | QZ-09 | Quiz analytics | Standard | ✅ | Score distribution, per-question correct %, per-option pick counts, CSV export. |
 | QZ-10 | AI-drafted questions (local model) | Advanced | ✅ | Drafts only; instructor reviews before publishing; rate-limited. |
 | QZ-11 | Question bank & random selection | Advanced | 🟡 built, in QA (4.4) | Per-course bank with categories and tags; copy (never link) from other courses of the same department, other departments never visible; "random N from category X" drawn per attempt; N can't exceed the category. |
@@ -170,7 +170,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | GRD-01 | Gradebook (students × items) | Core | ✅ | Graded, awaiting-grade, missing and upcoming states visible. |
 | GRD-02 | Clear totals policy | Standard | ✅ | Missing work counts 0 **after** the deadline; ungraded submissions don't count yet. Policy explained in the UI. |
 | GRD-03 | Letter grades / 10-point scale | Standard | ✅ | Scale defined in one place and shown to students. |
-| GRD-04 | Student grade view & running GPA | Standard | ✅ | Credit-weighted, labelled **provisional**. |
+| GRD-04 | Student grade view & running GPA | Standard | ✅ | Credit-weighted, labelled **provisional**. Since 4.6 (redesign): recent written feedback first; the GPA at heading size with what it rests on; per course a bar, the grade ("O (10)") and an expandable item list that shows open late windows, work awaiting a grade and missed work (counts as 0); no class average. |
 | GRD-05 | Gradebook CSV export | Standard | ✅ | Spreadsheet formula injection neutralised. |
 | GRD-06 | Weighted categories (e.g. labs 40%, quizzes 20%) | Advanced | ⬜ | |
 | GRD-07 | Grade overrides with audit trail | Advanced | ⬜ | |
@@ -192,7 +192,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 
 | ID | Feature | Tier | Status | Acceptance criteria |
 |---|---|---|---|---|
-| SCH-01 | Calendar (month view) | Standard | ✅ | Deadlines and live classes across all courses; done items marked. |
+| SCH-01 | Calendar (month view) | Standard | ✅ | Deadlines and live classes across all courses; done items marked. Since 4.6 (redesign): course-coloured chips with their own text colour, today marked with a ringed sun circle and the word "Today"; the phone agenda starts at today with "Today" / "Tomorrow" headers that stay in view and the course code on every row. |
 | SCH-02 | Upcoming deadlines list | Core | ✅ | Next 14 days on the dashboard, urgency highlighted. Since 4.6 (redesign, in progress): "Up next" shows the most urgent item (late window open, due within 48 h, opening within 24 h, else Continue where you left off) and "Coming up" lists the next 7 days by day without repeating it; the calendar has the rest. |
 | SCH-03 | Live classes (Jitsi) | Standard | ✅ | Unguessable room names; join opens 15 min before start; students notified. |
 | SCH-04 | iCal export / subscribe | Advanced | ⬜ | Per-user secret feed URL. |
@@ -216,7 +216,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | UI-02 | Light / dark / system theme | Standard | ✅ | No flash of wrong theme on load. |
 | UI-03 | Loading states | Standard | ✅ | Skeletons on every navigation; no blank screens. |
 | UI-04 | Toasts & inline form errors | Standard | ✅ | Form input kept when validation fails. |
-| UI-05 | Accessibility basics | Core | ✅ | Labels on every input, keyboard reachable controls, visible focus, ARIA on custom widgets, colour never the only signal. An automated axe-core scan of every main page (light **and** dark theme) finds no WCAG 2.1 A/AA violations. Since 4.5: the scan uses WCAG 2.2 AA too and covers the main student pages at 360 px; extra automated checks for reflow with text spacing, clipped focus rings, focus hidden when zoomed and reduced motion; every colour pairing is contrast-tested in both themes (`docs/DESIGN_SYSTEM.md`). |
+| UI-05 | Accessibility basics | Core | ✅ | Labels on every input, keyboard reachable controls, visible focus, ARIA on custom widgets, colour never the only signal. An automated axe-core scan of every main page (light **and** dark theme) finds no WCAG 2.1 A/AA violations. Since 4.5: the scan uses WCAG 2.2 AA too and covers the main student pages at 360 px; extra automated checks for reflow with text spacing, clipped focus rings, focus hidden when zoomed and reduced motion; every colour pairing is contrast-tested in both themes (`docs/DESIGN_SYSTEM.md`). Since 4.6: the extra checks also measure every focus ring and every form-field edge (at least 3:1) in light and dark. |
 | UI-06 | Charts with accessible fallbacks | Standard | ✅ | Every chart has a table view or text equivalent. |
 | UI-07 | Breadcrumbs & clear navigation | Standard | ✅ | Since 4.6 (redesign): students get a bottom tab bar on phones (Home, Courses, Calendar, Grades, More) with a clear active state; Continue links jump to the next item in a course. |
 | UI-08 | Internationalisation (Hindi/regional languages) | Advanced | ⬜ | |
