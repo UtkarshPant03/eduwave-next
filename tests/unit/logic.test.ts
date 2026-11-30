@@ -117,6 +117,22 @@ describe("upload validation", () => {
     assert.equal(r.mimeType, "application/pdf");
     assert.equal(r.name, "Lab _3_.pdf");
   });
+  // Round 2 (T1-assign-16): the stored name was cut at 120 characters from the end, so a
+  // longer name lost its extension at upload (the extension check itself used the full name).
+  it("a stored name longer than the limit keeps its extension", async () => {
+    const r = await checkUpload(file(`${"a-very-long-descriptive-file-name-".repeat(4)}final-report.pdf`, "%PDF-1.4\n%%EOF"));
+    assert.ok(!("error" in r));
+    assert.ok(r.name.length <= 120, `${r.name.length} characters`);
+    assert.ok(r.name.endsWith(".pdf"), `extension lost: ${r.name.slice(-12)}`);
+  });
+  // Round 2 (T1-assign-17): the stored name keeps only ASCII word characters, so a Hindi
+  // name became "_ _.pdf" and two differently named Hindi files look the same. Markup and
+  // separators must still be replaced.
+  it("keeps the letters of a non-Latin file name (Hindi)", async () => {
+    const r = await checkUpload(file("हिंदी निबंध.pdf", "%PDF-1.4\n%%EOF"));
+    assert.ok(!("error" in r));
+    assert.equal(r.name, "हिंदी निबंध.pdf");
+  });
   it("rejects HTML renamed to .pdf", async () => {
     assert.ok("error" in (await checkUpload(file("notes.pdf", "<html><script>x</script>"))));
   });
@@ -483,6 +499,25 @@ describe("safe names inside the archive (spec 2, criterion 5)", () => {
       assert.ok(s.length <= 100, `${s.length} characters`);
       assert.ok(!/[. ]$/.test(s), `ends with ${JSON.stringify(s.slice(-3))}`);
       assert.equal(s.split(".").pop(), name.split(".").pop(), `extension lost: ${s.slice(-12)}`);
+    }
+  });
+  // Round 2 (T1-assign-14): the 100-character cut counts UTF-16 units, so it can split a
+  // surrogate pair (styled "bold" letters, CJK extension B). The lone half makes
+  // encodeURIComponent throw in the download route (Content-Disposition) and is written as
+  // U+FFFD inside the archive.
+  it("a cut never splits a character, so the name stays encodable", () => {
+    const bold = "\u{1D400}"; // MATHEMATICAL BOLD CAPITAL A, a letter outside the BMP
+    for (const name of [`CS201-x${bold.repeat(50)}-submissions`, `${"a".repeat(95)}${bold}b.pdf`, `${"\u{20000}".repeat(60)}.docx`]) {
+      const s = safeZipSegment(name, "submissions");
+      assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s), `lone surrogate in ${JSON.stringify(s.slice(-6))}`);
+      assert.doesNotThrow(() => encodeURIComponent(s));
+    }
+  });
+  // Round 2 (T1-assign-15): Indic vowel signs and viramas are combining marks (\p{M}), not
+  // letters, so they were replaced by "_" and a Hindi title became unreadable.
+  it("keeps the combining marks of Indic scripts (Hindi, Tamil)", () => {
+    for (const name of ["हिंदी निबंध.docx", "CS201-असाइनमेंट-submissions", "தமிழ்.pdf"]) {
+      assert.equal(safeZipSegment(name), name);
     }
   });
   it("numbers duplicates case-insensitively, also without an extension and for dot-files", () => {

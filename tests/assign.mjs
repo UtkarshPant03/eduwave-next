@@ -571,6 +571,29 @@ try {
   const longZip = readZip(await (await meera.request.get(`${BASE}/instructor/assignments/${dfltId}/download`)).body());
   const longEntry = longZip.find((e) => e.name.startsWith("24CS1003/") && e.name !== "24CS1003/online-text.txt")?.name ?? "";
   check("a long file name keeps its extension in the ZIP (and doesn't end with a dot or space)", /\.pdf$/.test(longEntry), longEntry);
+
+  /* ------------------- round 2: names outside plain ASCII and over the upload limit ------------------- */
+  // T1-assign-14: a title of styled "bold" letters (outside the BMP, pasted from formatting
+  // tools) whose 100-character cut lands inside a surrogate pair. The route must still answer.
+  const styled = await callAction(meera, "createAssignment", [{ ...base, title: `x${"\u{1D400}".repeat(50)}` }], courseUrl);
+  const styledId = styled.location.match(/assignments\/([0-9a-f-]{36})/)?.[1];
+  const styledZip = await meera.request.get(`${BASE}/instructor/assignments/${styledId}/download`);
+  check("Download all works for an assignment titled in styled Unicode letters", Boolean(styledId) && styledZip.status() === 200 && styledZip.headers()["content-type"] === "application/zip", `status ${styledZip.status()}`);
+  // T1-assign-15: Hindi vowel signs are combining marks; the ZIP name must keep them.
+  const hindiTitle = `हिंदी निबंध ${run}`;
+  const hindi = await callAction(meera, "createAssignment", [{ ...base, title: hindiTitle }], courseUrl);
+  const hindiId = hindi.location.match(/assignments\/([0-9a-f-]{36})/)?.[1];
+  const hindiZip = await meera.request.get(`${BASE}/instructor/assignments/${hindiId}/download`);
+  const hindiName = decodeURIComponent(hindiZip.headers()["content-disposition"] ?? "");
+  check("the ZIP of a Hindi-titled assignment keeps the title readable", hindiZip.status() === 200 && hindiName.includes(hindiTitle), hindiName);
+  // T1-assign-16: a file name over the 120-character upload limit keeps its extension.
+  const tooLong = `${"a-very-long-descriptive-file-name-".repeat(4)}final-report.pdf`; // 152 characters
+  await callFormAction(kabir, "submitAssignment", [["assignmentId", dfltId], ["files", file(tooLong, pdf("too long"), "application/pdf")]], `/student/assignments/${dfltId}`);
+  await kabir.goto(`${BASE}/student/assignments/${dfltId}`);
+  const storedLong = Object.keys(await fileLinks(kabir.locator("main")))[0] ?? "";
+  const longZip2 = readZip(await (await meera.request.get(`${BASE}/instructor/assignments/${dfltId}/download`)).body());
+  const longEntry2 = longZip2.find((e) => e.name.startsWith("24CS1004/"))?.name ?? "";
+  check("a file name over 120 characters keeps its extension when stored and in the ZIP", /\.pdf$/.test(storedLong) && /\.pdf$/.test(longEntry2), `${storedLong.slice(-16)} | ${longEntry2.slice(-16)}`);
   for (const p of [ananya, arjun, diya, kabir, ta, rahul, admin, anon]) await p.context().close();
 } catch (err) {
   check("unexpected error", false, err.message.split("\n")[0]);
