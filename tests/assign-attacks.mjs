@@ -443,6 +443,17 @@ try {
   const s6names = zip3.map((e) => e.name).filter((n) => n.startsWith("24CS1006/"));
   check("ZIP: a cut file name doesn't end with a dot or space", s6names.length === 1 && !/[. ]$/.test(s6names[0]), `${errorOf(r) ?? ""} ${s6names.join(", ")}`);
 
+  // (tester 2, round 2) A name longer than the 120 characters checkUpload stores: the stored
+  // name, the student's download and the ZIP entry must still end in ".pdf" (T2-assign-5).
+  r = await sub(s7, atk, [["text", ""], ["files", file(`${"w".repeat(126)}.pdf`, pdf("longer"))]]);
+  const zip4 = readZip(Buffer.from(await (await dl(meera, atk)).body()));
+  const s7names = zip4.map((e) => e.name).filter((n) => n.startsWith("24CS1007/"));
+  check("ZIP: a file name over 120 characters keeps its extension (.pdf)", s7names.length === 1 && s7names[0].endsWith(".pdf"), `${errorOf(r) ?? ""} ${s7names.join(", ")}`);
+  const s7file = (await gradingRows(meera, atk))["24CS1007"]?.files ?? {};
+  const s7id = Object.entries(s7file).find(([n]) => n.startsWith("www"))?.[1];
+  const s7cd = s7id ? (await meera.request.get(`${BASE}/files/${s7id}`)).headers()["content-disposition"] ?? "" : "";
+  check("a file name over 120 characters downloads with its extension (.pdf)", /\.pdf"?$/.test(s7cd), s7cd);
+
   // UI: feedback files bigger together than the request limit (2 x 5 MB) get a message,
   // not a crashed page (the hint promises "8 MB in total per upload").
   await html(meera, `/instructor/assignments/${atk}`);
@@ -480,6 +491,18 @@ try {
     await html(s11, `/student/assignments/${lab5}`);
     const keepBoxes = await s11.locator('input[name="keep"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
     check("UI: the replacement on a 1-file assignment holds only the new file", keepBoxes.length === 1 && keepBoxes[0].includes(`two-${run}.txt`), keepBoxes.join(" | "));
+    // (tester 2, round 2) A replacement refused in the form (too big) after a valid one was
+    // chosen must leave the attached file kept: submitting then must not drop it (T2-assign-4).
+    await replace.setInputFiles({ name: `three-${run}.txt`, mimeType: "text/plain", buffer: txt("three") });
+    await replace.setInputFiles({ name: `huge-${run}.pdf`, mimeType: "application/pdf", buffer: Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(9 * 1024 * 1024, 0x20)]) });
+    const keptAgain = await s11.locator('input[name="keep"]').first().isChecked();
+    // The student only adds a note and submits, expecting the attached file to stay.
+    await s11.locator('textarea[name="text"]').fill(`a note ${run}`);
+    await s11.getByRole("button", { name: "Update submission" }).click();
+    await s11.getByText(/version \d+ saved|Add some text|accepts at most/).first().waitFor();
+    await html(s11, `/student/assignments/${lab5}`);
+    const afterRefused = await s11.locator('input[name="keep"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
+    check("UI: a replacement refused as too big keeps the attached file (1-file assignment)", keptAgain && afterRefused.length === 1 && afterRefused[0].includes(`two-${run}.txt`), `keep ticked: ${keptAgain}; latest version files: ${afterRefused.join(" | ") || "none"}`);
   } else check("UI: the replacement on a 1-file assignment holds only the new file", false, "input disabled");
 
   // Who may download.
