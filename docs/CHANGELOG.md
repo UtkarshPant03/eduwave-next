@@ -2,6 +2,12 @@
 
 ## 4.5.0: Phase 3, assignments: several files, versions, feedback files, bulk download (2026-11-28, built, in QA)
 
+**QA round 2 fixes (2026-11-30, no database change)**
+- "Download all" no longer answers 500 for an assignment titled in styled letters (outside the Basic Multilingual Plane, as pasted from "bold text" tools): every name cut now ends on a character boundary, never inside a surrogate pair, and the `Content-Disposition` header is built by one helper that cannot throw. The download audit row is written only once the response is built. (T1-assign-14)
+- ZIP names keep combining marks, so a Hindi or Tamil assignment title (vowel signs, viramas) stays readable instead of turning into `ह_द_ न_ब_ध`. (T1-assign-15)
+- Uploaded file names keep letters and digits of every script (a Hindi `निबंध.pdf` is no longer stored as `_.pdf`); separators, control and format characters and markup are still replaced. A name over 120 characters is cut in the stem, so it keeps its extension for the download and the ZIP. Existing stored names are unchanged. (T1-assign-16, T1-assign-17, T2-assign-5)
+- One-file assignments: when a valid replacement is followed by one refused in the form as too big, the attached file is ticked "Keep" again, so the next submit no longer saves a version without it. (T2-assign-4)
+
 **QA round 1 fixes (2026-11-30, no database change)**
 - ZIP download: a file name longer than 100 characters is shortened in the stem, so it keeps its extension (`.pdf` stays `.pdf`), and no archive name ends with a dot or space (Windows can't extract those). Numbered duplicates (" (2)") of a long name also stay within 100 characters. (T1-assign-1, T2-assign-2)
 - Feedback files: the grader's picker checks the number of files left and the 8 MB total before sending, and shows the problem under the field. Before, files over the 9 MB request limit replaced the grading page with "Something went wrong". (T2-assign-1)

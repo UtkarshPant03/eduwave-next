@@ -11,7 +11,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { assignmentWindow, courseTotal, letterFor } from "../../src/lib/grading";
 import { attemptEndsAt, buildLayout, GRACE_MS, isAttemptOpen } from "../../src/lib/quiz-engine";
-import { checkUpload, isInlineSafe, MAX_UPLOAD_BYTES } from "../../src/lib/uploads";
+import { checkUpload, isInlineSafe, MAX_STORED_NAME, MAX_UPLOAD_BYTES, storedName } from "../../src/lib/uploads";
+import { contentDisposition } from "../../src/lib/filenames";
 import { csvResponse, csvString } from "../../src/lib/csv";
 import { checkUploads, MAX_FILES_LIMIT, MAX_REQUEST_UPLOAD_BYTES } from "../../src/lib/uploads";
 import { crc32, safeZipSegment, uniqueName, zipBytes, zipStream } from "../../src/lib/zip";
@@ -133,6 +134,22 @@ describe("upload validation", () => {
     assert.ok(!("error" in r));
     assert.equal(r.name, "हिंदी निबंध.pdf");
   });
+  // Round 2 (dev 2): keeping Unicode letters must not let separators, markup, bidi overrides
+  // or other format characters through; a cut never ends in a dot or space or splits a character.
+  it("still replaces separators, markup and format characters in a Unicode name", async () => {
+    const r = await checkUpload(file("निबंध/../<b>‮fdp.exe​.pdf", "%PDF-1.4\n%%EOF"));
+    assert.ok(!("error" in r));
+    assert.equal(r.name, "निबंध_.._b_fdp.exe_.pdf");
+    assert.equal(storedName("résumé.pdf", "pdf"), "résumé.pdf", "NFC, like the ZIP names");
+  });
+  it("a long stored name is cut at a character boundary, never before a dot or space", () => {
+    const spaced = storedName(`${"a".repeat(119)} b.pdf`, "pdf");
+    assert.ok(spaced.length <= MAX_STORED_NAME && spaced.endsWith("a.pdf"), spaced.slice(-8));
+    const bold = storedName(`x${"\u{1D400}".repeat(70)}.pdf`, "pdf");
+    assert.ok(bold.length <= MAX_STORED_NAME && bold.endsWith(".pdf"), bold.slice(-8));
+    assert.doesNotThrow(() => encodeURIComponent(bold));
+    assert.equal(storedName(`${" ".repeat(130)}.pdf`, "pdf"), "file.pdf", "nothing left of the stem");
+  });
   it("rejects HTML renamed to .pdf", async () => {
     assert.ok("error" in (await checkUpload(file("notes.pdf", "<html><script>x</script>"))));
   });
@@ -160,6 +177,13 @@ describe("download disposition", () => {
     assert.equal(isInlineSafe("application/pdf", "instructor"), true);
     assert.equal(isInlineSafe("application/pdf", "student"), false);
     assert.equal(isInlineSafe("text/csv", "instructor"), false);
+  });
+  // Round 2 (T1-assign-14): the header value is built for any name without throwing, and only
+  // RFC 8187 attr-chars stay unencoded (encodeURIComponent leaves ' ( ) * alone).
+  it("builds a filename* header for any name without throwing", () => {
+    assert.equal(contentDisposition("attachment", "report (final)'s*.pdf"), "attachment; filename*=UTF-8''report%20%28final%29%27s%2A.pdf");
+    assert.equal(contentDisposition("inline", "हिंदी.pdf"), `inline; filename*=UTF-8''${encodeURIComponent("हिंदी.pdf")}`);
+    assert.equal(contentDisposition("attachment", "a\uD835.zip"), "attachment; filename*=UTF-8''a%EF%BF%BD.zip", "a lone surrogate becomes U+FFFD");
   });
 });
 
@@ -473,7 +497,9 @@ describe("ZIP writer structure (spec 2, criterion 5)", () => {
 });
 
 describe("safe names inside the archive (spec 2, criterion 5)", () => {
-  const SAFE = /^[\p{L}\p{N}._\- ()]+$/u;
+  // Letters, combining marks (round 2, T1-assign-15: Indic vowel signs and viramas are \p{M})
+  // and digits of any script, plus . _ - space ( ). Everything else must still be replaced.
+  const SAFE = /^[\p{L}\p{M}\p{N}._\- ()]+$/u;
   it("never yields a separator, a dot-name, a control character or an empty segment", () => {
     const evil = ["../x", "..\\..\\x", "/etc/passwd", "C:\\boot.ini", "a\u0000b.txt", "line\nbreak.txt", "tab\there", "\u202Etxt.exe", "...", " . ", "", "%2e%2e", "~/.ssh/id_rsa", "a/../../b"];
     for (const name of evil) {
@@ -519,6 +545,18 @@ describe("safe names inside the archive (spec 2, criterion 5)", () => {
     for (const name of ["हिंदी निबंध.docx", "CS201-असाइनमेंट-submissions", "தமிழ்.pdf"]) {
       assert.equal(safeZipSegment(name), name);
     }
+  });
+  // Round 2 (dev 2): a cut keeps whole characters, so a Hindi letter is not separated from
+  // its vowel sign, and a numbered duplicate of a long non-BMP name stays well formed.
+  it("cuts between whole characters, also when numbering duplicates", () => {
+    const hindi = safeZipSegment(`${"कि".repeat(60)}.pdf`); // each "कि" is one character of two code units
+    assert.ok(hindi.length <= 100 && /^(कि)+\.pdf$/.test(hindi), hindi);
+    const used = new Set<string>();
+    const long = safeZipSegment(`${"\u{1D400}".repeat(60)}.pdf`);
+    uniqueName(used, long);
+    const second = uniqueName(used, long);
+    assert.ok(second.length <= 100 && second.endsWith(" (2).pdf"), second.slice(-12));
+    assert.doesNotThrow(() => encodeURIComponent(second));
   });
   it("numbers duplicates case-insensitively, also without an extension and for dot-files", () => {
     const used = new Set<string>(["submissions.csv"]);
