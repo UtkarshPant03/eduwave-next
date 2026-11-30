@@ -118,7 +118,7 @@ function MessageItem({ m, mine, conversationId, locked, now }: { m: DoubtMessage
           <p className="text-sm italic text-muted">Message deleted</p>
         ) : (
           <>
-            {m.body && <Markdown text={m.body} className="prose-chat text-sm [overflow-wrap:anywhere]" />}
+            {m.body && <Markdown text={m.body} className="prose-chat text-sm [overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere]" />}
             {m.item && (
               <div className="mt-2">
                 {m.item.href && m.item.title ? (
