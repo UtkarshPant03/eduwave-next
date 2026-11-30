@@ -14,6 +14,8 @@ export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // keep in sync with serverActi
 export const MAX_REQUEST_UPLOAD_BYTES = MAX_UPLOAD_BYTES;
 /** Upper bound of the per-assignment "maximum files" setting (also a CHECK in the database). */
 export const MAX_FILES_LIMIT = 20;
+/** Feedback files one submission can carry (all graders together). */
+export const MAX_FEEDBACK_FILES = 10;
 
 type Rule = {
   ext: string[];

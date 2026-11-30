@@ -457,6 +457,9 @@ try {
   await meera.waitForTimeout(6000);
   const after = await meera.locator("body").innerText();
   check("UI: 10 MB of feedback files shows a size message, not 'Something went wrong'", !/Something went wrong/.test(after) && /8 MB/.test(after), after.match(/Something went wrong|.*8 MB.*/)?.[0] ?? "");
+  // (dev 2, fix round 1) The message is an inline alert on the feedback form itself, and nothing was attached.
+  const fbAlert = (await box.getByRole("alert").filter({ hasText: /8 MB or smaller/ }).count()) > 0;
+  check("UI: the oversized feedback upload is refused in the form (inline alert, no file attached)", fbAlert && !/big-a\.pdf|big-b\.pdf/.test(after), fbAlert ? "" : "no inline alert");
 
   // UI: a 1-file assignment keeps today's behaviour: a submitted file can be replaced by
   // choosing another one (the form's own "Replace attached file" text).
@@ -469,6 +472,15 @@ try {
   await html(s11, `/student/assignments/${lab5}`);
   const replace = s11.locator('input[name="files"]');
   check("UI: on a 1-file assignment the attached file can be replaced directly", (await replace.isEnabled()) && /Replace attached file/.test(await s11.locator("label").filter({ has: replace }).innerText()), await s11.locator("label").filter({ has: replace }).innerText());
+  // (dev 2, fix round 1) Choosing the replacement and submitting gives a version with only the new file.
+  if (await replace.isEnabled()) {
+    await replace.setInputFiles({ name: `two-${run}.txt`, mimeType: "text/plain", buffer: txt("two") });
+    await s11.getByRole("button", { name: "Update submission" }).click();
+    await s11.getByText(/version \d+ saved/).first().waitFor();
+    await html(s11, `/student/assignments/${lab5}`);
+    const keepBoxes = await s11.locator('input[name="keep"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
+    check("UI: the replacement on a 1-file assignment holds only the new file", keepBoxes.length === 1 && keepBoxes[0].includes(`two-${run}.txt`), keepBoxes.join(" | "));
+  } else check("UI: the replacement on a 1-file assignment holds only the new file", false, "input disabled");
 
   // Who may download.
   check("TA (grade.edit) may download the ZIP", (await dl(ta, atk)).status() === 200);

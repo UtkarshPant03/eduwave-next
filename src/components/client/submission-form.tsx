@@ -1,7 +1,7 @@
 "use client";
 
 import { FileUp } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { submitAssignment } from "@/app/actions/student";
 import { ActionForm } from "@/components/action-form";
 import { Field, Textarea } from "@/components/ui";
@@ -46,8 +46,13 @@ export function SubmissionForm({
     setChosen([]);
     setProblem(undefined);
   }
+  const fileInput = useRef<HTMLInputElement>(null);
   const keep = new Set(currentFiles.filter((f) => !dropped.has(f.id)).map((f) => f.id));
   const slots = maxFiles - keep.size;
+  // One-file assignments keep the pre-4.5 behaviour: choosing a new file replaces the attached
+  // one (it is unticked automatically), so the picker never locks.
+  const replaceMode = maxFiles === 1 && currentFiles.length > 0;
+  const pickable = replaceMode ? 1 : slots;
   const limitText = `${maxFiles === 1 ? "1 file" : `Up to ${maxFiles} files`} · ${formatBytes(maxBytes)} in total per upload · PDF, images, Office documents, TXT, CSV`;
 
   return (
@@ -71,6 +76,12 @@ export function SubmissionForm({
                   if (e.target.checked) next.delete(f.id);
                   else next.add(f.id);
                   setDropped(next);
+                  // Keeping the old file again on a one-file assignment drops the chosen replacement.
+                  if (replaceMode && e.target.checked && chosen.length) {
+                    if (fileInput.current) fileInput.current.value = "";
+                    setChosen([]);
+                    setProblem(undefined);
+                  }
                 }}
                 className="size-4 accent-[var(--color-accent)]"
               />
@@ -83,21 +94,23 @@ export function SubmissionForm({
       <label className="relative grid cursor-pointer place-items-center gap-1 rounded-2xl border-2 border-dashed border-border px-4 py-6 text-center text-sm transition hover:border-accent/60">
         <FileUp className="size-6 text-accent" />
         <span className="font-medium">
-          {chosen.length ? chosen.join(", ") : slots <= 0 ? "File limit reached: untick a file to replace it" : maxFiles === 1 ? (currentFiles.length ? "Replace attached file (optional)" : "Attach a file (optional)") : `Attach files (optional, ${slots} more allowed)`}
+          {chosen.length ? chosen.join(", ") : replaceMode ? "Replace attached file (optional)" : slots <= 0 ? "File limit reached: untick a file to replace it" : maxFiles === 1 ? "Attach a file (optional)" : `Attach files (optional, ${slots} more allowed)`}
         </span>
         <span className="text-xs text-muted">{limitText}</span>
+        {replaceMode && <span className="text-xs text-muted">Choosing a new file replaces the attached one.</span>}
         <input
+          ref={fileInput}
           type="file"
           name="files"
           multiple={maxFiles > 1}
           accept={accept}
-          disabled={slots <= 0}
+          disabled={pickable <= 0}
           onChange={(e) => {
             const list = [...(e.target.files ?? [])];
             const total = list.reduce((s, f) => s + f.size, 0);
             const issue =
-              list.length > slots
-                ? `You can add ${slots} more file${slots === 1 ? "" : "s"} (the limit is ${maxFiles}).`
+              list.length > pickable
+                ? `You can add ${pickable} more file${pickable === 1 ? "" : "s"} (the limit is ${maxFiles}).`
                 : total > maxBytes
                   ? `Files chosen together must be ${formatBytes(maxBytes)} or smaller (these are ${formatBytes(total)}).`
                   : undefined;
@@ -105,7 +118,12 @@ export function SubmissionForm({
             if (issue) {
               e.target.value = "";
               setChosen([]);
-            } else setChosen(list.map((f) => f.name));
+            } else {
+              setChosen(list.map((f) => f.name));
+              // The replacement takes the only slot: leave the attached file out of the new version.
+              // Clearing the choice again (an empty pick) keeps the attached file instead.
+              if (replaceMode) setDropped(list.length ? new Set(currentFiles.map((f) => f.id)) : new Set());
+            }
           }}
           className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
         />

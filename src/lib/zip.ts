@@ -39,30 +39,61 @@ function dosDateTime(d: Date) {
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 
+/** Longest segment (folder or file name) written into an archive. */
+export const MAX_SEGMENT = 100;
+/** Longest tail after the last dot still treated as an extension (".docx", ".jpeg"). */
+const MAX_EXT = 10;
+
+/** Dots and spaces at either end: Windows drops or refuses them, and a leading dot hides a file. */
+const EDGE_DOTS = /^[.\s]+|[.\s]+$/g;
+
+/** Splits "name.ext" into stem and ".ext" (no extension for dot-files or overlong tails). */
+function splitExt(name: string): [string, string] {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && name.length - dot <= MAX_EXT + 1 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+}
+
+/**
+ * Shortens a name to at most `max` characters by cutting the stem, so the extension (and
+ * with it the program that opens the file) survives; the cut never ends in a dot or space.
+ */
+function fitName(name: string, max: number) {
+  if (name.length <= max) return name;
+  const [stem, ext] = splitExt(name);
+  if (ext.length >= max) return name.slice(0, max).replace(EDGE_DOTS, "");
+  return stem.slice(0, max - ext.length).replace(EDGE_DOTS, "") + ext;
+}
+
 /**
  * One safe path segment (a folder or file name inside the archive): no separators, no
  * "." or ".." (so nothing can escape the extraction folder), no control or shell-special
- * characters, no names Windows refuses. Never empty.
+ * characters, no names Windows refuses, at most MAX_SEGMENT characters with the extension
+ * kept, never ending in a dot or space. Never empty.
  */
 export function safeZipSegment(name: string, fallback = "file") {
   let s = name
     .normalize("NFC")
     .replace(/[^\p{L}\p{N}._\- ()]+/gu, "_")
     .replace(/_+/g, "_")
-    .replace(/^[.\s]+|[.\s]+$/g, "")
-    .slice(0, 100)
-    .trim();
+    .replace(EDGE_DOTS, "");
+  // Cutting can expose a dot or space at either end again, so strip once more afterwards.
+  s = fitName(s, MAX_SEGMENT).replace(EDGE_DOTS, "");
   if (!s || /^[._]+$/.test(s)) s = fallback;
-  if (WINDOWS_RESERVED.test(s)) s = `_${s}`;
+  if (WINDOWS_RESERVED.test(s)) s = fitName(`_${s}`, MAX_SEGMENT);
   return s;
 }
 
-/** Adds " (2)", " (3)", ... before the extension when a name is already used (case-insensitive). */
+/**
+ * Adds " (2)", " (3)", ... before the extension when a name is already used (case-insensitive),
+ * shortening the stem when needed so the result stays within MAX_SEGMENT characters.
+ */
 export function uniqueName(used: Set<string>, name: string) {
-  const dot = name.lastIndexOf(".");
-  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  const [stem, ext] = splitExt(name);
   let candidate = name;
-  for (let n = 2; used.has(candidate.toLowerCase()); n++) candidate = `${stem} (${n})${ext}`;
+  for (let n = 2; used.has(candidate.toLowerCase()); n++) {
+    const suffix = ` (${n})${ext}`;
+    candidate = `${stem.slice(0, Math.max(1, MAX_SEGMENT - suffix.length)).replace(/[.\s]+$/, "")}${suffix}`;
+  }
   used.add(candidate.toLowerCase());
   return candidate;
 }

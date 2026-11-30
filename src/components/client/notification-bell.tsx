@@ -79,6 +79,8 @@ export function NotificationBell() {
     await markAllNotificationsRead();
   }
 
+  // The badge text ("9+" above nine) is repeated in the accessible name (WCAG 2.5.3).
+  const badge = data.unread > 9 ? "9+" : String(data.unread);
   return (
     <div className="relative" ref={panelRef}>
       <button
@@ -87,13 +89,13 @@ export function NotificationBell() {
           setOpen((o) => !o);
         }}
         className="relative grid size-9 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
-        aria-label={`Notifications${data.unread ? `, ${data.unread} unread` : ""}`}
+        aria-label={`Notifications${data.unread ? `, ${badge} unread` : ""}`}
         aria-expanded={open}
       >
         <Bell className="size-4" />
         {data.unread > 0 && (
-          <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white animate-pop">
-            {data.unread > 9 ? "9+" : data.unread}
+          <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-danger-foreground animate-pop">
+            {badge}
           </span>
         )}
       </button>
