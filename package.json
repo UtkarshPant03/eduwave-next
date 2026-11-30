@@ -16,7 +16,7 @@
     "live:fake-events": "tsx scripts/live-fake-events.ts",
     "relay": "tsx scripts/whiteboard-relay.ts",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:unit": "tsx --conditions=react-server --test tests/unit/logic.test.ts tests/unit/questions.test.ts tests/unit/submissions.test.ts tests/unit/gradebook.test.ts tests/unit/completion.test.ts tests/unit/groups.test.ts tests/unit/marking.test.ts tests/unit/resources.test.ts tests/unit/live.test.ts tests/unit/whiteboard.test.ts",
+    "test:unit": "tsx --conditions=react-server --test tests/unit/logic.test.ts tests/unit/questions.test.ts tests/unit/submissions.test.ts tests/unit/gradebook.test.ts tests/unit/completion.test.ts tests/unit/groups.test.ts tests/unit/marking.test.ts tests/unit/resources.test.ts tests/unit/live.test.ts tests/unit/whiteboard.test.ts tests/unit/doubts.test.ts",
     "postinstall": "node scripts/copy-excalidraw-assets.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:db": "tsx --conditions=react-server tests/db-integrity.ts",
