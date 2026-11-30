@@ -17,7 +17,7 @@ import { firstIssue, type FormState } from "@/lib/form";
 import { formatDateTime } from "@/lib/format";
 import { audit } from "@/lib/audit";
 import { notifyCourse, notifyUser, notifyUsers } from "@/lib/notify";
-import { checkUpload, checkUploads, MAX_FILES_LIMIT } from "@/lib/uploads";
+import { checkUpload, checkUploads, MAX_FEEDBACK_FILES, MAX_FILES_LIMIT } from "@/lib/uploads";
 import { isForeignKeyViolation } from "@/lib/db-errors";
 import { checkQuestion, GRADING_METHODS, MAX_ATTEMPTS, questionFields, toQuestionColumns } from "@/lib/questions";
 
@@ -553,9 +553,6 @@ export async function gradeSubmission(_: FormState, formData: FormData): Promise
   refresh();
   return { success: "Grade saved and student notified." };
 }
-
-/** Feedback files one submission can carry (all graders together). */
-const MAX_FEEDBACK_FILES = 10;
 
 /**
  * Attaches files to a submission's feedback (graders: `grade.edit`, so TAs too). The

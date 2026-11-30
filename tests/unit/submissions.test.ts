@@ -78,6 +78,20 @@ describe("safe names inside the archive", () => {
     assert.equal(uniqueName(used, "a.pdf"), "a (3).pdf");
     assert.equal(uniqueName(used, "notes"), "notes");
   });
+  it("a numbered duplicate of a 100-character name stays within 100 characters and keeps its extension", () => {
+    const long = safeZipSegment("d".repeat(110) + ".pdf");
+    const used = new Set<string>();
+    assert.equal(uniqueName(used, long), long);
+    const second = uniqueName(used, long);
+    assert.ok(second.length <= 100, `${second.length} characters`);
+    assert.ok(second.endsWith(" (2).pdf"), second.slice(-12));
+  });
+  it("cuts the stem, not the extension, and never leaves a dot or space at the end", () => {
+    assert.equal(safeZipSegment("x".repeat(110) + ".pdf"), "x".repeat(96) + ".pdf");
+    assert.equal(safeZipSegment("y".repeat(99) + ". tail.txt"), "y".repeat(96) + ".txt");
+    const reserved = safeZipSegment("CON." + "z".repeat(120));
+    assert.ok(reserved.startsWith("_CON") && reserved.length <= 100 && !/[. ]$/.test(reserved), reserved);
+  });
 });
 
 describe("multi-file upload limits", () => {

@@ -97,8 +97,16 @@ jobs:
       # Assignment attacks (4.5): crafted calls, leaks, ZIP safety; needs the seeded Lab 2/Lab 4.
       - run: npm run test:assign-attacks
       - run: npm run test:a11y
-      # Assignments (4.5): runs last because it adds assignments, grades and notifications to the
-      # seeded CS201 course (the a11y scan above expects the seed's notification counts).
+      # Assignments (4.5) acceptance: needs the untouched seed (it checks Lab 4's grading queue and
+      # Lab 2's grades, which test:assign-attacks changes), so it gets its own fresh database.
+      - name: Fresh database for the assignments suite
+        run: |
+          pkill -f "next start" || true
+          pkill -f "next-server" || true
+          for i in $(seq 1 30); do curl -sf http://localhost:3100/login > /dev/null || break; sleep 1; done
+          rm -rf .pglite && npm run db:migrate && npm run db:seed
+          npm start -- -p 3100 >> server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3100/login > /dev/null && break; sleep 1; done
       - run: npm run test:assign
       - name: Server log (on failure)
         if: failure()

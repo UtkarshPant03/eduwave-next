@@ -281,6 +281,13 @@ Grading policy (decision D4) is still open, so nothing here assumes Graphic Era'
 
 ## 4.5.0: Phase 3, assignments: several files, versions, feedback files, bulk download (2026-11-28, built, in QA)
 
+**QA round 1 fixes (2026-11-30, no database change)**
+- ZIP download: a file name longer than 100 characters is shortened in the stem, so it keeps its extension (`.pdf` stays `.pdf`), and no archive name ends with a dot or space (Windows can't extract those). Numbered duplicates (" (2)") of a long name also stay within 100 characters. (T1-assign-1, T2-assign-2)
+- Feedback files: the grader's picker checks the number of files left and the 8 MB total before sending, and shows the problem under the field. Before, files over the 9 MB request limit replaced the grading page with "Something went wrong". (T2-assign-1)
+- One-file assignments (the default) behave as before 4.5 again: choosing a new file replaces the attached one (its "Keep" tick is cleared automatically; ticking it again drops the new choice). Before, the picker was disabled until the student unticked the old file. (T1-assign-2, T2-assign-3)
+- Notification bell: the badge's visible "9+" is now part of the button's accessible name ("Notifications, 9+ unread"), and the dark-theme badge uses dark text on the light red (8.5:1 instead of 2.12:1). (T1-assign-3)
+- CI: `test:assign` now runs on its own fresh database (it checks the seeded Lab 4 queue and Lab 2 grades, which `test:assign-attacks` changes).
+
 **Database (migration `0006_assignment_versions`, additive)**
 - `assignments.max_files` (1–20, default 1 = the previous behaviour). New tables `submission_versions`, `submission_files` and `feedback_files`.
 - `submissions` is still the one graded row per student; `text`, `file_id` and `submitted_at` now mirror the **latest** version, so grades, grade history, the grading queue, the gradebook and late flags read exactly what they did before.
