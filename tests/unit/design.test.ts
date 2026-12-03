@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import type { OutlineItem, OutlineSection } from "../../src/lib/data/courses";
 import { actionable, nextItem, shortSectionTitle } from "../../src/lib/next-item";
 import { comingUp, rankUpNext, upNextId, type Deadline, type LateItem, type Opening } from "../../src/lib/up-next";
+import { dayName, formatRelative } from "../../src/lib/format";
 
 const NOW = Date.UTC(2026, 10, 28, 12, 0);
 const H = 3_600_000;
@@ -78,5 +79,21 @@ describe("Coming up: comingUp()", () => {
     assert.deepEqual(keys, ["live-L1", "opens-Q", "due-D2"]);
     assert.equal(days.length, 2, "two calendar days");
     assert.ok(days.every((g) => g.rows.every((r) => dayKey(r.at) === g.key)));
+  });
+});
+
+describe("Coming up: the relative time agrees with the day heading", () => {
+  // Rows sit under a calendar-day heading (dayName) and carry a relative time (formatRelative).
+  // Rounding 24-hour blocks with numeric: "auto" can call an event "tomorrow" while its heading
+  // reads two days ahead. Times are in the app's zone (APP_TIME_ZONE, default Asia/Kolkata).
+  const thursdayEvening = Date.parse("2026-12-03T21:06:00+05:30");
+  it("does not call a Saturday morning event 'tomorrow' on Thursday evening", () => {
+    const saturday = new Date("2026-12-05T09:00:00+05:30");
+    assert.notEqual(dayName(saturday, thursdayEvening), "Tomorrow");
+    assert.notEqual(formatRelative(saturday, thursdayEvening), "tomorrow", "heading says Sat, 5 Dec");
+  });
+  it("counts calendar days, not rounded 24-hour blocks", () => {
+    const sunday = new Date("2026-12-06T08:00:00+05:30");
+    assert.notEqual(formatRelative(sunday, thursdayEvening), "in 2 days", "Sunday is 3 calendar days after Thursday");
   });
 });
