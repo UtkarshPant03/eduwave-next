@@ -375,6 +375,15 @@ try {
   check("a fake image as feedback is refused", Boolean(errorOf(r)), errorOf(r) ?? "");
   r = await addFb(meera, s4Sub, []);
   check("an upload with no file is refused", Boolean(errorOf(r)), errorOf(r) ?? "");
+  // (tester 2, round 3) A named empty file next to a real one is refused, not skipped in silence (T2-assign-14).
+  r = await addFb(meera, s4Sub, [file(`blank-fb-${run}.txt`, Buffer.alloc(0)), file(`real-fb-${run}.txt`, txt("real"))]);
+  const realFb = Object.keys((await gradingRows(meera, atk))["24CS1004"].feedback).some((n) => n === `real-fb-${run}.txt`);
+  check("feedback files: a named empty file in the upload is refused (nothing attached)", Boolean(errorOf(r)) && !realFb, errorOf(r) ?? `${successOf(r)}; real file attached: ${realFb}`);
+  if (realFb) {
+    // Keep the later 6 + 6 parallel check meaningful: remove the file this check attached.
+    const id = (await gradingRows(meera, atk))["24CS1004"].feedback[`real-fb-${run}.txt`].feedbackFileId;
+    await callFormAction(meera, "removeFeedbackFile", [], [["feedbackFileId", id]]);
+  }
   const six = (p) => Array.from({ length: 6 }, (_, i) => file(`${p}${i}-${run}.txt`, txt(`${p}${i}`)));
   const [pa, pb] = await Promise.all([addFb(meera, s4Sub, six("pa")), addFb(ta, s4Sub, six("pb"))]);
   const s4Fb = Object.keys((await gradingRows(meera, atk))["24CS1004"].feedback).length;
@@ -443,6 +452,17 @@ try {
   const s6names = zip3.map((e) => e.name).filter((n) => n.startsWith("24CS1006/"));
   check("ZIP: a cut file name doesn't end with a dot or space", s6names.length === 1 && !/[. ]$/.test(s6names[0]), `${errorOf(r) ?? ""} ${s6names.join(", ")}`);
 
+  // (tester 2, round 2) A name longer than the 120 characters checkUpload stores: the stored
+  // name, the student's download and the ZIP entry must still end in ".pdf" (T2-assign-5).
+  r = await sub(s7, atk, [["text", ""], ["files", file(`${"w".repeat(126)}.pdf`, pdf("longer"))]]);
+  const zip4 = readZip(Buffer.from(await (await dl(meera, atk)).body()));
+  const s7names = zip4.map((e) => e.name).filter((n) => n.startsWith("24CS1007/"));
+  check("ZIP: a file name over 120 characters keeps its extension (.pdf)", s7names.length === 1 && s7names[0].endsWith(".pdf"), `${errorOf(r) ?? ""} ${s7names.join(", ")}`);
+  const s7file = (await gradingRows(meera, atk))["24CS1007"]?.files ?? {};
+  const s7id = Object.entries(s7file).find(([n]) => n.startsWith("www"))?.[1];
+  const s7cd = s7id ? (await meera.request.get(`${BASE}/files/${s7id}`)).headers()["content-disposition"] ?? "" : "";
+  check("a file name over 120 characters downloads with its extension (.pdf)", /\.pdf"?$/.test(s7cd), s7cd);
+
   // UI: feedback files bigger together than the request limit (2 x 5 MB) get a message,
   // not a crashed page (the hint promises "8 MB in total per upload").
   await html(meera, `/instructor/assignments/${atk}`);
@@ -480,6 +500,31 @@ try {
     await html(s11, `/student/assignments/${lab5}`);
     const keepBoxes = await s11.locator('input[name="keep"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
     check("UI: the replacement on a 1-file assignment holds only the new file", keepBoxes.length === 1 && keepBoxes[0].includes(`two-${run}.txt`), keepBoxes.join(" | "));
+    // (tester 2, round 2) A replacement refused in the form (too big) after a valid one was
+    // chosen must leave the attached file kept: submitting then must not drop it (T2-assign-4).
+    await replace.setInputFiles({ name: `three-${run}.txt`, mimeType: "text/plain", buffer: txt("three") });
+    await replace.setInputFiles({ name: `huge-${run}.pdf`, mimeType: "application/pdf", buffer: Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(9 * 1024 * 1024, 0x20)]) });
+    const keptAgain = await s11.locator('input[name="keep"]').first().isChecked();
+    // The student only adds a note and submits, expecting the attached file to stay.
+    await s11.locator('textarea[name="text"]').fill(`a note ${run}`);
+    await s11.getByRole("button", { name: "Update submission" }).click();
+    await s11.getByText(/version \d+ saved|Add some text|accepts at most/).first().waitFor();
+    await html(s11, `/student/assignments/${lab5}`);
+    const afterRefused = await s11.locator('input[name="keep"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
+    check("UI: a replacement refused as too big keeps the attached file (1-file assignment)", keptAgain && afterRefused.length === 1 && afterRefused[0].includes(`two-${run}.txt`), `keep ticked: ${keptAgain}; latest version files: ${afterRefused.join(" | ") || "none"}`);
+    // (tester 2, round 3) An empty (0-byte) file chosen as the replacement unticks Keep in the
+    // form, but the server skips empty files: the new version must not lose the attached file
+    // (the submit is refused, or the attached file is kept) (T2-assign-14).
+    await replace.setInputFiles({ name: `empty-${run}.txt`, mimeType: "text/plain", buffer: Buffer.alloc(0) });
+    await s11.locator('textarea[name="text"]').fill(`empty pick ${run}`);
+    await s11.getByRole("button", { name: "Update submission" }).click();
+    await s11.locator("[data-sonner-toast], [role=alert]").filter({ hasText: /version \d+ saved|empty|Add some text|accepts at most/i }).first().waitFor();
+    await html(s11, `/student/assignments/${lab5}`);
+    const afterEmpty = await s11.locator('input[name="keep"]').evaluateAll((els) => els.map((e) => e.closest("label")?.textContent ?? ""));
+    check("UI: an empty file chosen as the replacement doesn't drop the attached file (1-file assignment)", afterEmpty.length === 1 && afterEmpty[0].includes(`two-${run}.txt`), `latest version files: ${afterEmpty.join(" | ") || "none"}`);
+    // The same through a crafted call: a named, empty file is refused, not skipped in silence.
+    r = await sub(s11, lab5, [["text", `crafted empty ${run}`], ["files", file(`blank-${run}.txt`, Buffer.alloc(0))]]);
+    check("a submission with text and a named empty file is refused, not saved without the file", Boolean(errorOf(r)), errorOf(r) ?? successOf(r) ?? r.text.slice(0, 100));
   } else check("UI: the replacement on a 1-file assignment holds only the new file", false, "input disabled");
 
   // Who may download.

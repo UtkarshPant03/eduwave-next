@@ -121,6 +121,11 @@ export function SubmissionForm({
             if (issue) {
               e.target.value = "";
               setChosen([]);
+              // The refused pick leaves the input empty. If it replaced a valid replacement, that
+              // replacement (which had unticked the attached file) is gone too, so keep the attached
+              // file again: an empty input must never submit a version without it (T2-assign-4).
+              // A file the student unticked by hand (no replacement chosen) stays unticked.
+              if (replaceMode && chosen.length) setDropped(new Set());
             } else {
               setChosen(list.map((f) => f.name));
               // The replacement takes the only slot: leave the attached file out of the new version.

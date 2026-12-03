@@ -4,6 +4,7 @@
  * This stops e.g. an HTML file renamed to .pdf from being served as a document.
  */
 import "server-only";
+import { cutAt, EDGE_DOTS, fitName } from "./filenames";
 
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // keep in sync with serverActions.bodySizeLimit
 /**
@@ -83,9 +84,25 @@ export async function checkUpload(file: File): Promise<CheckedFile | { error: st
     return { error: "That doesn't look like a text file." };
   }
 
-  // Keep only safe characters in the stored name (it ends up in a download header).
-  const safeName = file.name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || `file.${ext}`;
-  return { name: safeName, mimeType, data };
+  return { name: storedName(file.name, ext), mimeType, data };
+}
+
+/** Longest stored file name (UTF-16 code units). */
+export const MAX_STORED_NAME = 120;
+
+/**
+ * The name a file is stored and shown under. Letters, combining marks and digits of every
+ * script stay (a Hindi or Tamil name remains readable, and two such files stay
+ * distinguishable); separators, control and format characters (bidi overrides), markup and
+ * other punctuation become "_". Downloads send it percent-encoded (filename*=UTF-8''), so it
+ * never reaches a header raw. A long name is cut in the stem, so the extension that the type
+ * check used is kept, and never inside a character.
+ */
+export function storedName(original: string, ext: string) {
+  const cleaned = original.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}_.\- ]+/gu, "_");
+  const fitted = fitName(cleaned, MAX_STORED_NAME);
+  const stem = fitted.toLowerCase().endsWith(`.${ext}`) ? fitted.slice(0, -(ext.length + 1)) : fitted;
+  return stem.replace(EDGE_DOTS, "") ? fitted : `file.${ext}`;
 }
 
 /**
@@ -100,7 +117,7 @@ export async function checkUploads(entries: FormDataEntryValue[], max: number): 
   const out: CheckedFile[] = [];
   for (const f of list) {
     const r = await checkUpload(f);
-    if ("error" in r) return { error: list.length > 1 ? `${f.name.slice(0, 80)}: ${r.error}` : r.error };
+    if ("error" in r) return { error: list.length > 1 ? `${cutAt(f.name, 80)}: ${r.error}` : r.error };
     out.push(r);
   }
   return out;

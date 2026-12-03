@@ -12,6 +12,8 @@
  * Pure module (no database access): unit-tested in tests/unit/submissions.test.ts.
  */
 
+import { cutAt, EDGE_DOTS, fitName, splitExt } from "./filenames";
+
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -41,39 +43,20 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 
 /** Longest segment (folder or file name) written into an archive. */
 export const MAX_SEGMENT = 100;
-/** Longest tail after the last dot still treated as an extension (".docx", ".jpeg"). */
-const MAX_EXT = 10;
-
-/** Dots and spaces at either end: Windows drops or refuses them, and a leading dot hides a file. */
-const EDGE_DOTS = /^[.\s]+|[.\s]+$/g;
-
-/** Splits "name.ext" into stem and ".ext" (no extension for dot-files or overlong tails). */
-function splitExt(name: string): [string, string] {
-  const dot = name.lastIndexOf(".");
-  return dot > 0 && name.length - dot <= MAX_EXT + 1 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
-}
-
-/**
- * Shortens a name to at most `max` characters by cutting the stem, so the extension (and
- * with it the program that opens the file) survives; the cut never ends in a dot or space.
- */
-function fitName(name: string, max: number) {
-  if (name.length <= max) return name;
-  const [stem, ext] = splitExt(name);
-  if (ext.length >= max) return name.slice(0, max).replace(EDGE_DOTS, "");
-  return stem.slice(0, max - ext.length).replace(EDGE_DOTS, "") + ext;
-}
 
 /**
  * One safe path segment (a folder or file name inside the archive): no separators, no
  * "." or ".." (so nothing can escape the extraction folder), no control or shell-special
  * characters, no names Windows refuses, at most MAX_SEGMENT characters with the extension
- * kept, never ending in a dot or space. Never empty.
+ * kept, never ending in a dot or space, never cut inside a character. Never empty.
+ *
+ * Letters, combining marks (Indic vowel signs and viramas, accents) and digits of every
+ * script are kept; the ZIP writer flags names as UTF-8.
  */
 export function safeZipSegment(name: string, fallback = "file") {
   let s = name
     .normalize("NFC")
-    .replace(/[^\p{L}\p{N}._\- ()]+/gu, "_")
+    .replace(/[^\p{L}\p{M}\p{N}._\- ()]+/gu, "_")
     .replace(/_+/g, "_")
     .replace(EDGE_DOTS, "");
   // Cutting can expose a dot or space at either end again, so strip once more afterwards.
@@ -92,7 +75,7 @@ export function uniqueName(used: Set<string>, name: string) {
   let candidate = name;
   for (let n = 2; used.has(candidate.toLowerCase()); n++) {
     const suffix = ` (${n})${ext}`;
-    candidate = `${stem.slice(0, Math.max(1, MAX_SEGMENT - suffix.length)).replace(/[.\s]+$/, "")}${suffix}`;
+    candidate = `${cutAt(stem, Math.max(1, MAX_SEGMENT - suffix.length)).replace(/[.\s]+$/, "")}${suffix}`;
   }
   used.add(candidate.toLowerCase());
   return candidate;
