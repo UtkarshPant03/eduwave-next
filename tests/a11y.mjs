@@ -86,6 +86,10 @@ for (const theme of ["light", "dark"]) {
   await scan(ins, course, theme, "Attendance");
   const sheet = await ins.locator('a[href*="/attendance/"]:not([href$="/export"])').first().getAttribute("href");
   await scan(ins, sheet, theme);
+  // 4.6 gradebook: the staff gradebook tab (weighted: categories, "Not released" and override markers),
+  // the setup page (method, categories, scale, items) and the overrides page (forms, active list, history).
+  await scan(ins, course, theme, "Gradebook");
+  for (const p of [`${course}/gradebook/setup`, `${course}/gradebook/overrides`]) await scan(ins, p, theme);
   // 4.5: grading view with a submission's version history and feedback files open (Lab 2,
   // Ananya: 2 versions + a feedback file), and an ungraded one with the feedback upload box (Lab 4).
   await scan(ins, lab2, theme, undefined, async (p) => {
@@ -116,6 +120,8 @@ for (const theme of ["light", "dark"]) {
     "/student/calendar", "/student/boards", "/student/account",
   ]) await scan(stu, p, theme);
   await scan(stu, sCourse, theme, "Attendance");
+  // 4.6: the student's grades tab (category column, "Not released" for Lab 4, adjusted value, breakdown, scale).
+  await scan(stu, sCourse, theme, "Grades");
   // 4.4: a quiz with two finished attempts (attempts table, counted value) and one that opens later.
   await stu.goto(BASE + sCourse);
   const sQuiz3 = await hrefOf(stu, "/student/quizzes/", "Quiz 3");

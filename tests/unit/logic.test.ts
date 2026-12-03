@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assignmentWindow, courseTotal, letterFor } from "../../src/lib/grading";
+import { applyCourseOverride, assignmentWindow, categoryResults, courseTotal, letterFor, scaleProblem, weightedTotal, type GradeBand } from "../../src/lib/grading";
 import { attemptEndsAt, buildLayout, GRACE_MS, isAttemptOpen } from "../../src/lib/quiz-engine";
 import { checkUpload, isInlineSafe, MAX_STORED_NAME, MAX_UPLOAD_BYTES, storedName } from "../../src/lib/uploads";
 import { contentDisposition } from "../../src/lib/filenames";
@@ -586,5 +586,141 @@ describe("ZIP manifest CSV (spec 2, criterion 5)", () => {
     const text = csvString([["Student ID", "Name"], ["24CS1001", '=HYPERLINK("http://evil")']]);
     assert.ok(text.startsWith("\uFEFF"));
     assert.equal(text.slice(1), `"Student ID","Name"\r\n"24CS1001","'=HYPERLINK(""http://evil"")"`);
+  });
+});
+
+/* ---------- 4.6 gradebook (QA round 1, tester 1): independent checks of the pure rules ---------- */
+
+describe("gradebook 4.6: weighted total against an independent formula", () => {
+  const cats = [
+    { id: "a", name: "A", weight: 50 },
+    { id: "b", name: "B", weight: 30 },
+    { id: "c", name: "C", weight: 20 },
+  ];
+  const g = (earned: number, possible: number, categoryId: string | null, counted = true) => ({
+    earned: counted ? earned : null,
+    possible,
+    counted,
+    status: (counted ? "graded" : "upcoming") as "graded" | "upcoming",
+    categoryId,
+  });
+  it("equals the sum of weight x percentage over the categories with counted items, re-normalised, on random books", () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    for (let n = 0; n < 1500; n++) {
+      const cells = Array.from({ length: 1 + Math.floor(rand() * 9) }, () => {
+        const possible = 1 + Math.floor(rand() * 40);
+        return g(Math.floor(rand() * (possible + 1)), possible, cats[Math.floor(rand() * 3)].id, rand() < 0.7);
+      });
+      const parts = cats
+        .map((c) => {
+          const mine = cells.filter((x) => x.counted && x.categoryId === c.id);
+          const possible = mine.reduce((s, x) => s + x.possible, 0);
+          return possible > 0 ? { w: c.weight, pct: (mine.reduce((s, x) => s + (x.earned ?? 0), 0) / possible) * 100 } : null;
+        })
+        .filter((x): x is { w: number; pct: number } => x != null);
+      const expected = parts.length ? parts.reduce((s, x) => s + x.w * x.pct, 0) / parts.reduce((s, x) => s + x.w, 0) : null;
+      const t = weightedTotal(cells, cats);
+      if (expected == null) assert.equal(t.percent, null);
+      else assert.ok(Math.abs(t.percent! - expected) < 1e-9, `${t.percent} vs ${expected}`);
+      assert.equal(t.letter?.letter ?? null, expected == null ? null : letterFor(Math.round(expected))?.letter);
+    }
+  });
+  it("a single category with counted items carries the whole total whatever its weight", () => {
+    assert.equal(weightedTotal([g(8, 10, "c")], cats).percent, 80);
+  });
+  it("an item whose category is unknown (deleted) is reported, never counted", () => {
+    const t = weightedTotal([g(10, 10, "a"), g(0, 10, "gone")], cats);
+    assert.equal(t.percent, 100);
+    assert.equal(t.uncategorised, 1);
+  });
+  it("the letter follows the displayed whole-number percentage (89.5% shows 90% and is an O)", () => {
+    // 179/200 = 89.5%: Math.round gives 90, so O; 1789/2000 = 89.45% gives 89, so A+.
+    assert.equal(weightedTotal([g(179, 200, "a")], cats).letter?.letter, "O");
+    assert.equal(weightedTotal([g(1789, 2000, "a")], cats).letter?.letter, "A+");
+  });
+  it("categoryResults ignores uncounted cells and rounds the earned sum to 2 decimals", () => {
+    const r = categoryResults([g(0.1, 1, "a"), g(0.2, 1, "a"), g(5, 5, "a", false)], cats);
+    assert.equal(r[0].earned, 0.3);
+    assert.equal(r[0].possible, 2);
+    assert.equal(r[1].percent, null);
+  });
+});
+
+describe("gradebook 4.6: scale validation edge cases", () => {
+  const band = (letter: string, min: number, points = 1): GradeBand => ({ letter, label: "", min, points });
+  it("accepts a one-band scale at 0 and a scale with a band at 100", () => {
+    assert.equal(scaleProblem([band("P", 0)]), null);
+    assert.equal(scaleProblem([band("T", 100), band("F", 0)]), null);
+  });
+  it("refuses empty, more than 20 bands, blank or over-long letters", () => {
+    assert.match(scaleProblem([]) ?? "", /at least one/i);
+    assert.match(scaleProblem(Array.from({ length: 21 }, (_, i) => band(`L${i}`, 100 - i * 5))) ?? "", /at most 20/i);
+    assert.match(scaleProblem([band("   ", 0)]) ?? "", /letter/);
+    assert.match(scaleProblem([band("ABCDEFGHI", 0)]) ?? "", /8 characters/);
+  });
+  it("treats letters differing only by case or surrounding spaces as the same letter", () => {
+    assert.match(scaleProblem([band("A", 50), band(" a ", 0)]) ?? "", /twice/);
+  });
+  it("refuses fractional and out-of-range minimums, points above 100 and NaN points", () => {
+    assert.match(scaleProblem([band("A", 50.5), band("F", 0)]) ?? "", /whole number/);
+    assert.match(scaleProblem([band("A", 101), band("F", 0)]) ?? "", /whole number/);
+    assert.match(scaleProblem([band("A", 50, 101), band("F", 0)]) ?? "", /points/);
+    assert.match(scaleProblem([band("A", 50, Number.NaN), band("F", 0)]) ?? "", /points/);
+  });
+  it("letterFor sorts an unsorted scale and finds a band for every percentage", () => {
+    const scale = [band("F", 0, 0), band("A", 80, 4), band("B", 50, 2)];
+    assert.equal(letterFor(79.99, scale)?.letter, "B");
+    assert.equal(letterFor(80, scale)?.letter, "A");
+    for (let p = 0; p <= 100; p++) assert.ok(letterFor(p, scale));
+    assert.equal(letterFor(null, scale), null);
+    assert.equal(letterFor(Number.NaN, scale), null);
+  });
+  it("an empty scale falls back to the default 10-point scale", () => {
+    assert.equal(letterFor(95, [])?.letter, "O");
+  });
+});
+
+describe("gradebook 4.6: course-total override edge cases", () => {
+  const total = courseTotal([{ earned: 30, possible: 100, counted: true, status: "graded" }]);
+  it("with both a percentage and a letter the letter wins but the percentage is kept", () => {
+    const t = applyCourseOverride(total, { percent: 95, letter: "P" });
+    assert.equal(t.percent, 95);
+    assert.equal(t.letter?.letter, "P");
+    assert.equal(t.calculatedLetter?.letter, "F");
+  });
+  it("an override percentage right at a band edge uses the rounded value (89.5 gives O)", () => {
+    assert.equal(applyCourseOverride(total, { percent: 89.5, letter: null }).letter?.letter, "O");
+  });
+  it("an override on a student with nothing counted yet still produces a total and letter", () => {
+    const empty = courseTotal([]);
+    assert.equal(empty.percent, null);
+    const t = applyCourseOverride(empty, { percent: 72, letter: null });
+    assert.equal(t.percent, 72);
+    assert.equal(t.letter?.letter, "A");
+    assert.equal(t.calculatedPercent, null);
+  });
+  it("a letter-only override on a student with nothing counted keeps the percentage empty", () => {
+    const t = applyCourseOverride(courseTotal([]), { percent: null, letter: "B" });
+    assert.equal(t.percent, null);
+    assert.equal(t.letter?.letter, "B");
+  });
+  it("uses the course's own scale for the letter and its points", () => {
+    const scale: GradeBand[] = [{ letter: "S", label: "", min: 0, points: 1 }];
+    const t = applyCourseOverride(total, { percent: 10, letter: null }, scale);
+    assert.equal(t.letter?.letter, "S");
+    assert.equal(t.letter?.points, 1);
+  });
+});
+
+describe("gradebook 4.6: capabilities", () => {
+  it("TAs can edit item grades (overrides) and view, but not manage the course (scale, categories, course totals)", () => {
+    assert.equal(staffCan("teaching_assistant", "grade.edit"), true);
+    assert.equal(staffCan("teaching_assistant", "grade.view"), true);
+    assert.equal(staffCan("teaching_assistant", "course.manage"), false);
+    for (const role of ["instructor", "coordinator"] as const) {
+      assert.equal(staffCan(role, "course.manage"), true);
+      assert.equal(staffCan(role, "grade.edit"), true);
+    }
   });
 });
