@@ -82,6 +82,11 @@ A private channel for doubts outside live classes (SPEC-10, requested by the own
 
 **Verified by Dev 1:** typecheck, lint, build, unit tests, from-scratch migrate + seed, `drizzle-kit generate` reporting no pending change; a scripted check of the database rules on seeded data (moving a board to another course or out of a course, a course board made by a student, missing or extra access mode, a shared course board, a live class linking another course's board or a personal board: all refused; deleting a linked board unlinks the class); a local browser smoke run with the relay (staff and a student on the collaborative board both "Live: 2 people", a rectangle drawn by staff arrives at the student over the relay, both save; a student on the view-only board gets no drawing tools; "Open class whiteboard" in the student's outline). **Not done:** browser test suite, upgrade of a seeded 0012 database, PostgreSQL, a load test of the relay.
 
+**Fixed before QA (2026-12-03, pre-QA hardening):**
+- **Whiteboard fonts are served only by eduWave; no request goes to esm.sh.** Every board page logged about 230 Content Security Policy errors (`font-src 'self' data:`) for `https://esm.sh/@excalidraw/excalidraw@0.18.1/dist/prod/fonts/...`, although the fonts were already copied to `public/excalidraw-assets` and loaded from there. Cause: Excalidraw 0.18.1 always adds the esm.sh address as a second source of every font, whatever `EXCALIDRAW_ASSET_PATH` says, and Chromium checks the CSP for every source as soon as the font face is created. Fix: `components/client/excalidraw-self-hosting.ts` (imported before Excalidraw) sets the asset path and leaves Excalidraw's esm.sh source out when a self-hosted source remains (`lib/whiteboard/fonts.ts`, 3 unit tests; with no asset path the CDN source is kept, so a broken setup still shows up). The fonts are now also copied before every build (`prebuild`, which fails if the package's fonts are missing), starting from a clean folder. **The CSP is unchanged.** Checked in Edge: staff and student boards make no request to esm.sh, show no CSP error, and new text renders in Excalifont from `/excalidraw-assets/`.
+- **Board accessibility:** Excalidraw's main menu button had no accessible name, and its zoom button showed "100%" while its name was only "Reset zoom" (WCAG 4.1.2 and 2.5.3). The board now names the menu button "Menu" and keeps the zoom button's name as "<shown %>, reset zoom" as the zoom changes. Found by an axe scan of the 4.7–5.2 pages (`TESTING.md`, "Pre-QA hardening of 4.7–5.2").
+- Remaining console message on board pages: "Permissions policy violation: unload is not allowed", from Excalidraw's own `unload` listener, which Edge blocks by default; nothing depends on it.
+
 ## 5.0.0: Phase 4a, self-hosted Jitsi with JWT, server-side live-class attendance, session history (2026-11-29, built, in QA)
 
 **Off by default (decision D5 is open: there is no university Jitsi server yet).** With no Jitsi token settings, live classes work exactly as before: public meet.jit.si links (or `JITSI_DOMAIN` without tokens), and no participation is captured. **Nothing here was tested against a real Jitsi server**; the token claims, lobby settings and event format come from the official Jitsi documentation and from reading the Prosody plugin source code (sources in `DEPLOYMENT.md`, "Self-hosted Jitsi"). The whole flow was exercised locally with fake events.
@@ -253,6 +258,8 @@ Nothing changes for existing courses: every existing assignment stays individual
 
 **Tests**
 - New `tests/unit/groups.test.ts` (10 checks: random splits keep everyone once, N groups / groups of at most N with sizes differing by at most one, no empty groups, names, group restriction evaluation and staff descriptions). `test:unit` goes from 106 to 116.
+
+**Fixed before QA (2026-12-03, pre-QA hardening):** on the Groups page, the "used by" assignment links inside a line of text were told apart by colour only (1.24:1 against the text, WCAG 1.4.1); they are underlined now.
 
 ## 4.7.0: Phase 3 P2, completion conditions, restrict access, course completion (2026-11-28, built, in QA)
 

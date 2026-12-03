@@ -31,6 +31,21 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 npm run db:migrate        # applies pending migrations; running it again is a no-op
 ```
 
+### Upgrade and PostgreSQL checks of 0008–0014 (pre-QA hardening, 2026-12-03)
+
+Checked on `p3-dev1` after merging `p3-integration` `6f16f32` (Windows 11, Node 22; PostgreSQL 18.6 in a throwaway cluster on port 5434, never the installed service).
+
+| Check | PGlite | PostgreSQL 18.6 |
+|---|---|---|
+| Fresh database: `db:migrate`, `db:migrate` again (no-op), `db:seed` | pass | pass |
+| `test:db` on a fresh throwaway database | 117/117 | 117/117 |
+| Upgrade: database migrated (0000–0007) and seeded with the code of `p3-integration` `6f16f32` (exported with `git archive`), then `db:migrate` of this branch (0008–0014) on the same database | pass, 15 migrations recorded | pass, 15 migrations recorded |
+| Every table that existed before the upgrade (48): same row count and same md5 over all its original columns | 48/48 identical | 48/48 identical |
+| Key figures before = after: users 17, courses 4, enrolments 45, quiz attempts 15 (15 submitted, scores summing to 57 of 75), answers 69, submissions 19 (12 graded, grades summing to 192), submission versions 20, gradebook overrides 1, attendance records 36 | identical | identical |
+| The app starts on the upgraded database: sign-in, student dashboard, grades and course page, instructor dashboard, course page and gradebook setup (HTTP 200, no error page) | pass | pass |
+
+What this does and doesn't show: the new columns are additive and the back-fills change no value of an existing column (the md5 covers every original column of every pre-existing table). The upgrade was tested in one step from the 4.6 seed to 0014, not from the intermediate seeded states (for example a 4.9 database with rubric data upgraded by 0011). `test:db` has no checks yet for the rules added by 0008–0014; they were checked by Dev 1's scripted checks when each migration was written (CHANGELOG), and need `test:db` checks in QA.
+
 ### Plan for `0014_doubt_chat` (Phase 4c, written before the change)
 
 **Status.** Implemented in 5.2.0 (in QA). Verified on PGlite as a fresh install (migrate + seed, `drizzle-kit generate` reports no pending change) and by a scripted check of the rules below on the seeded data (34 cases: a doubt by a non-enrolled student, one starting resolved, a short subject, changing the student or subject, messages by another student, another course's staff or an admin, a message filed under another course, an item of another course, a 4,001-character body, editing a message, deleting one after 5 minutes, hard-deleting a message, conversation or live attachment, editing an attachment, a wrong attachment type, another uploader, a 4th attachment, a size that doesn't match the data, editing history, locking by a student or without a reason, resolving by another student or another course's staff, a message into or resolving of a locked doubt, deleting the course: all refused; a staff reply makes it answered, resolving then a message reopens it, lock and unlock are written to the history, a fresh message deleted within 5 minutes is emptied with its attachments removed and an event written, and a maintenance-transaction purge works). **Not yet verified as an upgrade of a seeded 0013 database, and not on PostgreSQL** (QA).
