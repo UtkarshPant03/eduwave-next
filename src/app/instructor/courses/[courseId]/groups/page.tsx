@@ -58,7 +58,7 @@ export default async function GroupsPage({ params }: PageProps<"/instructor/cour
                       {set.assignments.map((a, i) => (
                         <span key={a.id}>
                           {i > 0 && ", "}
-                          <Link href={`/instructor/assignments/${a.id}`} className="text-accent hover:underline">{a.title}</Link>
+                          <Link href={`/instructor/assignments/${a.id}`} className="text-accent underline underline-offset-2">{a.title}</Link>
                         </span>
                       ))}
                     </>

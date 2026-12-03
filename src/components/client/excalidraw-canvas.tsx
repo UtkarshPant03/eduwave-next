@@ -6,7 +6,7 @@ import "./excalidraw-self-hosting";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { boardRelayToken } from "@/app/actions/boards";
 import { type CollabSession, type CollabStatus, sceneVersion, startCollab } from "./whiteboard-collab";
 
@@ -30,6 +30,31 @@ function useIsDark() {
     };
   }, []);
   return dark;
+}
+
+/**
+ * Accessible names Excalidraw 0.18.1 leaves out (found by an axe scan of the board pages):
+ * the main menu trigger has no name (WCAG 4.1.2), and the zoom button shows "100%" while its
+ * name is only "Reset zoom" (WCAG 2.5.3, the visible text must be part of the name). Excalidraw
+ * has no prop for either, so they are set on its DOM and kept up to date as the zoom changes.
+ */
+function useExcalidrawNames(root: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const apply = () => {
+      const menu = el.querySelector<HTMLButtonElement>(".main-menu-trigger");
+      if (menu && !menu.getAttribute("aria-label")) menu.setAttribute("aria-label", "Menu");
+      const zoom = el.querySelector<HTMLButtonElement>(".reset-zoom-button");
+      const shown = zoom?.textContent?.trim();
+      if (zoom && shown && zoom.getAttribute("aria-label") !== `${shown}, reset zoom`) zoom.setAttribute("aria-label", `${shown}, reset zoom`);
+    };
+    apply();
+    // Only content changes are observed, so setting attributes doesn't re-trigger the observer.
+    const obs = new MutationObserver(apply);
+    obs.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => obs.disconnect();
+  }, [root]);
 }
 
 export default function ExcalidrawCanvas({
@@ -58,6 +83,8 @@ export default function ExcalidrawCanvas({
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [live, setLive] = useState(false);
   const session = useRef<CollabSession | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useExcalidrawNames(root);
   const statusRef = useRef(onCollabStatus);
   useEffect(() => {
     statusRef.current = onCollabStatus;
@@ -82,26 +109,29 @@ export default function ExcalidrawCanvas({
   }, [api, collabBoardId]);
 
   return (
-    <Excalidraw
-      // Excalidraw's own types are stricter than our stored JSON; the data came from Excalidraw.
-      initialData={{ elements: initialScene.elements as never, files: (initialScene.files ?? {}) as never, scrollToContent: true }}
-      excalidrawAPI={(a) => {
-        setApi(a);
-        onApi?.(a);
-      }}
-      isCollaborating={live}
-      viewModeEnabled={readOnly}
-      theme={dark ? "dark" : "light"}
-      UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: { saveFileToDisk: true } } }}
-      onPointerUpdate={(p) => session.current?.pointer(p)}
-      onChange={(elements, _appState, files) => {
-        // Sum of element versions changes only when the drawing itself changes.
-        const version = sceneVersion(elements);
-        const s = session.current;
-        const local = !s || version !== s.appliedVersion();
-        if (local) s?.localChange();
-        onSceneChange({ elements: elements as unknown[], files: files as Record<string, unknown> }, version, local);
-      }}
-    />
+    // display: contents keeps Excalidraw sized by the editor's own container.
+    <div ref={root} style={{ display: "contents" }}>
+      <Excalidraw
+        // Excalidraw's own types are stricter than our stored JSON; the data came from Excalidraw.
+        initialData={{ elements: initialScene.elements as never, files: (initialScene.files ?? {}) as never, scrollToContent: true }}
+        excalidrawAPI={(a) => {
+          setApi(a);
+          onApi?.(a);
+        }}
+        isCollaborating={live}
+        viewModeEnabled={readOnly}
+        theme={dark ? "dark" : "light"}
+        UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: { saveFileToDisk: true } } }}
+        onPointerUpdate={(p) => session.current?.pointer(p)}
+        onChange={(elements, _appState, files) => {
+          // Sum of element versions changes only when the drawing itself changes.
+          const version = sceneVersion(elements);
+          const s = session.current;
+          const local = !s || version !== s.appliedVersion();
+          if (local) s?.localChange();
+          onSceneChange({ elements: elements as unknown[], files: files as Record<string, unknown> }, version, local);
+        }}
+      />
+    </div>
   );
 }
