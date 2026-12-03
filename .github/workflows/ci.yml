@@ -99,6 +99,9 @@ jobs:
       # Assignment attacks (4.5): crafted calls, leaks, ZIP safety; needs the seeded Lab 2/Lab 4.
       - run: npm run test:assign-attacks
       - run: npm run test:a11y
+      # Redesign regression checks (dashboard, phone tab bar, More sheet, Continue, completion,
+      # focus on the file picker, field boundaries); runs on the data the suites above leave.
+      - run: npm run test:design
       # Assignments (4.5) acceptance: needs the untouched seed (it checks Lab 4's grading queue and
       # Lab 2's grades, which test:assign-attacks changes), so it gets its own fresh database.
       - name: Fresh database for the assignments suite

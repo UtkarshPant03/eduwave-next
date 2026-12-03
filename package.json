@@ -27,6 +27,7 @@
     "test:assign": "node tests/assign.mjs",
     "test:assign-attacks": "node tests/assign-attacks.mjs",
     "test:a11y": "node tests/a11y.mjs",
+    "test:design": "node tests/design.mjs",
     "test:perf": "node tests/perf.mjs",
     "create-admin": "tsx scripts/create-admin.ts"
   },
