@@ -594,7 +594,40 @@ try {
   const longZip2 = readZip(await (await meera.request.get(`${BASE}/instructor/assignments/${dfltId}/download`)).body());
   const longEntry2 = longZip2.find((e) => e.name.startsWith("24CS1004/"))?.name ?? "";
   check("a file name over 120 characters keeps its extension when stored and in the ZIP", /\.pdf$/.test(storedLong) && /\.pdf$/.test(longEntry2), `${storedLong.slice(-16)} | ${longEntry2.slice(-16)}`);
-  for (const p of [ananya, arjun, diya, kabir, ta, rahul, admin, anon]) await p.context().close();
+
+  /* ------------------- round 3: Unicode file names, end to end ------------------- */
+  // T1-assign-17: Hindi and Tamil file names stay readable and distinguishable for the
+  // student, the grader, the single download and the ZIP.
+  const uniId = (await callAction(meera, "createAssignment", [{ ...base, title: `Unicode names ${run}`, maxFiles: 5 }], courseUrl)).location.match(/assignments\/([0-9a-f-]{36})/)?.[1];
+  const ishaan = await signIn("24CS1005");
+  const indic = ["निबंध.pdf", "सारांश.pdf", "தமிழ்.pdf"];
+  await callFormAction(ishaan, "submitAssignment", [["assignmentId", uniId], ...indic.map((n, i) => ["files", file(n, pdf(`indic ${i}`), "application/pdf")])], `/student/assignments/${uniId}`);
+  await ishaan.goto(`${BASE}/student/assignments/${uniId}`);
+  const indicLinks = await fileLinks(ishaan.locator("main"));
+  const indicHeader = decodeURIComponent((await ishaan.request.get(`${BASE}${indicLinks["निबंध.pdf"]}`)).headers()["content-disposition"]?.split("''")[1] ?? "");
+  await meera.goto(`${BASE}/instructor/assignments/${uniId}`);
+  const indicGrader = Object.keys(await fileLinks(meera.locator("main")));
+  const indicZip = readZip(await (await meera.request.get(`${BASE}/instructor/assignments/${uniId}/download`)).body()).map((e) => e.name).filter((n) => n.startsWith("24CS1005/"));
+  check(
+    "Hindi and Tamil file names stay readable for student, grader, download and ZIP",
+    indic.every((n) => n in indicLinks && indicGrader.includes(n) && indicZip.includes(`24CS1005/${n}`)) && indicHeader === "निबंध.pdf",
+    `${Object.keys(indicLinks).join(", ")} | ${indicZip.join(", ")} | ${indicHeader}`,
+  );
+  // T1-assign-18: invisible characters that count as letters or marks (variation selector,
+  // Hangul filler) must not make one file look exactly like another, or look nameless.
+  const lookalikes = ["report.pdf", "report\uFE0F.pdf", "\u3164.pdf"];
+  const visible = await signIn("24CS1006");
+  await callFormAction(visible, "submitAssignment", [["assignmentId", uniId], ...lookalikes.map((n, i) => ["files", file(n, pdf(`look ${i}`), "application/pdf")])], `/student/assignments/${uniId}`);
+  await meera.goto(`${BASE}/instructor/assignments/${uniId}`);
+  await fileLinks(meera.locator("main")); // waits until the streamed file links are in
+  const graderNames = (await meera.locator('main a[href^="/files/"] .truncate').allTextContents()).filter((n) => /report|\.pdf/.test(n) && !indic.includes(n));
+  const looks = graderNames.map((n) => n.replace(/\p{Default_Ignorable_Code_Point}/gu, ""));
+  check(
+    "the grader can tell look-alike file names apart (no invisible characters kept)",
+    looks.length === 3 && new Set(looks).size === 3 && !looks.includes(".pdf"),
+    JSON.stringify(graderNames),
+  );
+  for (const p of [ananya, arjun, diya, kabir, ta, rahul, admin, anon, ishaan, visible]) await p.context().close();
 } catch (err) {
   check("unexpected error", false, err.message.split("\n")[0]);
   if (meera) console.log("URL at failure:", meera.url());
