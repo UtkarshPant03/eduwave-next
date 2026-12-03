@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.6.0 (unreleased)
+## 4.7.0 (unreleased): Redesign "Bright Notebook"
 
 ### Redesign: "Bright Notebook", phase 3 and design QA round A fixes (2026-11-30, branch `p3-design`, not yet in QA)
 
@@ -121,7 +121,54 @@ A visual redesign only: no database migration, and no change to Server Actions, 
 - **Baseline on the UI before the redesign** (same seed and build steps): axe with `wcag22aa` found 1 blocking rule (target size of the calendar chips, 18.7 px tall, light and dark); the extra checks found 171 failures (26 horizontal-scroll, 85 clipped focus rings in the sidebar and tab list, 60 looping animations under reduced motion) and 4 advisory notes. **After:** 0 axe violations and 0 extra-check findings, so the baseline file is empty.
 - New `tests/unit/tokens.test.ts` (in `test:unit`): every token pairing's WCAG contrast in both themes, colour-vision distances, the remapping, and that `globals.css` matches the token file.
 - New `npm run test:perf`: LCP, CLS, transfer and font bytes on a throttled phone profile (4 Mbps, 114 ms RTT, 4x CPU, 360 x 800, cold cache, median of 3). Measured on this machine before / after: LCP `/login` 668 / 644 ms, `/student` 856 / 700, course 972 / 664, quiz 704 / 608, grades 680 / 624; transfer 233 / 252 KB, 272 / 275, 284 / 284, 257 / 274, 387 / 390 (at most +8%, within the 10% budget); fonts 52.9 KB both; CLS 0. Single-machine numbers, useful only as a comparison.
+## 4.6.0: Phase 3, gradebook: categories and weights, scale as data, overrides, release (2026-11-28, built, in QA)
+
+Grading policy (decision D4) is still open, so nothing here assumes Graphic Era's scheme: every course keeps exactly the old gradebook until its staff change it.
+
+**Database (migration `0007_gradebook`, additive)**
+- `courses.grade_total_method` (`points` default = the old calculation, or `weighted`). New tables `grade_categories` (name, weight 0–100), `grade_bands` (the course's scale: letter, label, minimum %, grade points), `grade_overrides` and `grade_override_events`. `assignments` and `quizzes` get `grade_category_id` (composite FK keeps it in the same course) and `grades_released` (default true).
+- **Back-fill:** every existing course gets today's 10-point scale as data; new courses get it from a trigger. Existing courses stay in points mode with every item released, so every number, letter and GPA is unchanged.
+- **Rules in the database:** override target is at most one item and can't change; values in range (item points ≥ 0 and ≤ the assignment's maximum, course percent 0–100, course letter must be a band of the course's scale); non-empty reason; the student is enrolled; every override and removal is written to `grade_override_events` by a trigger, which is append-only. An assignment's maximum can't drop below an override (extends the existing trigger). Plan and rollback: `DATABASE.md`.
+
+**Staff**
+- **Gradebook setup** page (`course.manage`): choose the total method; create, rename, re-weight and remove categories in one save (weights must total 100 in weighted mode, checked on the server); give each assignment and quiz a category and choose whether its grades are released; edit the grade scale (minimums strictly descending, a band at 0, unique letters, points ≥ 0; "Use the default 10-point scale" resets it). Placeholders only ("e.g. Internal assessment"), no pre-filled category names.
+- **Weighted total** = Σ(weight × category %) over categories with counted items, re-normalised over those categories' weights. **Uncategorised items are refused in weighted mode**: switching is refused until every item has a category, and new or edited items in a weighted course must name one (the builders show a "Gradebook category" select when the course has categories).
+- **Overrides** page: staff with `grade.edit` (TAs included) override one item's points for one student; staff with `course.manage` override a course total (percentage, letter or both). A reason is mandatory, including to remove one. Active overrides and the full history (who, old, new, reason, when) are listed. Submissions, attempts and their scores are never changed.
+- Gradebook table and CSV show each item's category and release state, per-category percentages, the weighted total when used, the letter from the course's scale, and override markers (CSV: an "Overridden" column).
+- Releasing an item's grades notifies the class. Grading an unreleased assignment doesn't notify the student.
+
+**Students**
+- Unreleased items show **"Not released"**; they don't count in the total, the category breakdown or the GPA the student sees. Their grade, feedback, feedback files, quiz scores, answer key and per-question marks are removed on the server (page payload, feedback file downloads, notifications).
+- The course Grades tab shows each item's category, a "By category" breakdown (released items only), the course's own scale, and a note when a value or the course total was set by the instructor (reasons are staff-only).
+- The Grades page uses each course's scale for the letter and grade points (identical for courses on the default scale).
+
+**Seed**
+- CS201 uses weighted categories **"Labs (sample)" 60% and "Quizzes (sample)" 40%** (sample data, not a policy); Lab 4's grades are not released; Diya Negi's (24CS1003) Quiz 1 is overridden to 5/5 with a sample reason.
+
+**Limitations**
+- Not yet verified as an upgrade of a seeded 0006 database, nor on PostgreSQL (QA).
+- The "before/after" proof is a unit-level equivalence test of the calculation (old code copied as reference, 2,000 random gradebooks); comparing real seeded gradebooks before and after the migration is left to QA.
+- A course total override is shown to the student (as their total) even if some items are unreleased. Status leak: a student whose unreleased assignment was graded sees that the submission can no longer be changed.
+- Releasing grades and changing categories need `course.manage` (TAs can't). Overrides don't notify the student.
+- Weights are re-normalised over categories with counted work; there is no option to treat empty categories as 0.
+
+**Tests**
+- New `tests/unit/gradebook.test.ts` (15 checks: default path equals the pre-4.6 calculation, weighted totals and re-normalisation, scales as data and their validation, course overrides). `test:unit` goes to 68. No new browser suite (QA to follow).
+
 ## 4.5.0: Phase 3, assignments: several files, versions, feedback files, bulk download (2026-11-28, built, in QA)
+
+**QA round 2 fixes (2026-11-30, no database change)**
+- "Download all" no longer answers 500 for an assignment titled in styled letters (outside the Basic Multilingual Plane, as pasted from "bold text" tools): every name cut now ends on a character boundary, never inside a surrogate pair, and the `Content-Disposition` header is built by one helper that cannot throw. The download audit row is written only once the response is built. (T1-assign-14)
+- ZIP names keep combining marks, so a Hindi or Tamil assignment title (vowel signs, viramas) stays readable instead of turning into `ह_द_ न_ब_ध`. (T1-assign-15)
+- Uploaded file names keep letters and digits of every script (a Hindi `निबंध.pdf` is no longer stored as `_.pdf`); separators, control and format characters and markup are still replaced. A name over 120 characters is cut in the stem, so it keeps its extension for the download and the ZIP. Existing stored names are unchanged. (T1-assign-16, T1-assign-17, T2-assign-5)
+- One-file assignments: when a valid replacement is followed by one refused in the form as too big, the attached file is ticked "Keep" again, so the next submit no longer saves a version without it. (T2-assign-4)
+
+**QA round 1 fixes (2026-11-30, no database change)**
+- ZIP download: a file name longer than 100 characters is shortened in the stem, so it keeps its extension (`.pdf` stays `.pdf`), and no archive name ends with a dot or space (Windows can't extract those). Numbered duplicates (" (2)") of a long name also stay within 100 characters. (T1-assign-1, T2-assign-2)
+- Feedback files: the grader's picker checks the number of files left and the 8 MB total before sending, and shows the problem under the field. Before, files over the 9 MB request limit replaced the grading page with "Something went wrong". (T2-assign-1)
+- One-file assignments (the default) behave as before 4.5 again: choosing a new file replaces the attached one (its "Keep" tick is cleared automatically; ticking it again drops the new choice). Before, the picker was disabled until the student unticked the old file. (T1-assign-2, T2-assign-3)
+- Notification bell: the badge's visible "9+" is now part of the button's accessible name ("Notifications, 9+ unread"), and the dark-theme badge uses dark text on the light red (8.5:1 instead of 2.12:1). (T1-assign-3)
+- CI: `test:assign` now runs on its own fresh database (it checks the seeded Lab 4 queue and Lab 2 grades, which `test:assign-attacks` changes).
 
 **Database (migration `0006_assignment_versions`, additive)**
 - `assignments.max_files` (1–20, default 1 = the previous behaviour). New tables `submission_versions`, `submission_files` and `feedback_files`.
@@ -197,9 +244,20 @@ A visual redesign only: no database migration, and no change to Server Actions, 
 - Quiz runner: a numerical answer it can't read (`2,5`, `abc`) was counted as answered and was silently dropped at Finish, or the earlier saved value was graded instead. Such a question now counts as unanswered, keeps its own warning under the box (saving another question no longer replaces it with "Saved"), is marked in the question grid, and Submit/Finish asks first, naming the question and what will be graded (the last saved value, or nothing). When time runs out, the last saved value is submitted, as the warning says.
 - Builder and question bank: "Correct value" and tolerance are read by the same rule as the student's box, so `1,024` is 1024 (it was stored as 1.024, marking the right answer wrong), `1,00,000` is accepted, and `1,5` or `0x10` are refused with a message.
 
+**Fixes from QA round 3**
+- Quiz runner: an answer whose save failed (a dropped request on a flaky network) was still counted as answered, its "Couldn't save" line was replaced by "Saved" as soon as another question saved, the failed save was never retried, and Finish/Submit graded the older saved value (or nothing) without a word (T1-qbank-15, T2-qbank-14). Saving is now tracked per question, with the answer the server confirmed. A failed save stays queued and is retried on the next change, when the browser comes back online, every 8 seconds, and before submitting. The question grid and the "answered" count include only answers the server confirmed; a question whose newest answer isn't saved is marked "!" (accessible name "not saved"), named in an alert under the question card, and explained under the question with the answer that counts until then. Finish/Submit first sends waiting changes, retries failed saves and waits for saves on their way (up to 15 s); if an answer still isn't saved, a confirm names each question and the value that will be graded (OK submits anyway, Cancel goes back and retries).
+- The Submit confirm could name a stale "last saved" value while a save was still on its way (T2-qbank-15). It is now built only after saves on their way have settled.
+- Follow-up after review: a question whose save failed stays marked "not saved" while it is being retried (it used to flip back to "saving" on every retry, so the alert was re-announced to screen readers every 8 s and the "!" mark and the answered count flickered). Only a successful save of the newest answer clears the mark. The alert line stays in the page and changes its text, so it is announced when the list of unsaved questions changes. The "Saving…" line covers first tries only.
+- A save the server refuses (for example an invalid payload) is no longer retried forever with "check your connection": the student is told the server didn't accept the answer, and it goes again with their next change to that question.
+- One save request per question at a time: a change made while that question's save is on its way is sent right after the reply, so the server ends up with the newest answer whatever order requests arrive in.
+- A typed change still waiting for its 700 ms pause is sent when the student leaves the quiz page (it was dropped). Submit/Finish checking no longer runs after the student has left the page, and no longer moves keyboard focus to the page body: the button stays focusable (`aria-disabled`) and reads "Checking answers…" instead of "Submitting…". The note under a question that isn't saved is linked to its inputs (`aria-describedby`).
+- If the submit request itself fails (offline), the quiz stays on screen with a message instead of an error page; an automatic submit at the time limit is tried again every 5 s.
+- Unchanged: when time runs out the attempt is submitted without a prompt; saves get up to 4 s first. Limitation: Next.js runs Server Actions one at a time, so a save that hangs (rather than fails) delays the submit until it returns, and the student isn't told when the value on screen wasn't graded. The server's deadline and grace decide what is accepted. No server or security change.
+- Notification bell: with more than 9 unread notifications the badge shows "9+" but the button was named "Notifications, 11 unread" (WCAG 2.5.3, label in name); the name now contains the badge text ("Notifications, 9+ unread") and the open panel's header shows the exact count. The badge text failed contrast in dark mode (white on light red, 2.1:1); it now uses a new `--danger-foreground` token (white in light, near-black in dark). `test:a11y` failed on this when run right after `test:qbank-attacks`, as CI does. The same problem was also fixed on `p3-integration` in 4.5.0 QA round 1 (T1-assign-3); when this hotfix was merged, the two were combined into one fix (this version, which also shows the exact count in the panel header).
+
 **Tests**
 - New `tests/unit/questions.test.ts` (14 checks: answer checking per type, scoring, grading methods, validation, random picks). `test:unit` goes to 43.
-- QA round 1 added `test:qbank` (67 checks) and `test:qbank-attacks` (81 checks), both in CI; QA round 2 brought them to 68 and 84; `test:unit` is now 65 and `test:db` 74. See `TESTING.md` for the latest results.
+- QA round 1 added `test:qbank` (67 checks) and `test:qbank-attacks` (81 checks), both in CI; QA round 2 brought them to 68 and 84, QA round 3 to 69 and 87; `test:unit` is now 65 and `test:db` 74. See `TESTING.md` for the latest results.
 
 ## 4.3.0: Phase 3, attendance (2026-11-27)
 

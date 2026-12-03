@@ -2,13 +2,14 @@ import Link from "next/link";
 import { CheckCircle2, ChevronDown, Clock, Download, FileText, Inbox, Pencil, Users } from "lucide-react";
 import { addFeedbackFiles, gradeSubmission, removeFeedbackFile } from "@/app/actions/instructor";
 import { ActionForm } from "@/components/action-form";
+import { FeedbackFilesField } from "@/components/client/feedback-files-field";
 import { FileLinks, VersionHistory } from "@/components/course/submission-files";
 import { Markdown } from "@/components/markdown";
 import { Avatar, Badge, buttonClass, Card, Field, Input, PageHeader, StatTile, Textarea } from "@/components/ui";
 import { requireInstructor } from "@/lib/auth/dal";
 import { getAssignmentForInstructor } from "@/lib/data/assessments";
 import { formatDateTime, formatPercent } from "@/lib/format";
-import { ACCEPT_ATTR } from "@/lib/uploads";
+import { ACCEPT_ATTR, MAX_FEEDBACK_FILES, MAX_REQUEST_UPLOAD_BYTES } from "@/lib/uploads";
 import { routeIds } from "@/lib/route-ids";
 
 export default async function GradeAssignmentPage({ params }: PageProps<"/instructor/assignments/[assignmentId]">) {
@@ -91,9 +92,7 @@ export default async function GradeAssignmentPage({ params }: PageProps<"/instru
                         />
                         <ActionForm action={addFeedbackFiles} submitLabel="Attach files" className="grid gap-2">
                           <input type="hidden" name="submissionId" value={r.submissionId} />
-                          <Field label="Add files for the student" hint="Up to 10 per submission · 8 MB in total per upload">
-                            <Input name="files" type="file" multiple accept={ACCEPT_ATTR} required />
-                          </Field>
+                          <FeedbackFilesField accept={ACCEPT_ATTR} maxBytes={MAX_REQUEST_UPLOAD_BYTES} maxFiles={MAX_FEEDBACK_FILES} remaining={MAX_FEEDBACK_FILES - r.feedbackFiles.length} />
                         </ActionForm>
                       </div>
                     </div>

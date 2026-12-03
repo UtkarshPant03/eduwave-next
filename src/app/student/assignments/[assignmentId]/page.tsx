@@ -24,7 +24,7 @@ const FRESH_MS = 90_000;
 export default async function StudentAssignmentPage({ params }: PageProps<"/student/assignments/[assignmentId]">) {
   const { assignmentId } = routeIds(await params);
   const user = await requireStudent();
-  const [{ course, assignment, submission, versions, feedbackFiles }, colors] = await Promise.all([
+  const [{ course, assignment, submission, versions, feedbackFiles, released, locked }, colors] = await Promise.all([
     getAssignmentForStudent(user, assignmentId),
     studentCourseColors(user.id),
   ]);
@@ -32,7 +32,7 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
   const latest = versions.at(-1) ?? null;
   const now = requestTime();
   const win = assignmentWindow(assignment, now);
-  const graded = submission?.grade != null;
+  const graded = released && submission?.grade != null;
 
   // One status, in words, with its icon (shape rule: a pill with an icon and a border).
   const status = graded ? (
@@ -81,6 +81,12 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
           </dl>
         </section>
 
+        {!released && submission && (
+          <p className="flex items-start gap-2 rounded-card border border-border bg-surface-2 p-3 text-sm text-muted">
+            <MessageSquareQuote className="mt-0.5 size-4 shrink-0" aria-hidden /> Not released: grades and feedback for this assignment will appear here when your instructors release them.
+          </p>
+        )}
+
         {graded && (
           <Card title="Feedback" icon={<MessageSquareQuote />} emphasis>
             <p className="text-h2 font-bold tabular-nums">{submission.grade} / {assignment.maxPoints}</p>
@@ -118,7 +124,7 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
               {submission.submittedAt > assignment.dueAt && <Badge tone="warning">Late</Badge>}
             </p>
             <p className="mt-1 text-sm text-muted">
-              {graded ? "This submission has been graded and is now final." : win.open ? `You can replace it until ${formatDateTime(win.closesAt)}.` : `Submissions closed on ${formatDateTime(win.closesAt)}.`}
+              {graded ? "This submission has been graded and is now final." : locked ? "Your instructors have started marking this submission, so it can no longer be changed. Grades are not released yet." : win.open ? `You can replace it until ${formatDateTime(win.closesAt)}.` : `Submissions closed on ${formatDateTime(win.closesAt)}.`}
             </p>
             {(latest?.text || (latest?.files.length ?? 0) > 0) && (
               <div className="mt-4 space-y-3 border-t border-border pt-4">
@@ -130,7 +136,7 @@ export default async function StudentAssignmentPage({ params }: PageProps<"/stud
           </section>
         )}
 
-        {!graded && (win.open || !submission) && (
+        {!graded && !locked && (win.open || !submission) && (
           <Card title={submission ? "Replace your submission" : "Submit your work"}>
             {win.open ? (
               <SubmissionForm

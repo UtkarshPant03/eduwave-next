@@ -12,6 +12,8 @@
  * Pure module (no database access): unit-tested in tests/unit/submissions.test.ts.
  */
 
+import { cutAt, EDGE_DOTS, fitName, splitExt } from "./filenames";
+
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -39,30 +41,42 @@ function dosDateTime(d: Date) {
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 
+/** Longest segment (folder or file name) written into an archive. */
+export const MAX_SEGMENT = 100;
+
 /**
  * One safe path segment (a folder or file name inside the archive): no separators, no
  * "." or ".." (so nothing can escape the extraction folder), no control or shell-special
- * characters, no names Windows refuses. Never empty.
+ * characters, no names Windows refuses, at most MAX_SEGMENT characters with the extension
+ * kept, never ending in a dot or space, never cut inside a character. Never empty.
+ *
+ * Letters, combining marks (Indic vowel signs and viramas, accents) and digits of every
+ * script are kept; the ZIP writer flags names as UTF-8.
  */
 export function safeZipSegment(name: string, fallback = "file") {
   let s = name
     .normalize("NFC")
-    .replace(/[^\p{L}\p{N}._\- ()]+/gu, "_")
+    .replace(/[^\p{L}\p{M}\p{N}._\- ()]+/gu, "_")
     .replace(/_+/g, "_")
-    .replace(/^[.\s]+|[.\s]+$/g, "")
-    .slice(0, 100)
-    .trim();
+    .replace(EDGE_DOTS, "");
+  // Cutting can expose a dot or space at either end again, so strip once more afterwards.
+  s = fitName(s, MAX_SEGMENT).replace(EDGE_DOTS, "");
   if (!s || /^[._]+$/.test(s)) s = fallback;
-  if (WINDOWS_RESERVED.test(s)) s = `_${s}`;
+  if (WINDOWS_RESERVED.test(s)) s = fitName(`_${s}`, MAX_SEGMENT);
   return s;
 }
 
-/** Adds " (2)", " (3)", ... before the extension when a name is already used (case-insensitive). */
+/**
+ * Adds " (2)", " (3)", ... before the extension when a name is already used (case-insensitive),
+ * shortening the stem when needed so the result stays within MAX_SEGMENT characters.
+ */
 export function uniqueName(used: Set<string>, name: string) {
-  const dot = name.lastIndexOf(".");
-  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  const [stem, ext] = splitExt(name);
   let candidate = name;
-  for (let n = 2; used.has(candidate.toLowerCase()); n++) candidate = `${stem} (${n})${ext}`;
+  for (let n = 2; used.has(candidate.toLowerCase()); n++) {
+    const suffix = ` (${n})${ext}`;
+    candidate = `${cutAt(stem, Math.max(1, MAX_SEGMENT - suffix.length)).replace(/[.\s]+$/, "")}${suffix}`;
+  }
   used.add(candidate.toLowerCase());
   return candidate;
 }

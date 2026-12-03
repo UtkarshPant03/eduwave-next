@@ -138,6 +138,8 @@ async function gradedWork(courseIds: string[], studentId: string, limit: number,
         eq(submissions.studentId, studentId),
         inArray(assignments.courseId, courseIds),
         isNotNull(submissions.grade),
+        // Unreleased grades (4.6) never leave the server: not here either.
+        eq(assignments.gradesReleased, true),
         withComment ? sql`nullif(trim(${submissions.feedback}), '') is not null` : undefined,
       ),
     )

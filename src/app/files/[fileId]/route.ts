@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getActiveUser } from "@/lib/auth/dal";
 import { getFileForUser } from "@/lib/data/shared";
+import { contentDisposition } from "@/lib/filenames";
 import { isInlineSafe } from "@/lib/uploads";
 
 /** Serves an uploaded file to members of its class only. */
@@ -18,7 +19,7 @@ export async function GET(_: Request, ctx: RouteContext<"/files/[fileId]">) {
   const headers = new Headers({
     "Content-Type": file.mimeType,
     "Content-Length": String(file.size),
-    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+    "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", file.name),
     // Never let the browser guess a different (e.g. HTML) type.
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, max-age=3600",

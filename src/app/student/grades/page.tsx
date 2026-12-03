@@ -9,11 +9,16 @@ import { recentFeedback } from "@/lib/data/activity";
 import { listStudentCourses } from "@/lib/data/courses";
 import { gradebook, type GradeItem } from "@/lib/data/gradebook";
 import { formatDateTime, formatDay, formatPercent, requestTime } from "@/lib/format";
-import { GRADE_SCALE, type GradeCell } from "@/lib/grading";
+import type { GradeBand, GradeCell } from "@/lib/grading";
 
 export const metadata: Metadata = { title: "Grades" };
 
-type Book = { course: Awaited<ReturnType<typeof listStudentCourses>>[number]; items: GradeItem[]; row: Awaited<ReturnType<typeof gradebook>>["rows"][number] | undefined };
+type Book = {
+  course: Awaited<ReturnType<typeof listStudentCourses>>[number];
+  items: GradeItem[];
+  row: Awaited<ReturnType<typeof gradebook>>["rows"][number] | undefined;
+  scale: GradeBand[];
+};
 
 const itemHref = (i: GradeItem) => (i.kind === "assignment" ? `/student/assignments/${i.id}` : `/student/quizzes/${i.id}`);
 
@@ -64,16 +69,20 @@ export default async function GradesPage() {
   const [books, feedback] = await Promise.all([
     Promise.all(
       courses.map(async (c): Promise<Book> => {
-        const g = await gradebook(c.id, user.id);
-        return { course: c, items: g.items, row: g.rows[0] };
+        // Student view: unreleased items carry no value and don't count (lib/data/gradebook.ts).
+        const g = await gradebook(c.id, { audience: "student", studentId: user.id });
+        return { course: c, items: g.items, row: g.rows[0], scale: g.scale };
       }),
     ),
     recentFeedback(courses.map((c) => c.id), user.id),
   ]);
   const graded = books.filter((b) => b.row?.total.letter);
-  // Credit-weighted grade-point average over courses with a grade so far.
+  // Credit-weighted grade-point average over courses with a grade so far (grade points from each course's scale).
   const credits = graded.reduce((s, b) => s + b.course.credits, 0);
   const gpa = credits ? graded.reduce((s, b) => s + b.row!.total.letter!.points * b.course.credits, 0) / credits : null;
+  // One scale card if every course uses the same scale (the default unless a course changed it).
+  const scaleKey = (sc: GradeBand[]) => sc.map((b) => `${b.letter}:${b.min}:${b.points}`).join("|");
+  const sharedScale = books.length && books.every((b) => scaleKey(b.scale) === scaleKey(books[0].scale)) ? books[0].scale : null;
   const totalCredits = courses.reduce((s, c) => s + c.credits, 0);
   const colorOf = new Map(courses.map((c) => [c.id, c.color]));
   const gradedCount = (b: Book) => Object.values(b.row?.cells ?? {}).filter((c) => c.status === "graded").length;
@@ -228,14 +237,18 @@ export default async function GradesPage() {
 
             <div className="space-y-6">
               <Card title="Grade scale">
-                <ul className="grid grid-cols-2 gap-1.5 text-xs">
-                  {GRADE_SCALE.map((g) => (
-                    <li key={g.letter} className="flex justify-between gap-2 rounded-control bg-surface-2 px-2.5 py-1.5">
-                      <span className="font-semibold">{g.letter} ({g.points})</span>
-                      <span className="text-muted">≥ {g.min}%</span>
-                    </li>
-                  ))}
-                </ul>
+                {sharedScale ? (
+                  <ul className="grid grid-cols-2 gap-1.5 text-xs">
+                    {sharedScale.map((g) => (
+                      <li key={g.letter} className="flex justify-between gap-2 rounded-control bg-surface-2 px-2.5 py-1.5">
+                        <span className="font-semibold">{g.letter} ({g.points})</span>
+                        <span className="text-muted">≥ {g.min}%</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted">Your courses use different grade scales. Each course&apos;s scale is on its Grades tab.</p>
+                )}
               </Card>
               {/* A chart only when there is something to compare (two or more courses). */}
               {graded.length >= 2 && (

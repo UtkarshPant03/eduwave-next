@@ -2,6 +2,7 @@ import { courseForInstructor } from "@/lib/access";
 import { audit } from "@/lib/audit";
 import { getActiveUser } from "@/lib/auth/dal";
 import { csvString } from "@/lib/csv";
+import { contentDisposition } from "@/lib/filenames";
 import { db } from "@/db";
 import { fileData, latestSubmissionsForDownload } from "@/lib/data/assessments";
 import { routeIds } from "@/lib/route-ids";
@@ -41,14 +42,16 @@ export async function GET(_: Request, ctx: RouteContext<"/instructor/assignments
   const list = new TextEncoder().encode(csvString(manifest));
   entries.unshift({ path: "submissions.csv", data: () => list });
 
-  await audit(user.id, "submissions_downloaded", `${course.code} ${course.term}: assignment ${assignment.id} (${subs.length} submissions)`);
+  // Everything that could fail is built before the audit row is written, so the log records
+  // only downloads that were actually answered.
   const name = safeZipSegment(`${course.code}-${assignment.title}-submissions`, "submissions");
-  return new Response(zipStream(entries), {
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}.zip`,
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "no-store",
-    },
-  });
+  const headers = {
+    "Content-Type": "application/zip",
+    "Content-Disposition": contentDisposition("attachment", `${name}.zip`),
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+  };
+  const body = zipStream(entries);
+  await audit(user.id, "submissions_downloaded", `${course.code} ${course.term}: assignment ${assignment.id} (${subs.length} submissions)`);
+  return new Response(body, { headers });
 }

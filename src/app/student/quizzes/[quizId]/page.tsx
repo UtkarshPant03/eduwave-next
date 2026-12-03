@@ -24,7 +24,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
   const sp = await searchParams;
   const requested = typeof sp.attempt === "string" && /^\d{1,2}$/.test(sp.attempt) ? Number(sp.attempt) : undefined;
   const user = await requireStudent();
-  const [{ course, quiz, attempt, attempts, graded, canStart, notOpenYet, questionCount, questions, revealAnswers }, colors] = await Promise.all([
+  const [{ course, quiz, attempt, attempts, graded, released, canStart, notOpenYet, questionCount, questions, revealAnswers }, colors] = await Promise.all([
     getStudentQuiz(user, quizId, requested),
     studentCourseColors(user.id),
   ]);
@@ -112,9 +112,11 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
 
   // 3. Submitted (reviewing one finished attempt)
   const percent = ((attempt.score ?? 0) / Math.max(attempt.total, 1)) * 100;
-  const message = revealAnswers
-    ? "Answers and explanations are shown below."
-    : "Answers and explanations will be available after the quiz deadline.";
+  const message = !released
+    ? "Your answers are submitted. Your score, the answers and explanations will appear when your instructors release the grades."
+    : revealAnswers
+      ? "Answers and explanations are shown below."
+      : "Answers and explanations will be available after the quiz deadline.";
   // Per-question results exist only once answers are released (never sent before).
   const results = revealAnswers ? questions.map((q, i) => ({ n: i + 1, right: Boolean(q.key?.correct) })) : [];
   const toReview = results.filter((r) => !r.right);
@@ -134,12 +136,19 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
         <div className="grid gap-5 p-4 sm:p-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
           <div className="min-w-0">
             <h2 id="score-h" className="text-sm text-muted">{multi ? `Your score (attempt ${attempt.attemptNumber})` : "Your score"}</h2>
-            {/* The score alone in its own element (tests read "4 / 5"); "points" beside it. */}
-            <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-display font-bold">
-              <span className="tabular-nums">{attempt.score} / {attempt.total}</span>
-              <span className="text-h2 font-semibold text-muted">points</span>
-            </p>
-            <div className="mt-3 max-w-sm"><Progress value={percent} label="Score" course={color} grow /></div>
+            {/* The score alone in its own element (tests read "4 / 5"); "points" beside it.
+                Unreleased grades (4.6) never reach the page: only "Not released". */}
+            {released ? (
+              <>
+                <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-display font-bold">
+                  <span className="tabular-nums">{attempt.score} / {attempt.total}</span>
+                  <span className="text-h2 font-semibold text-muted">points</span>
+                </p>
+                <div className="mt-3 max-w-sm"><Progress value={percent} label="Score" course={color} grow /></div>
+              </>
+            ) : (
+              <p className="mt-1 text-h1 font-bold">Not released</p>
+            )}
             <p className="mt-2 text-xs text-muted">Submitted {formatDateTime(attempt.submittedAt)}</p>
             {multi && graded && finished.length > 1 && (
               <p className="mt-2 text-sm">
@@ -185,7 +194,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
             </ul>
           </div>
         )}
-        {!revealAnswers && (
+        {released && !revealAnswers && (
           <p className="flex items-start gap-2 rounded-b-[13px] border-t border-border bg-surface-2 px-4 py-3 text-sm text-muted sm:px-6">
             <Info className="mt-0.5 size-4 shrink-0" aria-hidden /> Correct answers and explanations appear after the deadline ({formatDateTime(quiz.deadline)}), once everyone has finished.
           </p>
@@ -198,7 +207,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
             {attempts.map((a) => (
               <tr key={a.id}>
                 <td className="px-2 py-2">Attempt {a.attemptNumber}</td>
-                <td className="px-2 py-2 tabular-nums">{a.submittedAt ? `${a.score} / ${a.total}` : <Badge tone="accent">In progress</Badge>}</td>
+                <td className="px-2 py-2 tabular-nums">{!a.submittedAt ? <Badge tone="accent">In progress</Badge> : released ? `${a.score} / ${a.total}` : "Not released"}</td>
                 <td className="px-2 py-2 text-muted">{a.submittedAt ? formatDateTime(a.submittedAt) : "–"}</td>
                 <td className="px-2 py-2 text-right">
                   {a.submittedAt && a.attemptNumber !== attempt.attemptNumber && (
