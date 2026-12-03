@@ -12,6 +12,7 @@ import { io as connectClient, type Socket } from "socket.io-client";
 import { staffCan } from "../../src/lib/auth/capabilities";
 import { whiteboardProblems } from "../../src/lib/env";
 import { signHs256 } from "../../src/lib/jitsi/token";
+import { withoutCdnFallback } from "../../src/lib/whiteboard/fonts";
 import { mergeElements, mergeFiles, type SceneElement, TOMBSTONE_MS, wins } from "../../src/lib/whiteboard/merge";
 import { courseBoardAccess } from "../../src/lib/whiteboard/permissions";
 import { cleanPointer, isScenePayload } from "../../src/lib/whiteboard/protocol";
@@ -164,6 +165,27 @@ describe("configuration", () => {
     assert.ok("problems" in relayConfigFrom({ WHITEBOARD_RELAY_SECRET: SECRET, NODE_ENV: "production", APP_URL: "http://lms.example.edu" }));
     const prod = relayConfigFrom({ WHITEBOARD_RELAY_SECRET: SECRET, NODE_ENV: "production", APP_URL: "https://lms.example.edu/path" });
     assert.ok("config" in prod && prod.config.allowedOrigins[0] === "https://lms.example.edu");
+  });
+});
+
+describe("self-hosted whiteboard fonts", () => {
+  // The exact shape Excalidraw 0.18.1 builds: self-hosted source first, esm.sh fallback second.
+  const local = "url(http://localhost:3204/excalidraw-assets/fonts/Excalifont/Excalifont-Regular-a88b.woff2) format('woff2')";
+  const cdn = "url(https://esm.sh/@excalidraw/excalidraw@0.18.1/dist/prod/fonts/Excalifont/Excalifont-Regular-a88b.woff2) format('woff2')";
+  it("drops Excalidraw's esm.sh fallback and keeps the self-hosted source", () => {
+    assert.equal(withoutCdnFallback(`${local}, ${cdn}`), local);
+    assert.equal(withoutCdnFallback(`${local},${cdn}`), local);
+  });
+  it("leaves the src alone when the CDN is the only source (a missing asset path still fails visibly)", () => {
+    assert.equal(withoutCdnFallback(cdn), cdn);
+  });
+  it("leaves other sources alone: other hosts, data: URLs with commas, local()", () => {
+    const other = "url(https://fonts.example.org/a.woff2) format('woff2')";
+    const data = "url(data:font/woff2;base64,AAAA,BBBB) format('woff2')";
+    assert.equal(withoutCdnFallback(`${local}, ${other}`), `${local}, ${other}`);
+    assert.equal(withoutCdnFallback(`${data}, ${cdn}`), data);
+    assert.equal(withoutCdnFallback(`local("Excalifont"), ${cdn}`), 'local("Excalifont")');
+    assert.equal(withoutCdnFallback("url(https://esm.sh/other-package/a.woff2)"), "url(https://esm.sh/other-package/a.woff2)");
   });
 });
 

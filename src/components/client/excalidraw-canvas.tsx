@@ -1,10 +1,8 @@
 "use client";
 
-// Fonts are served from /public (copied on install), not from a CDN.
-if (typeof window !== "undefined") {
-  (window as unknown as { EXCALIDRAW_ASSET_PATH: string }).EXCALIDRAW_ASSET_PATH = "/excalidraw-assets/";
-}
-
+// Fonts are served from /public (copied on install and build), not from a CDN; keep this import
+// first so the font setup is in place before Excalidraw creates any FontFace.
+import "./excalidraw-self-hosting";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
