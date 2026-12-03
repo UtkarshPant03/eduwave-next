@@ -23,7 +23,7 @@
   --accent-2: var(--accent);
   --accent-foreground: #ffffff;
   --danger: #a63d3d;
-  --danger-foreground: #ffffff; /* text on a danger fill (e.g. the unread badge) */
+  --danger-foreground: #ffffff; /* text on a solid danger fill (badges) */
   --success: #1f6b49;
   --warning: #8a5a12;
   --ring: rgb(49 92 125 / 0.35);
