@@ -150,6 +150,18 @@ describe("upload validation", () => {
     assert.doesNotThrow(() => encodeURIComponent(bold));
     assert.equal(storedName(`${" ".repeat(130)}.pdf`, "pdf"), "file.pdf", "nothing left of the stem");
   });
+  // Round 3 (T1-assign-18): invisible code points that Unicode classes as letters or marks
+  // (Hangul fillers U+3164/U+115F/U+1160, variation selectors, the combining grapheme joiner)
+  // passed the new \p{L}\p{M} rule, so "report<U+FE0F>.pdf" looks exactly like "report.pdf"
+  // and "<U+3164>.pdf" shows as ".pdf". They must be handled like U+200B (replaced or dropped).
+  it("no invisible (default-ignorable) character survives in a stored or archive name", () => {
+    const invisible = /\p{Default_Ignorable_Code_Point}/u;
+    for (const name of ["report\uFE0F.pdf", "report\u034F.pdf", "\u3164.pdf", "\u115F\u1160.pdf", "a\uFFA0b.pdf", "x\u{E0100}.pdf", "a\u180Bb.pdf"]) {
+      const stored = storedName(name, "pdf");
+      assert.ok(!invisible.test(stored), `stored ${JSON.stringify(stored)}`);
+      assert.ok(!invisible.test(safeZipSegment(name)), `zip ${JSON.stringify(safeZipSegment(name))}`);
+    }
+  });
   it("rejects HTML renamed to .pdf", async () => {
     assert.ok("error" in (await checkUpload(file("notes.pdf", "<html><script>x</script>"))));
   });
