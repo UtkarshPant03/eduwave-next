@@ -21,6 +21,7 @@
     "test:security": "node tests/security.mjs",
     "test:institution": "node tests/institution.mjs",
     "test:attendance": "node tests/attendance.mjs",
+    "test:gradebook": "node tests/gradebook.mjs",
     "test:qbank": "node tests/qbank.mjs",
     "test:qbank-attacks": "node tests/qbank-attacks.mjs",
     "test:assign": "node tests/assign.mjs",

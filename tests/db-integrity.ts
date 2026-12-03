@@ -582,6 +582,87 @@ async function main() {
   });
   check("deliberate history maintenance is possible for a DBA", maintenance === null, maintenance ?? "");
 
+  // ---- 4.6 gradebook: categories, scale, overrides and their append-only history ------------------
+  // (QA round 1, tester 1.) The student is enrolled in course A (above); course B is a different course.
+  const eventsOf = (overrideId: string) => db.select().from(schema.gradeOverrideEvents).where(eq(schema.gradeOverrideEvents.overrideId, overrideId));
+  const [courseC] = await db.insert(schema.courses).values({ code: `C${tag}`, title: "C", department: "D", term: "T", instructorId: instructor.id }).returning();
+  const bandsC = await db.select().from(schema.gradeBands).where(eq(schema.gradeBands.courseId, courseC.id));
+  check(
+    "a new course gets the default 10-point scale as data (trigger)",
+    bandsC.length === 8 && bandsC.find((b) => b.letter === "O")?.minPercent === 90 && bandsC.find((b) => b.letter === "F")?.minPercent === 0 && bandsC.find((b) => b.letter === "A+")?.points === 9,
+    JSON.stringify(bandsC.map((b) => b.letter)),
+  );
+  check("a new course uses the points total method", (await db.select({ m: schema.courses.gradeTotalMethod }).from(schema.courses).where(eq(schema.courses.id, courseC.id)))[0].m === "points");
+  await expectReject("a scale can't list a letter twice", (tx) => tx.insert(schema.gradeBands).values({ courseId: courseC.id, letter: "O", label: "x", minPercent: 95, points: 10 }), /duplicate|unique|primary/i);
+  await expectReject("a band minimum above 100 refused", (tx) => tx.insert(schema.gradeBands).values({ courseId: courseC.id, letter: "Z", label: "x", minPercent: 101, points: 1 }), /check|min/i);
+  await expectReject("negative grade points refused", (tx) => tx.insert(schema.gradeBands).values({ courseId: courseC.id, letter: "Z", label: "x", minPercent: 10, points: -1 }), /check|points/i);
+  await expectReject("a 9-character letter refused", (tx) => tx.insert(schema.gradeBands).values({ courseId: courseC.id, letter: "ABCDEFGHI", label: "x", minPercent: 10, points: 1 }), /check|letter/i);
+
+  const [gcatA, gcatA2, gcatB] = await db
+    .insert(schema.gradeCategories)
+    .values([
+      { courseId: courseA.id, name: "Internal", weight: 60 },
+      { courseId: courseA.id, name: "External", weight: 40 },
+      { courseId: courseB.id, name: "Internal", weight: 100 },
+    ])
+    .returning();
+  check("the same category name is allowed in two courses", Boolean(gcatB));
+  await expectReject("a category name is unique within a course", (tx) => tx.insert(schema.gradeCategories).values({ courseId: courseA.id, name: "Internal", weight: 0 }), /duplicate|unique/i);
+  await expectReject("a category weight above 100 refused", (tx) => tx.insert(schema.gradeCategories).values({ courseId: courseA.id, name: "Big", weight: 100.5 }), /check|weight/i);
+  await expectReject("a negative category weight refused", (tx) => tx.insert(schema.gradeCategories).values({ courseId: courseA.id, name: "Neg", weight: -1 }), /check|weight/i);
+  await expectReject("a blank category name refused", (tx) => tx.insert(schema.gradeCategories).values({ courseId: courseA.id, name: "   ", weight: 1 }), /check|name/i);
+  await expectReject("an assignment can't be put into ANOTHER course's category", (tx) => tx.update(schema.assignments).set({ gradeCategoryId: gcatB.id }).where(eq(schema.assignments.id, asg.id)), /foreign key|same_course/i);
+  await expectReject("a quiz can't be put into ANOTHER course's category", (tx) => tx.update(schema.quizzes).set({ gradeCategoryId: gcatB.id }).where(eq(schema.quizzes.id, quiz1.id)), /foreign key|same_course/i);
+  await db.update(schema.assignments).set({ gradeCategoryId: gcatA.id }).where(eq(schema.assignments.id, asg.id));
+  await db.delete(schema.gradeCategories).where(eq(schema.gradeCategories.id, gcatA.id));
+  const [asgAfter] = await db.select({ c: schema.assignments.gradeCategoryId, r: schema.assignments.gradesReleased }).from(schema.assignments).where(eq(schema.assignments.id, asg.id));
+  check("deleting a category leaves its items (uncategorised, still released)", asgAfter.c === null && asgAfter.r === true);
+
+  // Overrides.
+  const ov = schema.gradeOverrides;
+  const base = { courseId: courseA.id, studentId: student.id, setBy: instructor.id };
+  await expectReject("an override can't target a student who isn't enrolled", (tx) => tx.insert(ov).values({ courseId: courseB.id, studentId: student.id, assignmentId: null, quizId: null, percent: 50, reason: "x", setBy: instructor.id }), /not enrolled/i);
+  await expectReject("an item override above the assignment's maximum refused", (tx) => tx.insert(ov).values({ ...base, assignmentId: asg.id, points: 11, reason: "too much" }), /above the assignment|maximum/i);
+  await expectReject("a negative item override refused", (tx) => tx.insert(ov).values({ ...base, assignmentId: asg.id, points: -1, reason: "neg" }), /check|points/i);
+  await expectReject("an override can't name an assignment AND a quiz", (tx) => tx.insert(ov).values({ ...base, assignmentId: asg.id, quizId: quiz1.id, points: 1, reason: "both" }), /check|target/i);
+  await expectReject("an item override can't carry a percentage or letter", (tx) => tx.insert(ov).values({ ...base, assignmentId: asg.id, points: 1, percent: 50, reason: "mixed" }), /check|value/i);
+  await expectReject("a course-total override can't carry item points", (tx) => tx.insert(ov).values({ ...base, points: 5, reason: "mixed" }), /check|value/i);
+  await expectReject("a course-total percentage above 100 refused", (tx) => tx.insert(ov).values({ ...base, percent: 101, reason: "high" }), /check|value/i);
+  await expectReject("an override needs a reason", (tx) => tx.insert(ov).values({ ...base, assignmentId: asg.id, points: 1, reason: "   " }), /check|reason/i);
+  await expectReject("an override's letter must exist in the course's scale", (tx) => tx.insert(ov).values({ ...base, letter: "Z", reason: "no such letter" }), /foreign key|letter/i);
+  await expectReject("an override can't name another course's assignment", (tx) => tx.insert(ov).values({ courseId: courseB.id, studentId: student.id, assignmentId: asg.id, points: 1, reason: "cross", setBy: instructor.id }), /foreign key|same_course|not enrolled/i);
+
+  const [o1] = await db.insert(ov).values({ ...base, assignmentId: asg.id, points: 7, reason: "first reason" }).returning();
+  await expectReject("one override per student and item", (tx) => tx.insert(ov).values({ ...base, assignmentId: asg.id, points: 8, reason: "dup" }), /duplicate|unique/i);
+  const ev1 = await eventsOf(o1.id);
+  check(
+    "creating an override writes a history row (new value, reason, who) by trigger",
+    ev1.length === 1 && ev1[0].newPoints === 7 && ev1[0].oldPoints === null && ev1[0].reason === "first reason" && ev1[0].changedBy === instructor.id,
+    JSON.stringify(ev1.map((e) => [e.oldPoints, e.newPoints])),
+  );
+  await db.update(ov).set({ points: 9, reason: "second reason" }).where(eq(ov.id, o1.id));
+  const ev2 = (await eventsOf(o1.id)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  check("changing it writes another row with old and new points", ev2.length === 2 && ev2.some((e) => e.oldPoints === 7 && e.newPoints === 9 && e.reason === "second reason"), JSON.stringify(ev2.map((e) => [e.oldPoints, e.newPoints])));
+  await db.update(ov).set({ points: 9, reason: "second reason" }).where(eq(ov.id, o1.id));
+  check("an update that changes nothing writes no history", (await eventsOf(o1.id)).length === 2);
+  await db.update(ov).set({ reason: "same points, new reason" }).where(eq(ov.id, o1.id));
+  check("a changed reason alone is recorded", (await eventsOf(o1.id)).length === 3);
+  await db.update(ov).set({ points: null, reason: "removed: decision reversed" }).where(eq(ov.id, o1.id));
+  const ev4 = await eventsOf(o1.id);
+  check("a removal (values cleared) is recorded with its reason", ev4.length === 4 && ev4.some((e) => e.newPoints === null && e.oldPoints === 9 && e.reason === "removed: decision reversed"));
+  await expectReject("an override's student can't be changed", (tx) => tx.update(ov).set({ studentId: instructor.id }).where(eq(ov.id, o1.id)), /can't change|foreign key/i);
+  await expectReject("an override's item can't be changed", (tx) => tx.update(ov).set({ assignmentId: null, quizId: quiz1.id }).where(eq(ov.id, o1.id)), /can't change/i);
+  await expectReject("override history can't be edited", (tx) => tx.update(schema.gradeOverrideEvents).set({ reason: "rewritten" }).where(eq(schema.gradeOverrideEvents.overrideId, o1.id)), /append-only/i);
+  await expectReject("override history can't be deleted", (tx) => tx.delete(schema.gradeOverrideEvents).where(eq(schema.gradeOverrideEvents.overrideId, o1.id)), /append-only/i);
+  await expectReject("an override with history can't be deleted", (tx) => tx.delete(ov).where(eq(ov.id, o1.id)), /foreign key|violates|restrict/i);
+  await expectReject("a user who made or received an override can't be deleted", (tx) => tx.delete(schema.users).where(eq(schema.users.id, instructor.id)), /foreign key|violates|restrict/i);
+  await db.update(ov).set({ points: 9, reason: "back again" }).where(eq(ov.id, o1.id));
+  await expectReject("an assignment's maximum can't drop below an override already given", (tx) => tx.update(schema.assignments).set({ maxPoints: 8 }).where(eq(schema.assignments.id, asg.id)), /below a grade/i);
+  const [oc] = await db.insert(ov).values({ ...base, percent: 72, letter: "A", reason: "course total" }).returning();
+  check("a course-total override with a percentage and a letter from the scale is accepted", Boolean(oc));
+  await expectReject("a scale letter used by an override can't be deleted", (tx) => tx.delete(schema.gradeBands).where(and(eq(schema.gradeBands.courseId, courseA.id), eq(schema.gradeBands.letter, "A"))), /foreign key|violates|restrict/i);
+  void gcatA2;
+
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} checks passed`);
   process.exit(failed ? 1 : 0);
