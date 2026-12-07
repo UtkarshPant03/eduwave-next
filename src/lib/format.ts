@@ -19,17 +19,24 @@ export function formatBytes(n: number) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** "in 3 days", "2 hours ago" relative to `now`. */
+/**
+ * "in 3 days", "2 hours ago", "tomorrow" relative to `now`, always with a direction.
+ * Under a day apart it counts hours or minutes. From a day apart it counts **calendar days in
+ * the app's time zone** (the same days `dayName()` and the agenda headings use), not rounded
+ * 24-hour blocks, so a Saturday 9:00 event seen on Thursday evening reads "in 2 days" under
+ * the "Sat, 5 Dec" heading, never "tomorrow" (T3-B-4).
+ */
 export function formatRelative(d: Date, now: number) {
   const diff = d.getTime() - now;
   const abs = Math.abs(diff);
   const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-  const units: [Intl.RelativeTimeFormatUnit, number][] = [
-    ["day", 86_400_000],
-    ["hour", 3_600_000],
-    ["minute", 60_000],
-  ];
-  for (const [unit, ms] of units) if (abs >= ms) return rtf.format(Math.round(diff / ms), unit);
+  if (abs >= 86_400_000) {
+    // Whole days between the two calendar dates (keys are YYYY-MM-DD in the app's zone).
+    const days = Math.round((Date.parse(dayKey(d)) - Date.parse(dayKey(new Date(now)))) / 86_400_000);
+    return rtf.format(days === 0 ? Math.sign(diff) : days, "day");
+  }
+  if (abs >= 3_600_000) return rtf.format(Math.round(diff / 3_600_000), "hour");
+  if (abs >= 60_000) return rtf.format(Math.round(diff / 60_000), "minute");
   return diff >= 0 ? "in under a minute" : "just now";
 }
 

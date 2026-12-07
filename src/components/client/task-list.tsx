@@ -57,8 +57,10 @@ export function TaskListClient({ tasks, today }: { tasks: Task[]; today: string 
           {/* The shared field style: --border-input is 3:1 against the card (WCAG 1.4.11); the
               hairline border used before (1.3:1) left the field without a visible edge. */}
           <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a task…" maxLength={200} aria-label="New task" />
-          <button className={cx(buttonClass("primary"), "w-11 shrink-0 px-0 sm:w-10")} aria-label="Add task">
-            <Plus className="size-4" aria-hidden />
+          {/* px-0! : buttonClass sets px-4, which Tailwind emits after px-0, and on a 40-44 px square
+              that left 8-12 px for the icon, which shrank to a dot. */}
+          <button className={cx(buttonClass("primary"), "w-11 shrink-0 px-0! sm:w-10")} aria-label="Add task">
+            <Plus className="size-4 shrink-0" aria-hidden />
           </button>
         </div>
         <label className="flex items-center gap-2 text-xs text-muted">
