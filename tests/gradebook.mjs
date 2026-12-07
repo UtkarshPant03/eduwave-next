@@ -864,6 +864,15 @@ try {
     possibleNow >= 2 || /override|maximum|can't/i.test(quizEditMsg),
     `edit message: ${quizEditMsg || "none"}; header ${headQ4}`,
   );
+  // Round 2 (T1-gradebook-7): Quiz 4 has no attempts, only the override (kept with its history,
+  // ON DELETE RESTRICT). Deleting it is refused, which is right, but the refusal must name the
+  // real reason: "Students have work in this activity" sends staff looking for work that isn't there.
+  const del = await callAction(meera, "deleteActivity", [cs201, "quiz", quiz4]);
+  await meera.goto(`${BASE}/instructor/courses/${cs201}`);
+  await meera.waitForLoadState("networkidle");
+  const stillThere = (await meera.locator(`a[href^="/instructor/quizzes/${quiz4}"]`).count()) > 0;
+  const delMsg = del.text.match(/"error":"([^"]*)"/)?.[1] ?? "";
+  check("deleting a quiz with no attempts but a gradebook override is refused, and the message names the override", stillThere && /override/i.test(delMsg), `${del.status} ${delMsg}; still listed: ${stillThere}`);
   } else check("a quiz's maximum can't be lowered below an override already given", false, "not testable: the quiz override could not be saved");
 
 } catch (err) {
