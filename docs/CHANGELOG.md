@@ -33,7 +33,7 @@ Visual redesign only: **no database migration**, no new Server Action or API rou
 - T3-B-2: the assignment file picker's drop zone shows the focus ring (`has-[:focus-visible]`), kept through the merge.
 - T3-B-3: the task list's text and date fields use `Input` (3:1 border). Also fixed: the task list's "Add task" icon had shrunk to a dot (the button's `px-4` won over `px-0`).
 - T3-B-4: relative times count **calendar days** in the app's zone ("in 2 days" under "Sat, 5 Dec" on Thursday evening, never "tomorrow"); unit-tested for every hour of a week.
-- T3-B-5: Geist Mono is no longer preloaded (it only sets code chips and the timer), so it doesn't compete with Geist Sans, which sets the H1 (the LCP element) on a slow phone link.
+- T3-B-5: Geist Mono is no longer preloaded (it only sets code chips and the timer), so it doesn't compete with Geist Sans, which sets the H1 (the LCP element) on a slow phone link. Measured 7 Dec with `tests/perf.mjs` (360 x 800, 4 Mbps, 114 ms RTT, 4x CPU, cold), the pre-redesign build `dc9a5a5` against this branch on fresh seeds, two interleaved passes of 5 runs each (mean of the pass medians): sign-in -9.6%, dashboard -5.2%, course page +1.0%, quiz +7.4%, grades +5.2% LCP; CLS 0; transfer +2 to +5%; the sign-in page now loads 29.5 KB of fonts instead of 52.9 KB. All within the 10% budget on this run, but the machine was shared and the spread between passes was up to 12%, so a longer A/B in the final round should confirm it.
 - T3-B-6: the quiz runner's save fix (1718cc1, f681771) is now in `p3-design`.
 
 **Tests:** `tests/unit/design.test.ts` adds relative-time and preference tests; `test:a11y` and its extra checks also scan `/accessibility` and `/pseudo-locale`; `test:design` (Tester 3) runs in CI after `test:a11y`.
