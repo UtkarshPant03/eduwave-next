@@ -71,7 +71,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 
 | ID | Feature | Tier | Status | Acceptance criteria |
 |---|---|---|---|---|
-| AUTH-01 | Sign in with email or student ID + password | Core | ✅ | Valid credentials open the role's dashboard. Invalid ones show **one generic message** for unknown user, wrong password and deactivated account. |
+| AUTH-01 | Sign in with email or student ID + password | Core | ✅ | Valid credentials open the role's dashboard. Invalid ones show **one generic message** for unknown user, wrong password and deactivated account. Since 4.7 (redesign): a split sign-in page with the university's logo beside eduWave (theme-matched light and dark files), a real theme-matched screenshot (desktop only), 48 px fields, a visible Show/Hide password button, no CAPTCHA and a link to the accessibility statement. |
 | AUTH-02 | Secure sessions | Core | ✅ | Session token in an **httpOnly, SameSite** cookie (never `localStorage`). Server stores only a hash of the token. Sign-out deletes the server session. |
 | AUTH-03 | Password hashing | Core | ✅ | Passwords hashed with bcrypt/argon2 (cost ≥ 10). Plain passwords are never stored or logged. |
 | AUTH-04 | Role-based access (admin / instructor / student) | Core | ✅ | Each role only reaches its own area; visiting another role's URL redirects. Checked **on the server** for every page and action. |
@@ -167,7 +167,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 
 | ID | Feature | Tier | Status | Acceptance criteria |
 |---|---|---|---|---|
-| GRD-01 | Gradebook (students × items) | Core | ✅ | Graded, awaiting-grade, missing and upcoming states visible. |
+| GRD-01 | Gradebook (students × items) | Core | ✅ | Graded, awaiting-grade, missing and upcoming states visible. Since 4.7 (redesign): the table scrolls in its own frame with the header row and the student column kept in view, two-line titles with the full title on hover, row hover. |
 | GRD-02 | Clear totals policy | Standard | ✅ | Missing work counts 0 **after** the deadline; ungraded submissions don't count yet. Policy explained in the UI. |
 | GRD-03 | Letter grades / 10-point scale | Standard | ✅ (scale as data: 🟡 built, in QA 4.6) | Each course stores its scale (letter, label, minimum %, grade points); default = the 10-point scale. Staff with `course.manage` edit it; the server checks minimums strictly descending, a band at 0, unique letters, points ≥ 0. Shown to students per course. |
 | GRD-04 | Student grade view & running GPA | Standard | ✅ | Credit-weighted, labelled **provisional**; grade points from each course's scale (4.6). Since 4.7 (redesign): recent written feedback first (released grades only); the GPA at heading size with what it rests on; per course a bar, the grade ("O (10)") and an expandable item list that shows open late windows, work awaiting a grade and missed work (counts as 0); no class average. |
@@ -194,7 +194,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | ID | Feature | Tier | Status | Acceptance criteria |
 |---|---|---|---|---|
 | SCH-01 | Calendar (month view) | Standard | ✅ | Deadlines and live classes across all courses; done items marked. Since 4.6 (redesign): course-coloured chips with their own text colour, today marked with a ringed sun circle and the word "Today"; the phone agenda starts at today with "Today" / "Tomorrow" headers that stay in view and the course code on every row. |
-| SCH-02 | Upcoming deadlines list | Core | ✅ | Next 14 days on the dashboard, urgency highlighted. Since 4.6 (redesign, in progress): "Up next" shows the most urgent item (late window open, due within 48 h, opening within 24 h, else Continue where you left off) and "Coming up" lists the next 7 days by day without repeating it; the calendar has the rest. |
+| SCH-02 | Upcoming deadlines list | Core | ✅ | Next 14 days on the dashboard, urgency highlighted. Since 4.7 relative times count calendar days, so they agree with the day headings ("in 2 days" under "Sat, 5 Dec"). Since 4.6 (redesign): "Up next" shows the most urgent item (late window open, due within 48 h, opening within 24 h, else Continue where you left off) and "Coming up" lists the next 7 days by day without repeating it; the calendar has the rest. |
 | SCH-03 | Live classes (Jitsi) | Standard | ✅ | Unguessable room names; join opens 15 min before start; students notified. |
 | SCH-04 | iCal export / subscribe | Advanced | ⬜ | Per-user secret feed URL. |
 | SCH-05 | Attendance | Advanced | ✅ | Staff mark present/late/absent/excused per class (optionally per section); percentages and CSV; optional per-course minimum (none by default); student correction requests approved by instructors; every change kept in history. |
@@ -204,7 +204,7 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | ID | Feature | Tier | Status | Acceptance criteria |
 |---|---|---|---|---|
 | TOOL-01 | Personal to-do list with due dates | Standard | ✅ | Optimistic UI updates. |
-| TOOL-02 | Study timer (Pomodoro) | Standard | ✅ | Runs client-side; respects reduced motion. Since 4.6 (redesign): on the student's "Focus timer and tasks" page with the task list, no longer on the dashboard. |
+| TOOL-02 | Study timer (Pomodoro) | Standard | ✅ | Runs client-side; respects reduced motion. Since 4.6 (redesign): on the student's "Focus timer and tasks" page with the task list, no longer on the dashboard. Since 4.7 a student can show both on the dashboard again (Profile & security > Display). |
 | TOOL-03 | Whiteboards (autosave, share read-only with a course) | Advanced | ✅ | Self-hosted assets (works offline / on campus LAN). |
 | TOOL-04 | AI tutor (local open model) | Advanced | ✅ | Streams replies; hints over answers; rate-limited; hidden if not configured; no student data sent to third parties. |
 | TOOL-05 | Course search / command palette (Ctrl+K) | Standard | ✅ | Only shows courses the user can access. |
@@ -214,13 +214,13 @@ Your differentiator might be one well-chosen Advanced feature done properly, not
 | ID | Feature | Tier | Status | Acceptance criteria |
 |---|---|---|---|---|
 | UI-01 | Responsive layout | Core | ✅ | No horizontal scrolling at 390 px width; mobile navigation drawer. Since 4.5 (redesign): no horizontal page scroll at 320 px even with WCAG 1.4.12 text spacing and longer (Hindi) labels; course tabs fit on phones as a segmented control. |
-| UI-02 | Light / dark / system theme | Standard | ✅ | No flash of wrong theme on load. |
+| UI-02 | Light / dark / system theme | Standard | ✅ | No flash of wrong theme on load. Since 4.7: a **colour intensity** setting (Vibrant, the default for every role, or Calm: plain course headers with a coloured top edge, no patterns), kept in a cookie in this browser and applied by the server, so nothing flashes. **Save-Data** (browser or header) skips screenshots and animations. |
 | UI-03 | Loading states | Standard | ✅ | Skeletons on every navigation; no blank screens. |
 | UI-04 | Toasts & inline form errors | Standard | ✅ | Form input kept when validation fails. |
-| UI-05 | Accessibility basics | Core | ✅ | Labels on every input, keyboard reachable controls, visible focus, ARIA on custom widgets, colour never the only signal. An automated axe-core scan of every main page (light **and** dark theme) finds no WCAG 2.1 A/AA violations. Since 4.5: the scan uses WCAG 2.2 AA too and covers the main student pages at 360 px; extra automated checks for reflow with text spacing, clipped focus rings, focus hidden when zoomed and reduced motion; every colour pairing is contrast-tested in both themes (`docs/DESIGN_SYSTEM.md`). Since 4.6: the extra checks also measure every focus ring and every form-field edge (at least 3:1) in light and dark. |
+| UI-05 | Accessibility basics | Core | ✅ | Labels on every input, keyboard reachable controls, visible focus, ARIA on custom widgets, colour never the only signal. An automated axe-core scan of every main page (light **and** dark theme) finds no WCAG 2.1 A/AA violations. Since 4.5: the scan uses WCAG 2.2 AA too and covers the main student pages at 360 px; extra automated checks for reflow with text spacing, clipped focus rings, focus hidden when zoomed and reduced motion; every colour pairing is contrast-tested in both themes (`docs/DESIGN_SYSTEM.md`). Since 4.6: the extra checks also measure every focus ring and every form-field edge (at least 3:1) in light and dark. Since 4.7: a public accessibility statement (`/accessibility`); a pseudo-localisation page (`/pseudo-locale`, Hindi strings in every badge, chip, button and heading) that the scans and the reflow check include; empty states are one sentence plus one action, text only. |
 | UI-06 | Charts with accessible fallbacks | Standard | ✅ | Every chart has a table view or text equivalent. |
-| UI-07 | Breadcrumbs & clear navigation | Standard | ✅ | Since 4.6 (redesign): students get a bottom tab bar on phones (Home, Courses, Calendar, Grades, More) with a clear active state; Continue links jump to the next item in a course. |
-| UI-08 | Internationalisation (Hindi/regional languages) | Advanced | ⬜ | |
+| UI-07 | Breadcrumbs & clear navigation | Standard | ✅ | Since 4.6 (redesign): students get a bottom tab bar on phones (Home, Courses, Calendar, Grades, More) with a clear active state; Continue links jump to the next item in a course. Since 4.7: the instructor dashboard leads with "Needs attention" (ungraded work grouped by assignment, oldest first, release state, "Grade the oldest first"), then courses, the next 14 days and the task list; the instructor course page shows a Teaching snapshot (enrolled, to grade, next class, visibility); the landing page shows the university's logo beside eduWave and groups features as Learn, Submit and test, Track progress; catalogue covers match the course cards. |
+| UI-08 | Internationalisation (Hindi/regional languages) | Advanced | ⬜ | Not planned for now (owner). Layout is tested with Hindi placeholder strings (`/pseudo-locale`); no Devanagari web font is loaded. |
 | UI-09 | Installable PWA / offline reading | Advanced | ⬜ | |
 | UI-10 | Friendly error and not-found pages | Core | ✅ | Unexpected errors show a page with *Try again* and a reference code, never stack traces or SQL. A malformed ID in a URL gives *not found*, not a server error. |
 
@@ -337,6 +337,7 @@ Add a row whenever a feature's status changes. Newest first.
 
 | Date | Version | Change | Feature IDs |
 |---|---|---|---|
+| 2026-12-07 | 4.7 (in progress) | Redesign phases 4-5 and design QA round B: sign-in and landing (university logo, real screenshots), accessibility statement, instructor dashboard (Needs attention first) and Teaching snapshot, gradebook with sticky header and column, catalogue covers; Vibrant/Calm intensity and a dashboard-tools option in cookies (no migration), Save-Data, pseudo-localisation page, text-only empty states; relative times by calendar day; released grades only in the redesign's feedback queries (see docs/CHANGELOG.md, docs/DESIGN_SYSTEM.md) | AUTH-01, GRD-01, SCH-02, TOOL-02, UI-02, UI-05, UI-07, UI-08 |
 | 2026-11-29 | 4.6 (in progress) | Redesign phases 1b-2: type scale in rem (13 px floor for text, 12.5 px for badges), semantic radius, tint/ink status colours; student dashboard with Up next, Coming up (7 days, the only deadline list), Recent feedback and Continue; course cards and hero with course patterns and honest progress; outline with the current week open; phone bottom tab bar with a More sheet; focus timer and tasks moved to a Tools page (see docs/CHANGELOG.md, docs/DESIGN_SYSTEM.md) | SCH-02, TOOL-02, UI-01, UI-05, UI-07 |
 | 2026-11-29 | 4.6 (in progress) | Redesign "Bright Notebook", phases 0-1a: new colour tokens with dark-mode-safe text on fills, theme-aware course colours with colour-vision remapping, status pills with icons, WCAG 2.2 AA plus reflow/focus/motion checks, late-window work on the student dashboard, phone tabs and agenda fixes (see docs/CHANGELOG.md, docs/DESIGN_SYSTEM.md) | UI-01, UI-05 |
 | 2026-11-28 | 4.5 | Assignments: several files per submission, submission versions, feedback files, download all as ZIP. Built, in QA (see docs/CHANGELOG.md) | ASG-14..17 |

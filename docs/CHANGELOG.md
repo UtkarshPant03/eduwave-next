@@ -2,6 +2,42 @@
 
 ## 4.7.0 (unreleased): Redesign "Bright Notebook"
 
+### Redesign: "Bright Notebook", phases 4 and 5 and design QA round B fixes (2026-12-07, branch `p3-design`, not yet in QA)
+
+Visual redesign only: **no database migration**, no new Server Action or API route, and no change to permissions or to what a user may see or do. Two read-only additions: each grading-queue row now also carries its assignment's release state and course colour (staff only, for "Needs attention"), and the redesign's own feedback queries (`latestFeedback`, `recentFeedback`) now return **released grades only** (they predate the 4.6 release rule and would otherwise have shown an unreleased grade on the student dashboard and Grades page). Two new static, data-free public pages: `/accessibility` and `/pseudo-locale`. Quiz extra time and profile photos are not part of this (Dev 1).
+
+**Merged first:** `p3-integration` (gradebook 4.6, assignments QA rounds 2-3, the quiz runner's per-question save tracking) and Tester 3's `qa/t3-design-B` (`test:design`, new unit tests). The quiz runner keeps integration's saving rules inside the redesigned layout: a failed save is an always-mounted alert with **Try again**, a note under the question, and a "!" on its segment; Finish/Submit read "Checking answers…" while saves settle. The bell's name uses the badge's own text ("Notifications, 9+ unread"). Release states ("Not released", locked submissions, per-course scales, weighted totals) appear in the redesigned quiz, assignment, grades and course pages.
+
+**Sign-in and landing (DESIGN_PLAN.md §5.7)**
+- Sign-in: split layout. The paper panel (darker than the form in dark mode) holds the **university's logo** beside eduWave (owner decision §11, files in `public/brand/` from `p3-team/design/brand/`, unaltered: `geu-logo.svg` in the light theme and the approved white-wordmark `geu-logo-dark.svg` in the dark theme, picked by the theme CSS; `<img>` with width and height, 160 px wide, alt "Graphic Era (Deemed to be University), Dehradun"), the headline in display type, three benefit lines and a **real, theme-matched dashboard screenshot** (seed data, 1120 x 700 WebP, about 49 KB light and 48 KB dark, lazy, never fetched on phones or under Save-Data). The form: H1 "Sign in", 48 px fields, a visible **Show** / **Hide** password button, a full-width 48 px button, the reset advice, an **Accessibility statement** link and "No CAPTCHA". Phones get the logos and the form, no screenshot.
+- Landing: the university logo beside eduWave in the header (every width), a hero with "Sign in" and "See what's inside" plus the screenshot, the twelve feature paragraphs regrouped as **Learn**, **Submit and test** and **Track progress** (four short items each), and a footer with the accessibility statement.
+- New `/accessibility`: the WCAG 2.2 AA aim (no formal audit claimed), how it is checked, known limits, and how to get help.
+
+**Instructor (§5.8)**
+- Dashboard: greeting H1 with a one-line summary ("2 courses · 7 submissions to grade · next class tomorrow"); **Needs attention** first, with ungraded submissions grouped by assignment, oldest first ("7 submitted · oldest yesterday · grades not released") and **Grade the oldest first**; My courses; **Coming up** for 14 days (live classes, quiz openings, deadlines) with "Open calendar"; the task list; departments an HOD manages at the bottom. The four stat tiles are gone.
+- Course page: the hero's progress card becomes a **Teaching snapshot** (enrolled, to grade, next class, visible or hidden, "Change in Settings" for course managers). The "N enrolled" line moved into it.
+- Gradebook: scrolls in its own focusable frame with a sticky header row and first column (name, ID in mono), titles on two lines with the full title in `title`, tabular numbers, left-aligned headers, the whole row (sticky cell included) tinted on hover, overrides in words.
+
+**Catalogue:** covers match the course cards (tinted header with code chip, credits and pattern, no fixed height, no clipping); "N enrolled" in words.
+
+**Preferences and robustness (§7 Phase 5, adapted to §11)**
+- **Colour intensity:** Vibrant (default for every role) or Calm, under Profile & security > **Display**. Stored in the `eduwave_intensity` cookie and rendered by the signed-in layouts on the server (`PrefScope`), so there is no flash. Calm: plain course headers with a 4 px top border in the course colour, no patterns, no highlighter.
+- **Dashboard panel:** students can show the focus timer and task list on the dashboard again (`eduwave_dash_tools` cookie); they stay on the Tools page either way. "Pin course order" is not built.
+- **Save-Data:** the `Save-Data` header (signed-in pages) and `navigator.connection.saveData` (every page) hide screenshots and end all motion at once; information always renders.
+- **Pseudo-localisation page** `/pseudo-locale` (not linked, `noindex`): every badge, chip, button and heading style with Hindi placeholder strings; scanned by `test:a11y` and its reflow check. It found that the Devanagari line-height and small-text rules never applied (the type utilities overrode the base layer); they are now unlayered.
+- **Empty states are text only** (one sentence, at most one action); `Empty` no longer draws an icon.
+- **Press feedback** (first item of §11.1): buttons and button-styled links scale to 0.98 while pressed (`scale`, `--dur-instant`, no layout shift; ended at once under reduced motion and Save-Data). The rest of §11.1 (sidebar collapse, sheet, tab, accordion and toast motion) is not built in this round; menus and dialogs keep their existing 120 ms pop.
+
+**Design QA round B (Tester 3)**
+- T3-B-1: the bell's accessible name contains its visible "9+" (from integration f681771, kept in the merge).
+- T3-B-2: the assignment file picker's drop zone shows the focus ring (`has-[:focus-visible]`), kept through the merge.
+- T3-B-3: the task list's text and date fields use `Input` (3:1 border). Also fixed: the task list's "Add task" icon had shrunk to a dot (the button's `px-4` won over `px-0`).
+- T3-B-4: relative times count **calendar days** in the app's zone ("in 2 days" under "Sat, 5 Dec" on Thursday evening, never "tomorrow"); unit-tested for every hour of a week.
+- T3-B-5: Geist Mono is no longer preloaded (it only sets code chips and the timer), so it doesn't compete with Geist Sans, which sets the H1 (the LCP element) on a slow phone link.
+- T3-B-6: the quiz runner's save fix (1718cc1, f681771) is now in `p3-design`.
+
+**Tests:** `tests/unit/design.test.ts` adds relative-time and preference tests; `test:a11y` and its extra checks also scan `/accessibility` and `/pseudo-locale`; `test:design` (Tester 3) runs in CI after `test:a11y`.
+
 ### Redesign: "Bright Notebook", phase 3 and design QA round A fixes (2026-11-30, branch `p3-design`, not yet in QA)
 
 Visual redesign only: no database migration, and no change to Server Actions, permissions or the rules for what a student may see or do. One new read-only query (`recentFeedback()`, the latest graded assignments with a comment) feeds the Grades page. Quiz extra time is not part of this (Dev 1, SPEC-7).
