@@ -441,6 +441,41 @@ try {
     up = true;
   } catch {}
   check("the app still serves sign-ins after a quiz override", up);
+
+  /* ---------------- round 2: attacks on the round 1 fixes (quiz overrides etc.) ---------------- */
+  o201 = await overridesPage(meera, cs201);
+  const quiz3 = itemValue(o201, "Quiz 3"); // random-question quiz: possible = picks x points
+  const quiz4 = itemValue(o201, "Quiz 4"); // opens later: nobody has attempted it
+  // The item regex accepts any 36 characters of [0-9a-f-]; ids that aren't UUIDs must be refused, not crash.
+  for (const bad of [`assignment:${"-".repeat(36)}`, `quiz:${"f".repeat(36)}`]) {
+    r = await callFormAction(meera, "setItemOverride", [["courseId", cs201], ["studentId", st("24CS1010")], ["item", bad], ["points", "1"], ["reason", "valid reason"]]);
+    check(`setItemOverride refuses the non-UUID item "${bad.slice(0, 14)}..." with a message (no server error)`, !successOf(r) && r.status > 0 && r.status < 500 && Boolean(errorOf(r)), `${r.status} ${errorOf(r) ?? r.text.slice(0, 120).replace(/\n/g, " ")}`);
+  }
+  r = await io([["points", "   "], ["reason", "valid reason"]]);
+  check("setItemOverride refuses whitespace-only points", !successOf(r) && /Enter the points/.test(errorOf(r) ?? ""), `${r.status} ${errorOf(r) ?? ""}`);
+  r = await callFormAction(meera, "setItemOverride", [["courseId", cs201], ["studentId", st("24CS1010")], ["item", quiz3], ["points", "5.01"], ["reason", "valid reason"]]);
+  check("random-question quiz: an override above its possible points (5) is refused", !successOf(r) && /At most 5 points/.test(errorOf(r) ?? ""), `${r.status} ${errorOf(r) ?? ""}`);
+  r = await callFormAction(meera, "setItemOverride", [["courseId", cs201], ["studentId", st("24CS1010")], ["item", quiz3], ["points", "5"], ["reason", `Quiz 3 full ${run}`]]);
+  check("random-question quiz: an override equal to its possible points is saved", Boolean(successOf(r)), `${r.status} ${errorOf(r) ?? r.text.slice(0, 80)}`);
+  // Parallel quiz overrides (the deadlock class of T2-gradebook-1 under load).
+  const hBefore = (await overridesPage(meera, cs201)).historyRows.length;
+  const tq = Date.now();
+  const parQ = await Promise.all(["0.5", "1", "1.5", "2", "0"].map((p) => callFormAction(meera, "setItemOverride", [["courseId", cs201], ["studentId", st("24CS1010")], ["item", quiz4], ["points", p], ["reason", `ParQ ${p} ${run}`]], "/instructor", 30_000)));
+  o201 = await overridesPage(meera, cs201);
+  const q4Rows = o201.active.filter((a) => /24CS1010/.test(a.text) && /Quiz 4/.test(a.text));
+  check("5 parallel QUIZ overrides of one target all come back: one active row, 5 history rows", parQ.every((x) => successOf(x)) && q4Rows.length === 1 && o201.historyRows.length - hBefore === 5, `${parQ.map((x) => x.status).join(",")} in ${Date.now() - tq} ms, active=${q4Rows.length} +hist=${o201.historyRows.length - hBefore}`);
+  // Removing that override and deleting the never-attempted quiz: the refusal (if any) must be true.
+  r = await callFormAction(meera, "removeOverride", [["overrideId", q4Rows[0]?.id ?? ""], ["reason", `Mistake ${run}`]]);
+  check("setup: the Quiz 4 override is removed", Boolean(successOf(r)), errorOf(r) ?? "");
+  r = await callAction(meera, "deleteActivity", [cs201, "quiz", quiz4.split(":")[1]]);
+  const delMsg = errorOf(r) ?? "";
+  check(
+    "deleting a quiz nobody attempted, whose only override was removed, is not refused with a false 'students have work' message",
+    r.status > 0 && r.status < 500 && !/Students have work/i.test(delMsg),
+    `${r.status} ${delMsg || "deleted"}`,
+  );
+  const taAcct = await html(ta, "/instructor/account");
+  check("the TA's own Recent activity still lists their sign-ins (audit filter regression)", /Signed in/.test((await ta.locator("main").filter({ visible: true }).first().innerText()).split("Recent activity")[1] ?? "") && !/grade_overridden/.test(taAcct));
 } catch (err) {
   check("suite ran without an unexpected error", false, String(err?.stack ?? err));
 } finally {
