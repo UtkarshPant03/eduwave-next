@@ -585,6 +585,10 @@ try {
     hist.slice(0, 400),
   );
   check("history: the active list shows only the current value with its reason", (await meera.locator("table").filter({ visible: true }).filter({ hasText: "Reason for removing" }).first().innerText()).includes("24"));
+  // T1-gradebook-6 (round 2): the active list also shows the calculated value the override replaces,
+  // so staff don't need the gradebook hover title to see what the student had.
+  const aishaActive = await meera.locator("table").filter({ visible: true }).filter({ hasText: "Reason for removing" }).first().locator("tr").filter({ hasText: "24CS1009" }).filter({ hasText: "SQL worksheet 3" }).first().innerText().catch(() => "");
+  check("active overrides: the calculated value is shown beside the override (out of 30)", /Calculated: (\d+(\.\d+)?|–) \/ 30/.test(aishaActive), aishaActive.replace(/\s+/g, " ").slice(0, 200));
   // TA: item override allowed (grade.edit); no course-total card; no setup link.
   await ta.goto(`${BASE}/instructor/courses/${cs201}/gradebook/overrides`);
   const taText = await textOf(ta);

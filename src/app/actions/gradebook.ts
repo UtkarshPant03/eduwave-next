@@ -245,7 +245,19 @@ const reasonField = z.string().trim().min(3, "Give a reason (at least 3 characte
 const itemOverrideInput = z.object({
   courseId: uuid,
   studentId: uuid,
-  item: z.string().regex(/^(assignment|quiz):[0-9a-f-]{36}$/i, "Choose an assignment or quiz."),
+  // "assignment:<uuid>" or "quiz:<uuid>". The id is validated as a real UUID (like
+  // saveGradeItems does), so a crafted id never reaches Postgres as an invalid uuid.
+  item: z
+    .string()
+    .transform((s, ctx) => {
+      const m = /^(assignment|quiz):(.+)$/.exec(s);
+      const id = m ? uuid.safeParse(m[2]) : null;
+      if (!m || !id?.success) {
+        ctx.addIssue({ code: "custom", message: "Choose an assignment or quiz." });
+        return z.NEVER;
+      }
+      return { kind: m[1] as "assignment" | "quiz", id: id.data };
+    }),
   // A blank field is refused, not coerced: Number("") is 0 and would save a wrong grade.
   points: z
     .string({ message: "Enter the points that should count." })
@@ -292,7 +304,7 @@ export async function setItemOverride(_: FormState, formData: FormData): Promise
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const { user, course } = await staffCourse(parsed.data.courseId, "grade.edit");
   const { studentId, points, reason } = parsed.data;
-  const [kind, itemId] = parsed.data.item.split(":") as ["assignment" | "quiz", string];
+  const { kind, id: itemId } = parsed.data.item;
 
   try {
     await db.transaction(async (tx) => {

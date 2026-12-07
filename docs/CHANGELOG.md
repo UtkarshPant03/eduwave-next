@@ -35,6 +35,12 @@ Grading policy (decision D4) is still open, so nothing here assumes Graphic Era'
 - The override history explains that "–" means no override was in force (the calculated grade counted).
 - Tests: suites that create items in CS201 by crafted calls send the category the builder pre-selects (CS201 is weighted from 4.6), so the existing suites pass on the seeded data again (criterion 8).
 
+**QA round 2 fixes (2026-12-07)**
+- A crafted override item id that is not a real UUID (for example `quiz:` and 36 `f`s) is refused with "Choose an assignment or quiz." instead of raising a database error.
+- Deleting a quiz or assignment that has a gradebook override, active or removed, is still refused (the override and its history are kept as grade records), but the message now says so instead of "Students have work in this activity".
+- The active overrides list shows the calculated value each override replaces.
+- Still open (needs a schema change, deferred): the history does not store the calculated grade at the time of the first override; its "old" value is the previous override.
+
 **Limitations**
 - Not yet verified as an upgrade of a seeded 0006 database, nor on PostgreSQL (QA).
 - The "before/after" proof is a unit-level equivalence test of the calculation (old code copied as reference, 2,000 random gradebooks); comparing real seeded gradebooks before and after the migration is left to QA.

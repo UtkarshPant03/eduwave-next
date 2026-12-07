@@ -305,6 +305,19 @@ export async function deleteActivity(courseId: string, kind: keyof typeof DELETA
         return `${studentWork} student${studentWork === 1 ? " has" : "s have"} ${what}, so it can't be deleted: that would erase their grades. You can still edit it, for example to change its deadline.`;
       }
 
+      // 3. Gradebook overrides (4.6) are grade records with an append-only history, and the
+      //    database refuses (ON DELETE RESTRICT) to delete an item that has one, even after
+      //    the override was removed (the row stays so its history stays complete). Name that
+      //    reason instead of letting the foreign key surface as "students have work".
+      //    setItemOverride locks the item row FOR SHARE, so none can appear after this count.
+      if (kind === "assignment" || kind === "quiz") {
+        const o = schema.gradeOverrides;
+        const overrides = await tx.$count(o, kind === "assignment" ? eq(o.assignmentId, activityId) : eq(o.quizId, activityId));
+        if (overrides > 0) {
+          return `A gradebook override was recorded for this ${kind} (${overrides} student${overrides === 1 ? "" : "s"}). Overrides and their history are kept as grade records, even after an override is removed, so it can't be deleted. You can still edit it.`;
+        }
+      }
+
       const [row] = await tx.delete(table).where(eq(table.id, activityId)).returning();
       // Completion ticks have no foreign key (they can point at resources or live classes).
       await tx.delete(schema.completions).where(eq(schema.completions.itemId, activityId));
@@ -313,8 +326,9 @@ export async function deleteActivity(courseId: string, kind: keyof typeof DELETA
     });
     if (error) return { error };
   } catch (err) {
-    // Backstop: the database itself refuses (ON DELETE RESTRICT) to delete graded work.
-    if (isForeignKeyViolation(err)) return { error: "Students have work in this activity, so it can't be deleted." };
+    // Backstop: the database itself refuses (ON DELETE RESTRICT) to delete graded work or
+    // grade records. The checks above name the usual reasons; this message must not guess one.
+    if (isForeignKeyViolation(err)) return { error: "Grade records (student work or gradebook overrides) refer to this activity, so it can't be deleted." };
     throw err;
   }
   await audit(user.id, "activity_deleted", `${course.code} ${course.term}: ${kind} ${activityId}`);

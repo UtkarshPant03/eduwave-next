@@ -7,7 +7,7 @@ import { courseForInstructor, courseStaffRole } from "@/lib/access";
 import { staffCan } from "@/lib/auth/capabilities";
 import { requireInstructor } from "@/lib/auth/dal";
 import { activeOverrides, gradebook, overrideHistory } from "@/lib/data/gradebook";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatPercent } from "@/lib/format";
 import { routeIds } from "@/lib/route-ids";
 
 export const metadata: Metadata = { title: "Grade overrides" };
@@ -27,6 +27,18 @@ export default async function GradeOverridesPage({ params }: PageProps<"/instruc
   const canManage = user.role === "admin" || staffCan(role, "course.manage");
   const [book, active, history] = await Promise.all([gradebook(course.id, { audience: "staff" }), activeOverrides(course.id), overrideHistory(course.id)]);
   const students = book.rows.map((r) => r.student);
+  // The value the gradebook would use without the override (staff only; T1-gradebook-6).
+  const rowOf = new Map(book.rows.map((r) => [r.student.id, r]));
+  const calculatedOf = (o: { studentId: string; assignmentId: string | null; quizId: string | null }) => {
+    const row = rowOf.get(o.studentId);
+    if (!row) return null;
+    const itemId = o.assignmentId ?? o.quizId;
+    if (itemId) {
+      const cell = row.cells[itemId];
+      return cell ? `${num(cell.calculated ?? null)} / ${cell.possible}` : null;
+    }
+    return `${formatPercent(row.total.calculatedPercent)}${row.total.calculatedLetter ? ` (${row.total.calculatedLetter.letter})` : ""}`;
+  };
   const target = (o: { assignmentId: string | null; quizId: string | null; itemTitle?: string | null; quizTitle?: string | null; assignmentTitle?: string | null }) =>
     o.assignmentId ? (o.itemTitle ?? o.assignmentTitle ?? "Assignment") : o.quizId ? (o.quizTitle ?? "Quiz") : "Course total";
 
@@ -107,11 +119,15 @@ export default async function GradeOverridesPage({ params }: PageProps<"/instruc
           <Table head={["Student", "What", "Value", "Reason", "Set by", "Remove"]}>
             {active.map((o) => {
               const isCourse = !o.assignmentId && !o.quizId;
+              const calculated = calculatedOf(o);
               return (
                 <tr key={o.id}>
                   <td className="px-2 py-2">{o.studentName}<span className="block font-mono text-xs text-muted">{o.universityId}</span></td>
                   <td className="px-2 py-2">{target(o)}</td>
-                  <td className="px-2 py-2 tabular-nums">{isCourse ? [o.percent != null ? `${o.percent}%` : null, o.letter].filter(Boolean).join(" · ") : num(o.points)}</td>
+                  <td className="px-2 py-2 tabular-nums">
+                    {isCourse ? [o.percent != null ? `${o.percent}%` : null, o.letter].filter(Boolean).join(" · ") : num(o.points)}
+                    {calculated != null && <span className="block text-xs text-muted">Calculated: {calculated}</span>}
+                  </td>
                   <td className="max-w-64 px-2 py-2 text-muted">{o.reason}</td>
                   <td className="px-2 py-2 text-muted">{o.setBy}<span className="block text-xs">{formatDateTime(o.updatedAt)}</span></td>
                   <td className="px-2 py-2">
