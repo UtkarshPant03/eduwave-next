@@ -426,12 +426,18 @@
   :lang(hi) {
     line-height: 1.7;
   }
-  :lang(hi) :is(h1, h2, h3) {
-    line-height: 1.4;
-  }
-  :lang(hi) :is(.text-floor, .text-xs) {
-    font-size: 0.8125rem;
-  }
+}
+/* Devanagari headings and small text (§4.4). Unlayered on purpose: the type-scale utilities
+   (text-display, text-h1, text-floor, ...) set their own line-height and size in the
+   utilities layer, which beats anything in the base layer, so these rules were ignored there
+   (found with the pseudo-localisation page, /pseudo-locale). */
+:lang(hi):is(h1, h2, h3, .text-display, .text-h1, .text-h2, .text-title),
+:lang(hi) :is(h1, h2, h3, .text-display, .text-h1, .text-h2, .text-title) {
+  line-height: 1.4;
+}
+:lang(hi):is(.text-floor, .text-xs),
+:lang(hi) :is(.text-floor, .text-xs) {
+  font-size: 0.8125rem;
 }
 
 /* ---------------------------------------------------------------------------
@@ -531,3 +537,42 @@
 .prose-chat pre { background: var(--surface-2); padding: 0.85em; border-radius: 6px; overflow-x: auto; font-size: 0.85em; }
 .prose-chat h3 { font-weight: 600; margin: 0.8em 0 0.3em; }
 .prose-chat a { color: var(--accent); text-decoration: underline; }
+
+/* ---------------------------------------------------------------------------
+   Colour intensity (DESIGN_PLAN.md §4.3, §5.8, §7 Phase 5; owner decision §11: Vibrant is
+   the default for every role). The signed-in layouts render data-intensity on the server
+   from the eduwave_intensity cookie (no flash, no migration). Calm keeps the course code
+   chips and bars but drops the tinted headers, the patterns and the sun highlighter: a
+   course header becomes the surface with a 4 px top border in the course solid.
+   Unlayered, so it wins over the bg-course-tint utility.
+   --------------------------------------------------------------------------- */
+[data-intensity="calm"] .ew-pattern,
+[data-intensity="calm"] .ew-hl-mark { display: none; }
+[data-intensity="calm"] .ew-course-head {
+  background: var(--surface);
+  border-top: 4px solid var(--c-solid);
+}
+
+/* Save-Data (§4.7, §4.8; IN I-4): the server sets data-save-data from the Save-Data request
+   header and the root layout's script from navigator.connection.saveData. Screenshots are
+   skipped (display: none, so their lazy images are never fetched) and motion ends at once.
+   Information (counts, receipts) always renders. */
+:root[data-save-data] .ew-media,
+[data-save-data="on"] .ew-media { display: none !important; }
+:root[data-save-data] *, :root[data-save-data] *::before, :root[data-save-data] *::after,
+[data-save-data="on"] *, [data-save-data="on"] *::before, [data-save-data="on"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Theme-matched images (screenshots, later the university logo, §11): both are in the page
+   and the theme picks one; display: none keeps the other (lazy) one from loading. */
+.ew-dark-only { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .ew-light-only { display: none; }
+  :root:where(:not([data-theme="light"])) .ew-dark-only { display: block; }
+}
+:root[data-theme="dark"] .ew-light-only { display: none; }
+:root[data-theme="dark"] .ew-dark-only { display: block; }

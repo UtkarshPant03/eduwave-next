@@ -1,39 +1,41 @@
 import Link from "next/link";
-import {
-  ArrowRight,
-  BarChart3,
-  BellRing,
-  CalendarDays,
-  CheckCircle2,
-  ClipboardCheck,
-  FileUp,
-  GraduationCap,
-  KeyRound,
-  Layers,
-  Lock,
-  MessagesSquare,
-  PenTool,
-  ShieldCheck,
-  Timer,
-  Users,
-  Video,
-} from "lucide-react";
+import { ArrowRight, BarChart3, CheckCircle2, FileUp, GraduationCap, KeyRound, Layers, Lock, ShieldCheck, Users } from "lucide-react";
 import { Logo } from "@/components/brand";
-import { buttonClass } from "@/components/ui";
+import { ProductShot, UniversityLogo } from "@/components/product-shot";
+import { buttonClass, IconChip } from "@/components/ui";
 
-const FEATURES = [
-  { icon: Layers, title: "Structured courses", body: "Weekly sections with materials, assignments, quizzes and live sessions, and per-student progress tracking." },
-  { icon: FileUp, title: "Assignments", body: "File or text submissions, deadlines with late windows, inline grading and written feedback." },
-  { icon: Timer, title: "Secure quizzes", body: "Server-timed, server-graded, shuffled per student. Answer keys stay hidden until the deadline." },
-  { icon: ClipboardCheck, title: "Gradebook", body: "Points, percentages and a 10-point grade scale, with CSV export for every course." },
-  { icon: MessagesSquare, title: "Discussions", body: "Course forums with pinned announcements, replies, moderation and notifications." },
-  { icon: Video, title: "Live classes", body: "Scheduled video sessions on open-source Jitsi Meet. No licence fees, no installs." },
-  { icon: CalendarDays, title: "Calendar", body: "Every deadline and live class across all your courses in one month view." },
-  { icon: GraduationCap, title: "Self-enrolment", body: "A course catalogue where students join with an enrolment key, or instructors add them by student ID." },
-  { icon: PenTool, title: "Whiteboards", body: "Sketch, diagram and share boards with a class, autosaved as you draw." },
-  { icon: BarChart3, title: "Analytics", body: "Score distributions and per-question breakdowns show which topics a class finds hardest." },
-  { icon: BellRing, title: "Notifications", body: "In-app alerts for new work, grades and announcements, with optional email." },
-  { icon: ShieldCheck, title: "Security first", body: "Hashed sessions, account lockout, audit logs, upload checks and strict headers." },
+// Three groups of four short items (DESIGN_PLAN.md §5.7, P8), instead of twelve grey paragraphs.
+const GROUPS = [
+  {
+    icon: Layers,
+    title: "Learn",
+    items: [
+      "Courses laid out week by week, with materials, quizzes and live classes",
+      "Continue where you left off, on a phone or a laptop",
+      "Course discussions and announcements",
+      "Live classes on Jitsi Meet: no licence fees, no installs",
+    ],
+  },
+  {
+    icon: FileUp,
+    title: "Submit and test",
+    items: [
+      "Assignments with files or text, versions and late windows",
+      "Server-timed quizzes; answer keys stay hidden until the deadline",
+      "A receipt for every submission",
+      "Written feedback and feedback files from your instructors",
+    ],
+  },
+  {
+    icon: BarChart3,
+    title: "Track progress",
+    items: [
+      "One list of what is due next across all courses",
+      "A calendar of every deadline and live class",
+      "Grades per course with a provisional GPA",
+      "Gradebooks with CSV export for instructors",
+    ],
+  },
 ];
 
 const ROLES = [
@@ -54,13 +56,21 @@ const ROLES = [
   },
 ];
 
+/**
+ * Landing (DESIGN_PLAN.md §5.7): the university's logo (§11) beside eduWave, a hero with the headline, "Sign in" and "See what's inside" and
+ * a real screenshot, then three groups of four short items, who it is for, security, and a
+ * footer with the accessibility statement. Static: no request data.
+ */
 export default function Home() {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3 sm:px-6">
-          <Logo />
-          <nav aria-label="Page sections" className="ml-6 hidden gap-6 text-sm text-muted md:flex">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <UniversityLogo />
+            <Logo />
+          </div>
+          <nav aria-label="Page sections" className="hidden gap-6 text-sm text-muted md:flex">
             <a href="#features" className="hover:text-foreground">Features</a>
             <a href="#roles" className="hover:text-foreground">Who it&apos;s for</a>
             <a href="#security" className="hover:text-foreground">Security</a>
@@ -72,49 +82,56 @@ export default function Home() {
       </header>
 
       <main className="flex-1">
-        <section className="border-b border-border bg-surface">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
-            <p className="text-sm font-medium text-muted">Learning management system</p>
-            <h1 className="mt-2 max-w-3xl text-3xl font-semibold leading-tight sm:text-4xl">
-              Where university courses come together.
-            </h1>
-            <p className="mt-4 max-w-2xl text-base text-muted sm:text-lg">
-              Course content, assignments, quizzes, grades, discussions and live classes in one secure platform for
-              students, instructors and administrators.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/login" className={buttonClass()}>
-                Sign in <ArrowRight className="size-4" aria-hidden />
-              </Link>
-              <a href="#features" className={buttonClass("secondary")}>Explore features</a>
+        <section className="border-b border-border bg-panel">
+          <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:py-20">
+            <div>
+              <p className="text-sm font-semibold text-muted">Learning management system</p>
+              <h1 className="mt-2 max-w-xl text-display font-bold">Where university courses come together.</h1>
+              <p className="mt-4 max-w-xl text-read text-muted sm:text-lg">
+                Course content, assignments, quizzes, grades, discussions and live classes in one secure place for
+                students, instructors and administrators.
+              </p>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <Link href="/login" className={buttonClass("primary", "lg")}>
+                  Sign in <ArrowRight className="size-4" aria-hidden />
+                </Link>
+                <a href="#features" className={buttonClass("secondary", "lg")}>See what&apos;s inside</a>
+              </div>
+              <p className="mt-6 flex items-center gap-2 text-sm text-muted">
+                <Lock className="size-4 shrink-0" aria-hidden /> Accounts are issued by your institution. There is no public sign-up.
+              </p>
             </div>
-            <p className="mt-6 flex items-center gap-2 text-sm text-muted">
-              <Lock className="size-4" aria-hidden /> Accounts are issued by your institution. There is no public sign-up.
-            </p>
+            <ProductShot />
           </div>
         </section>
 
-        <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6">
-          <h2 className="text-xl font-semibold sm:text-2xl">Everything a course needs</h2>
+        <section id="features" aria-labelledby="features-h" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6">
+          <h2 id="features-h" className="text-h2 font-bold">Everything a course needs</h2>
           <p className="mt-2 max-w-2xl text-muted">Organised the way universities teach: by course, by week, by activity.</p>
-          <dl className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map(({ icon: Icon, title, body }) => (
-              <div key={title}>
-                <dt className="flex items-center gap-3 font-semibold">
-                  <Icon className="size-5 shrink-0 text-accent" aria-hidden /> {title}
-                </dt>
-                <dd className="mt-1 pl-8 text-sm text-muted">{body}</dd>
-              </div>
+          <div className="mt-8 grid gap-5 md:grid-cols-3">
+            {GROUPS.map(({ icon: Icon, title, items }) => (
+              <section key={title} aria-labelledby={`g-${title.split(" ")[0]}`} className="rounded-card border border-border bg-surface p-5 shadow-e1">
+                <h3 id={`g-${title.split(" ")[0]}`} className="flex items-center gap-3 text-title font-semibold">
+                  <IconChip size="sm"><Icon /></IconChip> {title}
+                </h3>
+                <ul className="mt-4 space-y-2.5 text-sm">
+                  {items.map((t) => (
+                    <li key={t} className="flex gap-2">
+                      <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> {t}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </dl>
+          </div>
         </section>
 
         <section id="roles" className="scroll-mt-20 border-y border-border bg-surface">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-            <h2 className="text-xl font-semibold sm:text-2xl">Built for every role on campus</h2>
+            <h2 className="text-h2 font-bold">Built for every role on campus</h2>
             <div className="mt-8 grid gap-6 md:grid-cols-3">
               {ROLES.map(({ icon: Icon, title, points }) => (
-                <div key={title} className="rounded-card border border-border p-5">
+                <div key={title} className="rounded-card border border-border bg-surface p-5 shadow-e1">
                   <h3 className="flex items-center gap-2 font-semibold">
                     <Icon className="size-5 text-accent" aria-hidden /> {title}
                   </h3>
@@ -134,7 +151,7 @@ export default function Home() {
         <section id="security" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6">
           <div className="grid gap-8 lg:grid-cols-[1fr_1.4fr] lg:items-start">
             <div>
-              <h2 className="flex items-center gap-2 text-xl font-semibold sm:text-2xl">
+              <h2 className="flex items-center gap-2 text-h2 font-bold">
                 <ShieldCheck className="size-6 text-accent" aria-hidden /> Academic records, protected
               </h2>
               <p className="mt-3 text-muted">
@@ -163,7 +180,10 @@ export default function Home() {
       <footer className="border-t border-border bg-surface">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-muted sm:px-6">
           <span>eduWave Learning Management System</span>
-          <Link href="/login" className="hover:text-foreground">Sign in</Link>
+          <span className="flex flex-wrap gap-x-5 gap-y-2">
+            <Link href="/accessibility" className="underline underline-offset-4 hover:text-foreground">Accessibility statement</Link>
+            <Link href="/login" className="underline underline-offset-4 hover:text-foreground">Sign in</Link>
+          </span>
         </div>
       </footer>
     </div>

@@ -357,6 +357,9 @@ export function gradingQueue(instructorId: string, limit = 8) {
       student: users.name,
       submittedAt: submissions.submittedAt,
       late: sql<boolean>`${submissions.submittedAt} > ${assignments.dueAt}`,
+      // Staff-only view (staffOf): shown on the instructor dashboard's "Needs attention".
+      released: assignments.gradesReleased,
+      courseColor: schema.courses.color,
     })
     .from(submissions)
     .innerJoin(assignments, eq(assignments.id, submissions.assignmentId))

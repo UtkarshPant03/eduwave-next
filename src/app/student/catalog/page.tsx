@@ -3,9 +3,9 @@ import { CheckCircle2, GraduationCap, KeyRound, Lock, Users } from "lucide-react
 import Link from "next/link";
 import { EnrolDialog } from "@/components/client/enrol-dialog";
 import { CatalogFilter } from "@/components/client/catalog-filter";
-import { CourseCover } from "@/components/course-cover";
 import { plainText } from "@/components/markdown";
-import { Badge, buttonClass, PageHeader } from "@/components/ui";
+import { Badge, buttonClass, CourseChip, PageHeader } from "@/components/ui";
+import { courseKey } from "@/lib/course-colors";
 import { requireStudent } from "@/lib/auth/dal";
 import { courseCatalog } from "@/lib/data/courses";
 
@@ -26,21 +26,29 @@ export default async function CatalogPage() {
           department: c.department,
           text: `${c.code} ${c.title} ${c.instructor} ${c.department}`,
           node: (
-            <article className="card-hover flex h-full flex-col overflow-hidden rounded-card border border-border bg-surface shadow-card">
-              <CourseCover code={c.code} color={c.color} className="h-20" />
+            // Catalogue cover (§7 Phase 4): the course tint with its code chip, credits and
+            // pattern, like the course cards (min-height, no clipping: the header rounds its
+            // own corners, so the Enrol button's focus ring is never cut).
+            <article data-course={courseKey(c.color)} className="card-hover flex h-full flex-col rounded-card border border-border bg-surface shadow-e1">
+              <div className="ew-course-head relative min-h-[4.75rem] rounded-t-[13px] bg-course-tint px-4 py-3.5">
+                <span className="ew-pattern w-[34%] rounded-tr-[13px]" aria-hidden />
+                <div className="relative flex flex-wrap items-center gap-2">
+                  <CourseChip code={c.code} color={c.color} />
+                </div>
+                <p className="relative mt-2 text-xs font-semibold text-course-ink">{c.credits} credits</p>
+              </div>
               <div className="flex flex-1 flex-col gap-2 p-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                   {/* Separate items with a gap, not "·" characters, so nothing dangles when the row wraps. */}
-                  <Badge>{c.department}</Badge>
+                  <Badge icon={false}>{c.department}</Badge>
                   <span>{c.term}</span>
-                  <span>{c.credits} credits</span>
                 </div>
-                <h3 className="font-semibold leading-snug">{c.title}</h3>
+                <h3 className="text-title font-semibold">{c.title}</h3>
                 {/* Descriptions are Markdown; a card shows them as plain text (no raw ** or #). */}
                 {c.description && <p className="line-clamp-3 text-sm text-muted">{plainText(c.description)}</p>}
                 <p className="mt-auto flex items-center gap-3 pt-2 text-xs text-muted">
-                  <span className="flex items-center gap-1"><GraduationCap className="size-3.5" /> {c.instructor}</span>
-                  <span className="flex items-center gap-1"><Users className="size-3.5" /> {c.students}</span>
+                  <span className="flex items-center gap-1"><GraduationCap className="size-3.5" aria-hidden /> {c.instructor}</span>
+                  <span className="flex items-center gap-1"><Users className="size-3.5" aria-hidden /> {c.students} enrolled</span>
                 </p>
                 <div className="pt-2">
                   {c.enrolled ? (

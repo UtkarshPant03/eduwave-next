@@ -13,7 +13,7 @@ import { Badge, CourseChip, cx, Progress } from "./ui";
  */
 export function CourseCover({ code, color, className, children }: { code: string; color: string; className?: string; children?: React.ReactNode }) {
   return (
-    <div data-course={courseKey(color)} className={cx("relative", code ? "bg-course-tint" : "bg-course", className)} aria-hidden={!children}>
+    <div data-course={courseKey(color)} className={cx("relative", code ? "ew-course-head bg-course-tint" : "bg-course", className)} aria-hidden={!children}>
       {code && (
         <>
           <span className="ew-pattern" aria-hidden />
@@ -60,7 +60,7 @@ export function CourseCard({ course, href, next }: { course: CourseCardData; hre
   return (
     <div data-course={courseKey(course.color)} className="card-hover flex flex-col rounded-card border border-border bg-surface shadow-e1">
       <Link href={href} className="group flex flex-1 flex-col rounded-card">
-        <div className="relative min-h-[4.75rem] rounded-t-[13px] bg-course-tint px-4 py-3.5">
+        <div className="ew-course-head relative min-h-[4.75rem] rounded-t-[13px] bg-course-tint px-4 py-3.5">
           <span className="ew-pattern w-[34%] rounded-tr-[13px]" aria-hidden />
           <div className="relative flex flex-wrap items-center gap-2">
             <CourseChip code={course.code} color={course.color} />

@@ -61,7 +61,7 @@ export function ActionForm({
         <FormMessage state={shown} />
       )}
       <div>
-        <Button type="submit" disabled={pending} className={fullWidthSubmit ? "w-full" : undefined}>
+        <Button type="submit" disabled={pending} size={fullWidthSubmit ? "lg" : undefined} className={fullWidthSubmit ? "w-full" : undefined}>
           {pending ? "Working…" : submitLabel}
         </Button>
       </div>

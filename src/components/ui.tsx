@@ -22,7 +22,10 @@ export const buttonClass = (variant: Variant = "primary", size: Size = "md") =>
   cx(
     // Labels may wrap on phones (at 320 px with text spacing or a longer translation a
     // one-line label would push the page sideways, WCAG 1.4.10); one line from `sm` up.
-    "inline-flex items-center justify-center gap-2 rounded-control border text-center font-medium transition-colors sm:whitespace-nowrap",
+    "inline-flex items-center justify-center gap-2 rounded-control border text-center font-medium sm:whitespace-nowrap",
+    // Press feedback (DESIGN_PLAN.md §11.1): colours and a 0.98 `scale` over --dur-instant,
+    // a transform, so no layout shift; the reduced-motion rule in globals.css ends it at once.
+    "transition-[color,background-color,border-color,scale] duration-[var(--dur-instant)] ease-[cubic-bezier(.2,0,0,1)] enabled:active:scale-[0.98] [a&]:active:scale-[0.98]",
     "disabled:opacity-60 disabled:cursor-not-allowed",
     size === "md" && "min-h-11 px-4 py-2 text-sm sm:min-h-10",
     size === "sm" && "min-h-8 px-2.5 py-1.5 text-xs",
@@ -180,11 +183,15 @@ export function PageHeader({
   );
 }
 
-export function Empty({ children, icon, action }: { children: ReactNode; icon?: ReactNode; action?: ReactNode }) {
+/**
+ * Empty state (DESIGN_PLAN.md §5.9, §4.7): text only, one sentence saying what will appear
+ * here, plus one action where there is one. No illustration or large icon (the illustration
+ * gate in §4.7 was not passed); `icon` is accepted for compatibility and not drawn.
+ */
+export function Empty({ children, action }: { children: ReactNode; icon?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-3 rounded-card border border-border bg-surface px-4 py-8 text-center text-sm text-muted">
-      {icon && <IconChip size="lg" tone="neutral">{icon}</IconChip>}
-      <div>{children}</div>
+      <div className="max-w-prose">{children}</div>
       {action}
     </div>
   );

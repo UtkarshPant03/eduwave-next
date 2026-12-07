@@ -20,7 +20,7 @@ import { COURSE_COLORS, courseColorLabel } from "@/lib/course-colors";
 import { courseOutline, courseParticipants, listSections, courseStaffList } from "@/lib/data/courses";
 import { gradebook } from "@/lib/data/gradebook";
 import { db } from "@/db";
-import { formatDate, formatRelative, requestTime } from "@/lib/format";
+import { dayName, formatDate, formatRelative, formatTime, requestTime } from "@/lib/format";
 import { jitsiLink } from "@/lib/live";
 import { ACCEPT_ATTR } from "@/lib/uploads";
 import { routeIds } from "@/lib/route-ids";
@@ -46,6 +46,7 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
     db.query.liveSessions.findMany({ where: (l, { eq }) => eq(l.courseId, course.id) }),
     courseStaffList(course.id),
   ]);
+  const nextLive = live.filter((l) => l.startsAt.getTime() > now).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())[0];
   const liveLinks = Object.fromEntries(live.map((l) => [l.id, jitsiLink(l, user.name, now)]).filter(([, v]) => v)) as Record<string, string>;
   const label = (Icon: typeof Users, text: string, n?: number) => (
     <>
@@ -57,7 +58,13 @@ export default async function InstructorCoursePage({ params }: PageProps<"/instr
     <>
       <CourseHero
         course={course}
-        students={participants.length}
+        snapshot={{
+          enrolled: participants.length,
+          toGrade: book.rows.reduce((n, r) => n + Object.values(r.cells).filter((c) => c.status === "submitted").length, 0),
+          nextClass: nextLive ? `${dayName(nextLive.startsAt, now)}, ${formatTime(nextLive.startsAt)}` : null,
+          published: course.published,
+          visibilityHref: canManage ? "#settings" : undefined,
+        }}
         breadcrumbs={[{ label: "My courses", href: "/instructor/courses" }, { label: course.code }]}
         actions={
           <>
