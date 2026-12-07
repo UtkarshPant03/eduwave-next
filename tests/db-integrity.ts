@@ -611,6 +611,60 @@ async function main() {
     // The quiz's maximum: quiz1 has 2 one-point questions, so 2 is the most it can count.
     const quizOver = await rejected((tx) => tx.insert(schema.gradeOverrides).values(ov({ quizId: quiz1.id, points: 999 })));
     check("a quiz override above the quiz's maximum points is refused by the database (as for assignments)", quizOver !== null, quizOver ?? "999 of 2 points was ACCEPTED");
+    // Changing a quiz's content can't leave it worth less than an override (checked at commit,
+    // because an edit deletes and re-inserts the content in one transaction). A fresh quiz with
+    // no attempts: two 1-point questions, overridden to 2 of 2.
+    {
+      const [q3] = await db.insert(schema.quizzes).values({ courseId: courseA.id, title: "Q3", timeLimitMinutes: 10, deadline: new Date(Date.now() + 86_400_000) }).returning();
+      const [q3a] = await db
+        .insert(schema.questions)
+        .values([
+          { quizId: q3.id, position: 0, prompt: "a", options: ["a", "b"], correctIndex: 0 },
+          { quizId: q3.id, position: 1, prompt: "b", options: ["a", "b"], correctIndex: 0 },
+        ])
+        .returning();
+      const okFull = await rejected(async (tx) => {
+        await tx.insert(schema.gradeOverrides).values(ov({ quizId: q3.id, points: 2 }));
+      });
+      check("a quiz override up to the quiz's possible points (2 of 2) is accepted", okFull === null, okFull ?? "");
+      await db.insert(schema.gradeOverrides).values(ov({ quizId: q3.id, points: 2 }));
+      const immediate = (tx: typeof db) => tx.execute(sql`SET CONSTRAINTS ALL IMMEDIATE`);
+      await expectReject(
+        "deleting a quiz question that would leave the quiz worth less than an override is refused",
+        async (tx) => {
+          await tx.delete(schema.questions).where(eq(schema.questions.id, q3a.id));
+          await immediate(tx);
+        },
+        /less than an override/i,
+      );
+      let autocommit: string | null = null;
+      try {
+        await db.delete(schema.questions).where(eq(schema.questions.id, q3a.id));
+      } catch (err) {
+        autocommit = String((err as { cause?: { message?: string } }).cause?.message ?? (err as Error).message);
+      }
+      check("…also when the statement commits on its own (deferred check at COMMIT)", autocommit !== null && /less than an override/i.test(autocommit), autocommit ?? "was ACCEPTED");
+      // Replacing the content in one transaction with content worth as much is allowed.
+      let replaced: string | null = null;
+      try {
+        await db.transaction(async (tx) => {
+          await tx.delete(schema.questions).where(eq(schema.questions.quizId, q3.id));
+          await tx.insert(schema.questions).values({ quizId: q3.id, position: 0, prompt: "c", options: ["a", "b"], correctIndex: 0, points: 2 });
+        });
+      } catch (err) {
+        replaced = String((err as { cause?: { message?: string } }).cause?.message ?? (err as Error).message);
+      }
+      check("replacing a quiz's content in one transaction with content worth at least the override is allowed", replaced === null, replaced ?? "");
+      await expectReject(
+        "lowering a question's points below an override is refused",
+        async (tx) => {
+          await tx.update(schema.questions).set({ points: 1 }).where(eq(schema.questions.quizId, q3.id));
+          await immediate(tx);
+        },
+        /less than an override/i,
+      );
+      await expectReject("an override can't be raised above a quiz's possible points by UPDATE", (tx) => tx.update(schema.gradeOverrides).set({ points: 2.5 }).where(eq(schema.gradeOverrides.quizId, q3.id)), /possible points/i);
+    }
 
     const [o1] = await db.insert(schema.gradeOverrides).values(ov({ assignmentId: asg.id, points: 7 })).returning();
     const [oc] = await db.insert(schema.gradeOverrides).values(ov({ percent: 81, letter: "A+" })).returning();
@@ -696,7 +750,14 @@ async function main() {
 
   // Overrides.
   const ov = schema.gradeOverrides;
-  const base = { courseId: courseA.id, studentId: student.id, setBy: instructor.id };
+  // Its own enrolled student: the gradebook block above already holds overrides for `student`
+  // in course A (one row per student and target), which would collide with the rows made here.
+  const [gStudent] = await db
+    .insert(schema.users)
+    .values({ role: "student", name: "T Student G", email: `stu-g-${tag}@test.local`, studentId: `G${tag}`.toUpperCase(), passwordHash: "x" })
+    .returning();
+  await db.insert(schema.enrollments).values({ courseId: courseA.id, userId: gStudent.id });
+  const base = { courseId: courseA.id, studentId: gStudent.id, setBy: instructor.id };
   await expectReject("an override can't target a student who isn't enrolled", (tx) => tx.insert(ov).values({ courseId: courseB.id, studentId: student.id, assignmentId: null, quizId: null, percent: 50, reason: "x", setBy: instructor.id }), /not enrolled/i);
   await expectReject("an item override above the assignment's maximum refused", (tx) => tx.insert(ov).values({ ...base, assignmentId: asg.id, points: 11, reason: "too much" }), /above the assignment|maximum/i);
   await expectReject("a negative item override refused", (tx) => tx.insert(ov).values({ ...base, assignmentId: asg.id, points: -1, reason: "neg" }), /check|points/i);

@@ -246,7 +246,13 @@ const itemOverrideInput = z.object({
   courseId: uuid,
   studentId: uuid,
   item: z.string().regex(/^(assignment|quiz):[0-9a-f-]{36}$/i, "Choose an assignment or quiz."),
-  points: z.coerce.number({ message: "Enter the points that should count." }).min(0, "Points can't be negative.").transform(round2),
+  // A blank field is refused, not coerced: Number("") is 0 and would save a wrong grade.
+  points: z
+    .string({ message: "Enter the points that should count." })
+    .trim()
+    .min(1, "Enter the points that should count.")
+    .transform(Number)
+    .pipe(z.number({ message: "Enter the points that should count." }).min(0, "Points can't be negative.").transform(round2)),
   reason: reasonField,
 });
 
@@ -300,7 +306,8 @@ export async function setItemOverride(_: FormState, formData: FormData): Promise
       } else {
         const [q] = await tx.select({ id: schema.quizzes.id }).from(schema.quizzes).where(and(eq(schema.quizzes.id, itemId), eq(schema.quizzes.courseId, course.id))).for("share");
         if (!q) throw new Refused("That quiz isn't in this course.");
-        possible = (await quizPossible([itemId])).get(itemId) ?? 0;
+        // Through `tx`: a query on the global `db` would deadlock PGlite's single connection.
+        possible = (await quizPossible([itemId], tx)).get(itemId) ?? 0;
       }
       if (points > possible) throw new Refused(`At most ${possible} points (the item's maximum).`);
       await upsertOverride(

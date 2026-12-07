@@ -11,7 +11,7 @@
 import "server-only";
 import { randomInt } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { db, schema } from "@/db";
+import { db, schema, type Db } from "@/db";
 import type { AttemptLayout } from "@/db/schema";
 import { scoreAttempt, type QuestionType, type Response } from "@/lib/questions";
 
@@ -166,24 +166,27 @@ export async function finalizeExpiredAttempts(scope: { quizId: string } | { cour
   for (const row of expired) await finalizeAttempt(row.id, attemptEndsAt(row, row));
 }
 
-/** Points possible per quiz: fixed questions' points + each random slot's picks × points. */
-export async function quizPossible(quizIds: string[]): Promise<Map<string, number>> {
+/**
+ * Points possible per quiz: fixed questions' points + each random slot's picks × points.
+ * Inside a transaction, pass the transaction as `exec`: PGlite has a single connection, so
+ * a query through the global `db` would wait for the open transaction forever (deadlock).
+ */
+export async function quizPossible(quizIds: string[], exec: Db = db): Promise<Map<string, number>> {
   const result = new Map<string, number>(quizIds.map((id) => [id, 0]));
   if (quizIds.length === 0) return result;
   const q = schema.questions;
   const s = schema.quizSlots;
-  const [fixed, slots] = await Promise.all([
-    db
-      .select({ quizId: q.quizId, n: sql<number>`coalesce(sum(${q.points}), 0)`.mapWith(Number) })
-      .from(q)
-      .where(and(inArray(q.quizId, quizIds), isNull(q.slotId)))
-      .groupBy(q.quizId),
-    db
-      .select({ quizId: s.quizId, n: sql<number>`coalesce(sum(${s.pickCount} * ${s.points}), 0)`.mapWith(Number) })
-      .from(s)
-      .where(inArray(s.quizId, quizIds))
-      .groupBy(s.quizId),
-  ]);
+  // One after the other: a transaction is a single connection, which can't run two queries at once.
+  const fixed = await exec
+    .select({ quizId: q.quizId, n: sql<number>`coalesce(sum(${q.points}), 0)`.mapWith(Number) })
+    .from(q)
+    .where(and(inArray(q.quizId, quizIds), isNull(q.slotId)))
+    .groupBy(q.quizId);
+  const slots = await exec
+    .select({ quizId: s.quizId, n: sql<number>`coalesce(sum(${s.pickCount} * ${s.points}), 0)`.mapWith(Number) })
+    .from(s)
+    .where(inArray(s.quizId, quizIds))
+    .groupBy(s.quizId);
   for (const r of [...fixed, ...slots]) result.set(r.quizId, (result.get(r.quizId) ?? 0) + r.n);
   return result;
 }

@@ -28,6 +28,22 @@ const actionId = (name) => {
   return id;
 };
 /** A Server Action called with JSON-encodable arguments. */
+/**
+ * The gradebook category the item builder pre-selects for a new assignment or quiz in a
+ * course (undefined when the course has no categories). CS201 uses weighted categories
+ * (gradebook spec 3, seed), so a crafted create there must send one, exactly as the
+ * builder does; otherwise it is refused for the missing category, not for what is tested.
+ */
+async function builderCategory(page, courseId) {
+  const tab = await page.context().newPage();
+  try {
+    await tab.goto(`${BASE}/instructor/courses/${courseId}/assignments/new`);
+    const sel = tab.locator("select[name=gradeCategoryId]").first();
+    return (await sel.waitFor({ timeout: 10000 }).then(() => true, () => false)) ? await sel.inputValue() : undefined;
+  } finally {
+    await tab.close();
+  }
+}
 async function callAction(page, name, args, path = "/instructor") {
   const res = await page.request.post(`${BASE}${path}`, {
     headers: { "Next-Action": actionId(name), "Content-Type": "text/plain;charset=UTF-8", Accept: "text/x-component", Origin: BASE },
@@ -223,8 +239,11 @@ try {
   const quizIdOf = async (title) => (await quizLinks(meera, cs201)).find(([t]) => t.includes(title))?.[1];
   check("setup: random-slot quiz, not-yet-open quiz and an MA202 quiz found", Boolean(q3 && q4 && maQuiz), `${q3} ${q4} ${maQuiz}`);
   const deadline = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  // CS201 uses weighted categories (4.6): quizzes created there send the category the builder
+  // pre-selects (MA202 has none, so calls for it drop the field).
+  const cat201 = await builderCategory(meera, cs201);
   const baseQuiz = (title, extra = {}) => ({
-    courseId: cs201, sectionId: "", title, description: "", timeLimitMinutes: 30, deadline, opensAt: null, shuffle: false, maxAttempts: 1, gradingMethod: "highest",
+    courseId: cs201, sectionId: "", title, description: "", timeLimitMinutes: 30, deadline, opensAt: null, shuffle: false, maxAttempts: 1, gradingMethod: "highest", gradeCategoryId: cat201,
     questions: [{ type: "true_false", prompt: "x", correctIndex: 0 }], slots: [], ...extra,
   });
 
@@ -235,16 +254,16 @@ try {
     const target = isCs ? q4 : maQuiz;
     const owner = isCs ? meera : rahul;
     const editBefore = await text(owner, `/instructor/quizzes/${target}/edit`);
-    await callAction(page, "createQuiz", [{ ...baseQuiz(title), courseId: course }]);
+    await callAction(page, "createQuiz", [{ ...baseQuiz(title), courseId: course, gradeCategoryId: isCs ? cat201 : undefined }]);
     await callAction(page, "updateQuiz", [{ id: target, ...baseQuiz(`${title}-upd`), courseId: undefined, maxAttempts: 5 }]);
     const h = await html(owner, `/instructor/courses/${course}`);
     const editAfter = await text(owner, `/instructor/quizzes/${target}/edit`);
     check(`quiz: ${who} can't create a quiz or edit one (crafted)`, !h.includes(title) && !editAfter.includes(`${title}-upd`) && editAfter === editBefore);
   }
-  const smuggle = await callAction(rahul, "createQuiz", [{ ...baseQuiz(`SMUGGLE-${run}`), courseId: ma202, slots: [{ categoryId: linear, pickCount: 1, points: 1, position: 1 }] }]);
+  const smuggle = await callAction(rahul, "createQuiz", [{ ...baseQuiz(`SMUGGLE-${run}`), courseId: ma202, gradeCategoryId: undefined, slots: [{ categoryId: linear, pickCount: 1, points: 1, position: 1 }] }]);
   check("quiz: a random slot can't draw from another department's category", /no longer exists in this course/.test(smuggle.text), smuggle.text.slice(-160));
   const before = (await text(meera, `/instructor/courses/${cs201}/bank`)).match(/Copied into \d+ quiz\w*/g)?.join() ?? "";
-  await callAction(rahul, "createQuiz", [{ ...baseQuiz(`LINK-${run}`), courseId: ma202, questions: [{ type: "single", prompt: "linked?", options: ["a", "b"], correctIndex: 0, bankQuestionId: qLinear.id }] }]);
+  await callAction(rahul, "createQuiz", [{ ...baseQuiz(`LINK-${run}`), courseId: ma202, gradeCategoryId: undefined, questions: [{ type: "single", prompt: "linked?", options: ["a", "b"], correctIndex: 0, bankQuestionId: qLinear.id }] }]);
   const afterLinks = (await text(meera, `/instructor/courses/${cs201}/bank`)).match(/Copied into \d+ quiz\w*/g)?.join() ?? "";
   check("quiz: a foreign bank question id isn't kept as provenance", before === afterLinks, `${before} -> ${afterLinks}`);
 

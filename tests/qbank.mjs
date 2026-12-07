@@ -31,6 +31,22 @@ const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const manifest = JSON.parse(readFileSync(".next/server/server-reference-manifest.json", "utf8")).node;
 const actionId = (name) => Object.entries(manifest).find(([, v]) => v.exportedName === name)?.[0];
 /** A crafted Server Action call with JSON arguments. Returns the status and the RSC body. */
+/**
+ * The gradebook category the item builder pre-selects for a new assignment or quiz in a
+ * course (undefined when the course has no categories). CS201 uses weighted categories
+ * (gradebook spec 3, seed), so a crafted create there must send one, exactly as the
+ * builder does; otherwise it is refused for the missing category, not for what is tested.
+ */
+async function builderCategory(page, courseId) {
+  const tab = await page.context().newPage();
+  try {
+    await tab.goto(`${BASE}/instructor/courses/${courseId}/assignments/new`);
+    const sel = tab.locator("select[name=gradeCategoryId]").first();
+    return (await sel.waitFor({ timeout: 10000 }).then(() => true, () => false)) ? await sel.inputValue() : undefined;
+  } finally {
+    await tab.close();
+  }
+}
 async function callAction(page, name, args, path) {
   const res = await page.request.post(`${BASE}${path}`, {
     headers: { "Next-Action": actionId(name), "Content-Type": "text/plain;charset=UTF-8", Accept: "text/x-component", Origin: BASE },
@@ -164,6 +180,8 @@ let page;
 try {
   const meera = await signIn("meera.iyer@eduwave.edu");
   const cs201 = await courseIdOf(meera, "instructor", "CS201");
+  // CS201 uses weighted categories (4.6): crafted quiz creates send the category the builder pre-selects.
+  const cat201 = await builderCategory(meera, cs201);
   const cs204 = await courseIdOf(meera, "instructor", "CS204");
   const rahul = await signIn("rahul.verma@eduwave.edu");
   const ma202 = await courseIdOf(rahul, "instructor", "MA202");
@@ -381,9 +399,9 @@ try {
   /* ---------------- 6. random slot validation (server) and 7. open date ---------------- */
   const complexityId = bankRow(html201, "What is log₂(1024)?")?.categoryId;
   const deadlineSoon = new Date(Date.now() + 86_400_000).toISOString();
-  const tooMany = await callAction(meera, "createQuiz", [{ courseId: cs201, sectionId: "", title: `Too many ${run}`, timeLimitMinutes: 5, deadline: deadlineSoon, questions: [], slots: [{ categoryId: complexityId, pickCount: 9, points: 1, position: 0 }] }], `/instructor/courses/${cs201}/quizzes/new`);
+  const tooMany = await callAction(meera, "createQuiz", [{ courseId: cs201, gradeCategoryId: cat201, sectionId: "", title: `Too many ${run}`, timeLimitMinutes: 5, deadline: deadlineSoon, questions: [], slots: [{ categoryId: complexityId, pickCount: 9, points: 1, position: 0 }] }], `/instructor/courses/${cs201}/quizzes/new`);
   check("validation refuses a random slot larger than its category", /can(')?t pick 9/.test(tooMany.text.replace(/\\u0027|&#x27;/g, "'")), tooMany.text.slice(0, 200).replace(/\s+/g, " "));
-  const badOpen = await callAction(meera, "createQuiz", [{ courseId: cs201, sectionId: "", title: `Bad open ${run}`, timeLimitMinutes: 5, deadline: deadlineSoon, opensAt: new Date(Date.now() + 2 * 86_400_000).toISOString(), questions: [{ type: "true_false", prompt: "x", correctIndex: 0 }] }], `/instructor/courses/${cs201}/quizzes/new`);
+  const badOpen = await callAction(meera, "createQuiz", [{ courseId: cs201, gradeCategoryId: cat201, sectionId: "", title: `Bad open ${run}`, timeLimitMinutes: 5, deadline: deadlineSoon, opensAt: new Date(Date.now() + 2 * 86_400_000).toISOString(), questions: [{ type: "true_false", prompt: "x", correctIndex: 0 }] }], `/instructor/courses/${cs201}/quizzes/new`);
   check("validation refuses an opening time after the deadline", badOpen.text.includes("The quiz must open before its deadline."));
 
   const s4 = await signIn("24CS1008");
@@ -472,7 +490,7 @@ try {
     // Fallback so the rest of the suite still runs: the same quiz through the server action.
     const q = (type, prompt, points, rest) => ({ type, prompt, points, options: [], ...rest });
     await callAction(meera, "createQuiz", [{
-      courseId: cs201, sectionId: "", title: TITLE, description: "", timeLimitMinutes: 2, deadline: deadline.toISOString(), opensAt: null,
+      courseId: cs201, gradeCategoryId: cat201, sectionId: "", title: TITLE, description: "", timeLimitMinutes: 2, deadline: deadline.toISOString(), opensAt: null,
       shuffle: true, maxAttempts: 2, gradingMethod: "average",
       questions: [
         { ...q("single", P.single, 1, { options: ["BFS", "DFS", "Inorder"], correctIndex: 0 }), position: 0 },
@@ -671,7 +689,7 @@ try {
   // nothing (or an earlier saved value) for it.
   const numTitle = `Refused number ${run}`;
   await callAction(meera, "createQuiz", [{
-    courseId: cs201, sectionId: "", title: numTitle, timeLimitMinutes: 30, deadline: new Date(Date.now() + 3 * 86_400_000).toISOString(), shuffle: false,
+    courseId: cs201, gradeCategoryId: cat201, sectionId: "", title: numTitle, timeLimitMinutes: 30, deadline: new Date(Date.now() + 3 * 86_400_000).toISOString(), shuffle: false,
     questions: [
       { type: "numerical", prompt: `QB${run} Half of five?`, numericAnswer: 2.5, tolerance: 0 },
       { type: "numerical", prompt: `QB${run} Three plus four?`, numericAnswer: 7, tolerance: 0 },
@@ -715,7 +733,7 @@ try {
   // server grades the older values. Fails if it submits silently with the stale answers.
   const failTitle = `Failed save ${run}`;
   await callAction(meera, "createQuiz", [{
-    courseId: cs201, sectionId: "", title: failTitle, timeLimitMinutes: 30, deadline: new Date(Date.now() + 3 * 86_400_000).toISOString(), shuffle: false,
+    courseId: cs201, gradeCategoryId: cat201, sectionId: "", title: failTitle, timeLimitMinutes: 30, deadline: new Date(Date.now() + 3 * 86_400_000).toISOString(), shuffle: false,
     questions: [
       { type: "numerical", prompt: `QB${run} Two plus two?`, numericAnswer: 4, tolerance: 0 },
       { type: "short_answer", prompt: `QB${run} LIFO structure?`, acceptedAnswers: ["stack"] },

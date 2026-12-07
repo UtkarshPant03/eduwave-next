@@ -30,6 +30,22 @@ const actionId = (name) => {
   return id;
 };
 /** A Server Action called with JSON-encodable arguments. */
+/**
+ * The gradebook category the item builder pre-selects for a new assignment or quiz in a
+ * course (undefined when the course has no categories). CS201 uses weighted categories
+ * (gradebook spec 3, seed), so a crafted create there must send one, exactly as the
+ * builder does; otherwise it is refused for the missing category, not for what is tested.
+ */
+async function builderCategory(page, courseId) {
+  const tab = await page.context().newPage();
+  try {
+    await tab.goto(`${BASE}/instructor/courses/${courseId}/assignments/new`);
+    const sel = tab.locator("select[name=gradeCategoryId]").first();
+    return (await sel.waitFor({ timeout: 10000 }).then(() => true, () => false)) ? await sel.inputValue() : undefined;
+  } finally {
+    await tab.close();
+  }
+}
 async function callAction(page, name, args, path = "/instructor") {
   const res = await page.request.post(`${BASE}${path}`, {
     headers: { "Next-Action": actionId(name), "Content-Type": "text/plain;charset=UTF-8", Accept: "text/x-component", Origin: BASE },
@@ -239,7 +255,8 @@ try {
   check("the edit form shows the saved maximum", (await meera.getByLabel("Maximum files per submission").inputValue()) === "3");
 
   // Out-of-range values are refused by the server (the browser's min/max can be bypassed).
-  const base = { courseId, sectionId: "", instructions: "x", dueAt: new Date(Date.now() + 86_400_000).toISOString(), maxPoints: 10, lateDays: 0 };
+  // CS201 uses weighted categories (4.6), so crafted creates send the builder's category too.
+  const base = { courseId, sectionId: "", instructions: "x", dueAt: new Date(Date.now() + 86_400_000).toISOString(), maxPoints: 10, lateDays: 0, gradeCategoryId: await builderCategory(meera, courseId) };
   const over = await callAction(meera, "createAssignment", [{ ...base, title: `Over ${run}`, maxFiles: 21 }], courseUrl);
   const zero = await callAction(meera, "createAssignment", [{ ...base, title: `Zero ${run}`, maxFiles: 0 }], courseUrl);
   const dflt = await callAction(meera, "createAssignment", [{ ...base, title: `Default ${run}` }], courseUrl);

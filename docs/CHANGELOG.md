@@ -24,6 +24,17 @@ Grading policy (decision D4) is still open, so nothing here assumes Graphic Era'
 **Seed**
 - CS201 uses weighted categories **"Labs (sample)" 60% and "Quizzes (sample)" 40%** (sample data, not a policy); Lab 4's grades are not released; Diya Negi's (24CS1003) Quiz 1 is overridden to 5/5 with a sample reason.
 
+**QA round 1 fixes (2026-12-07)**
+- **Quiz overrides no longer lock up the server.** On PGlite (the local and CI default) saving an override on a quiz deadlocked the single database connection, so every later request hung until a restart. The quiz's possible points are now read inside the override's transaction.
+- The database refuses a quiz override above the quiz's possible points, and a quiz's questions or random slots can't be changed to be worth less than an override already given (`updateQuiz` explains why; deferred triggers in `0007` check it at commit). A database that applied an earlier draft of 0007 must be recreated.
+- A blank "Points that count" is refused instead of saving an override of 0.
+- No "feedback file added" notification is sent while the assignment's grades are unreleased (it revealed that the item was marked).
+- A user's own "Recent activity" shows only sign-in and account events; staff actions about a student (such as `grade_overridden`, with the staff request's IP) stay in the administrators' audit log.
+- Confirmations after saving item categories and release and after removing an override are shown again (the toast is now raised when the action returns, so it survives the page re-rendering the form).
+- The gradebook table is a named, keyboard-focusable scroll region (axe `scrollable-region-focusable`).
+- The override history explains that "–" means no override was in force (the calculated grade counted).
+- Tests: suites that create items in CS201 by crafted calls send the category the builder pre-selects (CS201 is weighted from 4.6), so the existing suites pass on the seeded data again (criterion 8).
+
 **Limitations**
 - Not yet verified as an upgrade of a seeded 0006 database, nor on PostgreSQL (QA).
 - The "before/after" proof is a unit-level equivalence test of the calculation (old code copied as reference, 2,000 random gradebooks); comparing real seeded gradebooks before and after the migration is left to QA.

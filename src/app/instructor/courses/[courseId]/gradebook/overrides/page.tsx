@@ -131,7 +131,7 @@ export default async function GradeOverridesPage({ params }: PageProps<"/instruc
         )}
       </Card>
 
-      <Card className="mt-6" title="History" icon={<History />} description="Every override and removal, newest first. This history can't be edited or deleted.">
+      <Card className="mt-6" title="History" icon={<History />} description="Every override and removal, newest first. This history can't be edited or deleted. A change shows the overridden value before and after; – means no override was in force, so the calculated grade counted.">
         {history.length === 0 ? (
           <Empty>Nothing yet.</Empty>
         ) : (

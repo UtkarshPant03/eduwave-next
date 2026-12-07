@@ -5,6 +5,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import type { AuditAction } from "@/lib/audit";
 import type { CurrentUser } from "@/lib/auth/dal";
 import { canAccessCourse } from "@/lib/access";
 
@@ -71,11 +72,31 @@ export async function getBoardForUser(user: CurrentUser, boardId: string) {
   return { board, readOnly: !isOwner };
 }
 
+/**
+ * The audit actions a user sees in their own "Recent activity": sign-ins and changes to
+ * their account. Other rows about the user (e.g. a grade override or an enrolment change
+ * made by staff) stay in the audit log for administrators but are not shown to the user:
+ * they could reveal unreleased grades, and they carry the staff member's request IP.
+ */
+export const ACCOUNT_ACTIVITY_ACTIONS = [
+  "login",
+  "login_failed",
+  "login_locked",
+  "logout",
+  "password_changed",
+  "password_reset",
+  "sessions_revoked",
+  "user_created",
+  "course_created",
+  "user_deactivated",
+  "user_reactivated",
+] as const satisfies readonly AuditAction[];
+
 export function listAuditLog(userId: string) {
   return db
     .select({ action: auditLog.action, detail: auditLog.detail, ip: auditLog.ip, createdAt: auditLog.createdAt })
     .from(auditLog)
-    .where(eq(auditLog.userId, userId))
+    .where(and(eq(auditLog.userId, userId), inArray(auditLog.action, [...ACCOUNT_ACTIVITY_ACTIONS])))
     .orderBy(desc(auditLog.createdAt))
     .limit(25);
 }

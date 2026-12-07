@@ -19,6 +19,7 @@ import { notifyCourse, notifyUser, notifyUsers } from "@/lib/notify";
 import { checkUpload, checkUploads, MAX_FEEDBACK_FILES, MAX_FILES_LIMIT } from "@/lib/uploads";
 import { isForeignKeyViolation } from "@/lib/db-errors";
 import { checkQuestion, GRADING_METHODS, MAX_ATTEMPTS, questionFields, toQuestionColumns } from "@/lib/questions";
+import { quizPossible } from "@/lib/quiz-engine";
 
 const uuid = z.uuid();
 const isoDate = (msg: string) => z.iso.datetime({ message: msg }).transform((s) => new Date(s));
@@ -515,7 +516,10 @@ export async function addFeedbackFiles(_: FormState, formData: FormData): Promis
   if (error) return { error };
 
   // Before grading the student can't see feedback yet; they hear about it with the grade.
-  if (row.s.grade != null) {
+  // Nor while the assignment's grades are unreleased (spec 3.5): even the title of this
+  // notification would tell them the item is marked. They hear about it on release.
+  const [current] = await db.select({ released: schema.assignments.gradesReleased }).from(schema.assignments).where(eq(schema.assignments.id, row.a.id));
+  if (row.s.grade != null && current?.released) {
     await notifyUser(row.s.studentId, {
       title: `${course.code}: feedback file added`,
       body: row.a.title,
@@ -795,6 +799,16 @@ export async function updateQuiz(draft: z.input<typeof quizUpdate>): Promise<For
         await tx.delete(schema.quizSlots).where(eq(schema.quizSlots.quizId, existing.id));
         const error = await writeQuizContent(tx, course.id, existing.id, q.questions ?? [], q.slots ?? []);
         if (error) throw new QuizContentError(error);
+        // As for assignments: the new maximum can't be below a gradebook override already given
+        // (the database refuses it too, at commit). setItemOverride locks this quiz FOR SHARE,
+        // so no override can appear between this check and the commit. Through `tx`, not `db`.
+        const possible = (await quizPossible([existing.id], tx)).get(existing.id) ?? 0;
+        const [{ topOverride }] = await tx
+          .select({ topOverride: sql<number | null>`max(${schema.gradeOverrides.points})`.mapWith((v) => (v == null ? null : Number(v))) })
+          .from(schema.gradeOverrides)
+          .where(eq(schema.gradeOverrides.quizId, existing.id));
+        if (topOverride != null && possible < topOverride)
+          throw new QuizContentError(`A gradebook override gives a student ${topOverride} points, so the quiz can't be worth less than that (these questions are worth ${possible}).`);
       }
       return null;
     });
