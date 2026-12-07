@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react";
 import { logout } from "@/app/actions/auth";
 import { getCurrentUser } from "@/lib/auth/dal";
 import { Logo } from "./brand";
+import { PrefScope } from "./pref-scope";
 import { CommandPalette, PaletteButton } from "./client/command-palette";
 import { NotificationBell } from "./client/notification-bell";
 import { BottomNav } from "./client/bottom-nav";
@@ -66,7 +67,11 @@ export function AppShell({ role, links, more, children }: { role: keyof typeof R
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
-          <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+          {/* Display preferences (colour intensity, Save-Data) are read from the request here, so
+              the page streams in with the right look and nothing flashes. */}
+          <Suspense fallback={<PageSkeleton />}>
+            <PrefScope>{children}</PrefScope>
+          </Suspense>
         </main>
         {more && (
           <Suspense fallback={null}>

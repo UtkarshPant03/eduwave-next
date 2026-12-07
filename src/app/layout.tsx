@@ -4,7 +4,10 @@ import { Toaster } from "@/components/toaster";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+// Mono sets only short tokens (course code chips, the quiz timer), so it is not preloaded: on
+// a 4 Mbps phone link its preload competed with Geist Sans, which sets the page H1 (the LCP
+// element), and delayed that heading's swap (T3-B-5). It still loads when first used.
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], preload: false });
 
 export const metadata: Metadata = {
   title: { default: "eduWave", template: "%s · eduWave" },
@@ -12,7 +15,9 @@ export const metadata: Metadata = {
 };
 
 // Applies the saved theme before first paint, so dark-mode users don't see a white flash.
-const themeScript = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
+// Also marks Save-Data (navigator.connection.saveData) so screenshots and motion are skipped
+// on every page, signed in or not (DESIGN_PLAN.md §4.7; the server checks the header too).
+const themeScript = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}try{if(navigator.connection&&navigator.connection.saveData)document.documentElement.dataset.saveData="on"}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

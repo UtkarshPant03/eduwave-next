@@ -1,13 +1,16 @@
-import { KeyRound, Laptop, ShieldAlert, Smartphone, UserRound } from "lucide-react";
+import { KeyRound, Laptop, Palette, ShieldAlert, Smartphone, UserRound } from "lucide-react";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { changePassword, signOutOtherDevices, updateProfile } from "@/app/actions/auth";
 import { ActionForm } from "@/components/action-form";
+import { PreferencesForm } from "@/components/client/preferences-form";
 import { Avatar, Badge, Button, Card, Field, Input, PageHeader, Table, Textarea } from "@/components/ui";
 import { db } from "@/db";
 import { requireSignedIn, type Role } from "@/lib/auth/dal";
 import { listSessions } from "@/lib/auth/session";
 import { listAuditLog } from "@/lib/data/shared";
 import { formatDateTime } from "@/lib/format";
+import { DASH_TOOLS_COOKIE, INTENSITY_COOKIE, parseDashTools, parseIntensity } from "@/lib/preferences";
 
 const ACTION_LABEL: Record<string, string> = {
   login: "Signed in",
@@ -34,10 +37,11 @@ export async function AccountPage({ role, searchParams }: { role: Role; searchPa
   const user = await requireSignedIn();
   if (user.role !== role) redirect(`/${user.role}/account`);
   const { required } = await searchParams;
-  const [profile, sessions, activity] = await Promise.all([
+  const [profile, sessions, activity, jar] = await Promise.all([
     db.query.users.findFirst({ where: (u, { eq }) => eq(u.id, user.id), columns: { name: true, email: true, studentId: true, department: true, program: true, bio: true, createdAt: true } }),
     listSessions(user.id),
     listAuditLog(user.id),
+    cookies(),
   ]);
   const failedRecently = activity.filter((a) => a.action === "login_failed").length;
 
@@ -92,6 +96,14 @@ export async function AccountPage({ role, searchParams }: { role: Role; searchPa
             <Field label="New password"><Input name="newPassword" type="password" autoComplete="new-password" minLength={10} required /></Field>
             <Field label="Confirm new password"><Input name="confirmPassword" type="password" autoComplete="new-password" minLength={10} required /></Field>
           </ActionForm>
+        </Card>
+
+        <Card title="Display" icon={<Palette />} description="How eduWave looks for you. This changes colours only, never what you can see or do.">
+          <PreferencesForm
+            intensity={parseIntensity(jar.get(INTENSITY_COOKIE)?.value)}
+            dashTools={parseDashTools(jar.get(DASH_TOOLS_COOKIE)?.value)}
+            showDashTools={role === "student"}
+          />
         </Card>
 
         <Card

@@ -66,7 +66,7 @@ const hrefOf = (page, prefix, text) => page.locator(`a[href^="${prefix}"]`).filt
 
 for (const theme of ["light", "dark"]) {
   const pub = await (await context(theme)).newPage();
-  for (const p of ["/", "/login"]) await scan(pub, p, theme);
+  for (const p of ["/", "/login", "/accessibility", "/pseudo-locale"]) await scan(pub, p, theme);
   await pub.context().close();
 
   const admin = await (await context(theme)).newPage();

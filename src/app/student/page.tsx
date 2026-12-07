@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
-import { ArrowRight, BookOpen, Megaphone, MessageSquareQuote } from "lucide-react";
+import { ArrowRight, BookOpen, Megaphone, MessageSquareQuote, Timer } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
+import { StudyTimer } from "@/components/client/study-timer";
 import { CourseCard } from "@/components/course-cover";
 import { ComingUpCard } from "@/components/dashboard/coming-up";
 import { UpNextCard, type ContinueTarget } from "@/components/dashboard/up-next";
 import { plainText } from "@/components/markdown";
-import { buttonClass, CourseChip, Empty, PageHeader } from "@/components/ui";
+import { TaskList } from "@/components/task-list";
+import { buttonClass, Card, CourseChip, Empty, PageHeader } from "@/components/ui";
 import { requireStudent } from "@/lib/auth/dal";
 import { courseKey } from "@/lib/course-colors";
 import { calendarEvents, lateWindowAssignments, latestFeedback, quizOpenings } from "@/lib/data/activity";
@@ -13,6 +16,7 @@ import { recentAnnouncements } from "@/lib/data/community";
 import { lastStudentActivity, listStudentCourses, studentNextItems } from "@/lib/data/courses";
 import { dayKey, formatLongDay, formatRelative, requestTime } from "@/lib/format";
 import { greeting } from "@/lib/greeting";
+import { DASH_TOOLS_COOKIE, parseDashTools } from "@/lib/preferences";
 import { comingUp, rankUpNext, upNextId, type Deadline, type Live } from "@/lib/up-next";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -23,7 +27,8 @@ const DAY = 86_400_000;
  * Student dashboard (DESIGN_PLAN.md §5.1): a greeting with a factual summary, then at most
  * five regions: Up next (one item, ranked), Coming up (the only deadline list, 7 days),
  * Recent feedback, the latest announcement, and My courses with Continue links. The focus
- * timer and task list moved to Tools (/student/tools). Read-only: no data rule changed.
+ * timer and task list moved to Tools (/student/tools); a display preference shows them here
+ * again, last. Read-only: no data rule changed.
  */
 export default async function StudentHome() {
   const user = await requireStudent();
@@ -31,7 +36,7 @@ export default async function StudentHome() {
   const ids = courses.map((c) => c.id);
   const now = requestTime();
   const weekEnd = new Date(now + 7 * DAY);
-  const [events, late, openings, announcements, feedback, nextByCourse, lastActive] = await Promise.all([
+  const [events, late, openings, announcements, feedback, nextByCourse, lastActive, jar] = await Promise.all([
     calendarEvents(ids, new Date(now), new Date(now + 14 * DAY), user.id),
     // Overdue but still accepted (late window open, not submitted): the most urgent work.
     lateWindowAssignments(ids, new Date(now), new Date(now), user.id),
@@ -40,7 +45,11 @@ export default async function StudentHome() {
     latestFeedback(ids, user.id),
     studentNextItems(user.id, ids, now),
     lastStudentActivity(user.id),
+    cookies(),
   ]);
+  // Display preference (Profile & security > Display): the focus timer and tasks back on the
+  // dashboard, below everything else (DESIGN_PLAN.md §5.1, §7 Phase 5). Off by default.
+  const showTools = parseDashTools(jar.get(DASH_TOOLS_COOKIE)?.value);
 
   // Per-student display colours (listStudentCourses applies the colour-vision remapping).
   const display = new Map(courses.map((c) => [c.id, c.color]));
@@ -154,6 +163,18 @@ export default async function StudentHome() {
             </div>
           </section>
         </>
+      )}
+
+      {showTools && (
+        <section aria-labelledby="tools-h" className="mt-8">
+          <h2 id="tools-h" className="mb-3 text-h2 font-bold">Focus timer and tasks</h2>
+          <div className="grid items-start gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+            <Card title="Study timer" icon={<Timer />}>
+              <StudyTimer />
+            </Card>
+            <TaskList userId={user.id} />
+          </div>
+        </section>
       )}
     </>
   );

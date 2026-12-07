@@ -64,7 +64,7 @@ async function pageList(browser, base) {
   const iCourse = await hrefOf(ipage, "/instructor/courses/", "Data Structures");
   await ictx.close();
   return [
-    { account: null, paths: ["/", "/login"] },
+    { account: null, paths: ["/", "/login", "/accessibility", "/pseudo-locale"] },
     { account: "24CS1001", paths: ["/student", "/student/courses", sCourse, sLab, sQuiz, "/student/grades", "/student/calendar", "/student/catalog", "/student/tools"] },
     { account: "meera.iyer@eduwave.edu", paths: ["/instructor", iCourse, "/instructor/calendar"] },
     { account: "admin@eduwave.edu", paths: ["/admin", "/admin/users"] },
