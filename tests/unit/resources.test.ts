@@ -10,7 +10,9 @@ import {
   describeQuizOverride,
   effectiveAssignment,
   effectiveQuiz,
+  effectiveTimeLimit,
   extensionFromJson,
+  formatMultiplier,
   isEmptyExtension,
   isEmptyQuizOverride,
   quizOverrideFromJson,
@@ -71,7 +73,9 @@ describe("quiz overrides", () => {
   it("no override changes nothing", () => {
     const e = effectiveQuiz(quiz, undefined);
     assert.equal(e.overridden, false);
-    assert.deepEqual({ ...e, overridden: undefined }, { ...quiz, overridden: undefined });
+    assert.equal(e.extraTime, false);
+    // 7a added the extraTime flag; every quiz field is still the quiz's own.
+    assert.deepEqual({ ...e, overridden: undefined, extraTime: undefined }, { ...quiz, overridden: undefined, extraTime: undefined });
   });
 
   it("each value replaces the quiz's own, field by field", () => {
@@ -104,6 +108,76 @@ describe("quiz overrides", () => {
     const o = quizOverrideFromJson({ opens_at: null, deadline: "2026-12-03T10:00:00+00:00", time_limit_minutes: 25, max_attempts: null });
     assert.deepEqual(o, { opensAt: null, deadline: new Date("2026-12-03T10:00:00Z"), timeLimitMinutes: 25, maxAttempts: null });
     assert.equal(quizOverrideFromJson(null), null);
+  });
+});
+
+describe("two-level extra time (SPEC-7 7a): course override, then the university multiplier", () => {
+  it("rounds up to whole minutes, with exact decimal arithmetic", () => {
+    assert.equal(effectiveTimeLimit(10, 1.25), 13); // 12.5 -> 13
+    assert.equal(effectiveTimeLimit(20, 1.1), 22); // not 23 (20 * 1.1 = 22.000000000000004 in floating point)
+    assert.equal(effectiveTimeLimit(30, 1.5), 45);
+    assert.equal(effectiveTimeLimit(7, 1.33), 10); // 9.31 -> 10
+    assert.equal(effectiveTimeLimit(1, 3), 3);
+    assert.equal(effectiveTimeLimit(15, 1.01), 16); // 15.15 -> 16
+  });
+
+  it("no accommodation, or a multiplier of 1 or less, changes nothing", () => {
+    for (const m of [undefined, null, 1, 0.5, 0, Number.NaN]) assert.equal(effectiveTimeLimit(30, m), 30, String(m));
+    const e = effectiveQuiz(quiz, undefined, null);
+    assert.equal(e.timeLimitMinutes, 30);
+    assert.equal(e.extraTime, false);
+  });
+
+  it("the multiplier applies to the quiz's own time limit when there is no course override", () => {
+    const e = effectiveQuiz(quiz, undefined, 1.25);
+    assert.equal(e.timeLimitMinutes, 38); // 37.5 -> 38
+    assert.equal(e.extraTime, true);
+    assert.equal(e.overridden, false); // the course override flag stays about course overrides
+  });
+
+  it("a course override of the time limit replaces the base, then the multiplier applies", () => {
+    const o = { opensAt: null, deadline: null, timeLimitMinutes: 20, maxAttempts: null };
+    const e = effectiveQuiz(quiz, o, 1.25);
+    assert.equal(e.timeLimitMinutes, 25);
+    assert.equal(e.overridden, true);
+    assert.equal(e.extraTime, true);
+  });
+
+  it("a course override without a time limit keeps the quiz's limit as the base", () => {
+    const later = new Date("2026-12-02T10:00:00Z");
+    const e = effectiveQuiz(quiz, { opensAt: null, deadline: later, timeLimitMinutes: null, maxAttempts: 2 }, 1.5);
+    assert.equal(e.timeLimitMinutes, 45);
+    assert.equal(e.deadline, later);
+    assert.equal(e.maxAttempts, 2);
+  });
+
+  it("the multiplier never moves the opening, the deadline or the attempts", () => {
+    const opens = new Date("2026-12-01T08:00:00Z");
+    const q = { ...quiz, opensAt: opens, maxAttempts: 2 };
+    const e = effectiveQuiz(q, undefined, 2);
+    assert.equal(e.opensAt, opens);
+    assert.equal(e.deadline, q.deadline);
+    assert.equal(e.maxAttempts, 2);
+  });
+
+  it("the attempt still ends at the deadline, and the timer, grace and auto-close use the extended limit", () => {
+    const early = { startedAt: new Date("2026-12-01T09:00:00Z") };
+    const e = effectiveQuiz(quiz, undefined, 1.5); // 45 minutes
+    assert.equal(attemptEndsAt(early, e).toISOString(), "2026-12-01T09:45:00.000Z");
+    // Open until the end plus the 10-second grace, closed after it.
+    assert.equal(isAttemptOpen(early, e, Date.parse("2026-12-01T09:45:09Z")), true);
+    assert.equal(isAttemptOpen(early, e, Date.parse("2026-12-01T09:45:11Z")), false);
+    // Without the multiplier the same attempt closed at 09:30.
+    assert.equal(isAttemptOpen(early, quiz, Date.parse("2026-12-01T09:40:00Z")), false);
+    // Started 20 minutes before the deadline: 45 minutes are capped by the deadline.
+    const late = { startedAt: new Date("2026-12-01T09:40:00Z") };
+    assert.equal(attemptEndsAt(late, e).toISOString(), "2026-12-01T10:00:00.000Z");
+  });
+
+  it("formats the multiplier for staff", () => {
+    assert.equal(formatMultiplier(1.25), "1.25×");
+    assert.equal(formatMultiplier(1.5), "1.5×");
+    assert.equal(formatMultiplier(2), "2×");
   });
 });
 

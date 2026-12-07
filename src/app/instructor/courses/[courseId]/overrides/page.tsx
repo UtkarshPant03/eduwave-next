@@ -1,15 +1,16 @@
-import { CalendarClock, ClipboardList, History, NotebookPen } from "lucide-react";
+import { CalendarClock, ClipboardList, History, Hourglass, NotebookPen } from "lucide-react";
 import { removeAssignmentExtension, removeQuizOverride, saveAssignmentExtension, saveQuizOverride } from "@/app/actions/overrides";
 import { ActionForm } from "@/components/action-form";
 import { IsoDateTimeInput } from "@/components/client/content-forms";
-import { Card, Empty, Field, Input, PageHeader, Select, Table } from "@/components/ui";
+import { Badge, Card, Empty, Field, Input, PageHeader, Select, Table } from "@/components/ui";
 import { db } from "@/db";
 import { courseForInstructor } from "@/lib/access";
 import { requireInstructor } from "@/lib/auth/dal";
+import { courseAccommodations } from "@/lib/data/accommodations";
 import { courseStudents, groupChoices } from "@/lib/data/groups";
 import { courseOverrideHistory, courseOverridesList } from "@/lib/data/overrides";
 import { formatDateTime } from "@/lib/format";
-import { describeExtension, describeQuizOverride } from "@/lib/overrides";
+import { describeExtension, describeQuizOverride, formatMultiplier } from "@/lib/overrides";
 import { routeIds } from "@/lib/route-ids";
 
 /**
@@ -20,13 +21,15 @@ export default async function OverridesPage({ params }: PageProps<"/instructor/c
   const { courseId } = routeIds(await params);
   const user = await requireInstructor();
   const course = await courseForInstructor(user, courseId, "course.manage");
-  const [quizzes, assignments, students, groups, active, history] = await Promise.all([
+  const [quizzes, assignments, students, groups, active, history, extra] = await Promise.all([
     db.query.quizzes.findMany({ where: (q, { eq }) => eq(q.courseId, course.id), columns: { id: true, title: true, deadline: true }, orderBy: (q, { asc }) => asc(q.deadline) }),
     db.query.assignments.findMany({ where: (a, { eq }) => eq(a.courseId, course.id), columns: { id: true, title: true, dueAt: true }, orderBy: (a, { asc }) => asc(a.dueAt) }),
     courseStudents(course.id),
     groupChoices(course.id),
     courseOverridesList(course.id),
     courseOverrideHistory(course.id),
+    // 7a: course.manage (this page) sees the multiplier and the staff note, never the reason.
+    courseAccommodations(course.id, { withNote: true }),
   ]);
   const targetOptions = (
     <>
@@ -93,6 +96,27 @@ export default async function OverridesPage({ params }: PageProps<"/instructor/c
           )}
         </Card>
       </div>
+
+      <Card
+        title="University extra time"
+        icon={<Hourglass />}
+        className="mt-6"
+        description="Set per student by university administrators; it applies to every timed quiz in every course. How it combines with this page: a course override of the time limit replaces the quiz's limit, then the multiplier applies to it (rounded up to whole minutes). It never moves an opening or a deadline: to give time past the deadline, add a course override of the deadline. Students only see that extra time applies."
+      >
+        {extra.length === 0 ? (
+          <Empty icon={<Hourglass />}>No student in this course has university extra time.</Empty>
+        ) : (
+          <Table head={["Student", "Extra time", "Note for staff"]}>
+            {extra.map((a) => (
+              <tr key={a.userId}>
+                <td className="px-2 py-2">{a.name}{a.universityId ? ` (${a.universityId})` : ""}</td>
+                <td className="px-2 py-2"><Badge tone="accent">Extra time {formatMultiplier(a.timeMultiplier)}</Badge></td>
+                <td className="px-2 py-2 text-xs">{a.note ?? "–"}</td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Card>
 
       <Card title="Active overrides and extensions" icon={<CalendarClock />} className="mt-6">
         {active.quiz.length + active.assignment.length === 0 ? (

@@ -571,6 +571,71 @@ async function main() {
     .then(([a]) => db.insert(schema.submissions).values({ assignmentId: a.id, studentId: stu2.id, text: "b" }).returning());
   await expectReject("a feedback file can't be moved to another course's submission", (tx) => tx.update(schema.feedbackFiles).set({ submissionId: bSub.id }).where(eq(schema.feedbackFiles.id, fb.id)), /course/i);
 
+  // ---- university extra time (0015, SPEC-7 7a) ------------------------------------------
+  const [acc1, acc2] = await db
+    .insert(schema.users)
+    .values([
+      { role: "student", name: "X Student", email: `x1-${tag}@test.local`, studentId: `X1${tag}`.toUpperCase(), passwordHash: "x" },
+      { role: "student", name: "Y Student", email: `x2-${tag}@test.local`, studentId: `X2${tag}`.toUpperCase(), passwordHash: "x" },
+    ])
+    .returning();
+  const accRow = (over: Partial<typeof schema.studentAccommodations.$inferInsert> = {}) => ({ userId: acc1.id, timeMultiplier: 1.25, reason: "Letter (test)", setBy: instructor.id, ...over });
+  await expectReject("extra time needs a student account (not an instructor)", (tx) => tx.insert(schema.studentAccommodations).values(accRow({ userId: instructor.id })), /student account/i);
+  await expectReject("extra time of 1.00 (no extra time) is refused", (tx) => tx.insert(schema.studentAccommodations).values(accRow({ timeMultiplier: 1 })), /check/i);
+  await expectReject("extra time above 3.00 is refused", (tx) => tx.insert(schema.studentAccommodations).values(accRow({ timeMultiplier: 3.5 })), /check|overflow|out of range/i);
+  await expectReject("a note without a multiplier is refused", (tx) => tx.insert(schema.studentAccommodations).values(accRow({ timeMultiplier: null, note: "x" })), /check/i);
+  await expectReject("extra time needs a reason", (tx) => tx.insert(schema.studentAccommodations).values(accRow({ reason: "  " })), /check/i);
+  await db.insert(schema.studentAccommodations).values(accRow({ note: "Front row (test)" }));
+  const accEvents = () => db.select().from(schema.accommodationEvents).where(eq(schema.accommodationEvents.userId, acc1.id));
+  const ev1 = await accEvents();
+  check("setting extra time writes its history (who, after, note changed, reason)", ev1.length === 1 && ev1[0].newTimeMultiplier === 1.25 && ev1[0].oldTimeMultiplier == null && ev1[0].noteChanged && ev1[0].changedBy === instructor.id && ev1[0].reason === "Letter (test)", JSON.stringify(ev1));
+  check("the history doesn't copy the staff note", !JSON.stringify(ev1).includes("Front row"));
+  await expectReject("an accommodation's student can't change", (tx) => tx.update(schema.studentAccommodations).set({ userId: acc2.id }).where(eq(schema.studentAccommodations.userId, acc1.id)), /can't change/i);
+  await expectReject("an accommodation can't be deleted", (tx) => tx.delete(schema.studentAccommodations).where(eq(schema.studentAccommodations.userId, acc1.id)), /append-only/i);
+  await expectReject("extra time history can't be edited", (tx) => tx.update(schema.accommodationEvents).set({ reason: "x" }).where(eq(schema.accommodationEvents.userId, acc1.id)), /append-only/i);
+  await expectReject("extra time history can't be deleted", (tx) => tx.delete(schema.accommodationEvents).where(eq(schema.accommodationEvents.userId, acc1.id)), /append-only/i);
+  // The SQL combination rule equals the app's (effectiveTimeLimit, unit-tested): ceil(base × m).
+  const { effectiveTimeLimit } = await import("../src/lib/overrides");
+  /** The value of a one-column query (node-postgres and PGlite wrap rows differently). */
+  const valueOf = async (exec: typeof db, q: ReturnType<typeof sql>) => {
+    const r = (await exec.execute(q)) as unknown;
+    const rows = (Array.isArray(r) ? r : (r as { rows: unknown[] }).rows) as { v: unknown }[];
+    return Number(rows[0]?.v);
+  };
+  const mismatches: string[] = [];
+  const loopError = await rejected(async (tx) => {
+    for (const m of [1.01, 1.1, 1.25, 1.33, 1.5, 1.75, 2, 2.99, 3]) {
+      await tx.update(schema.studentAccommodations).set({ timeMultiplier: m, reason: "rule check" }).where(eq(schema.studentAccommodations.userId, acc1.id));
+      for (const base of [1, 7, 10, 15, 20, 30, 45, 299, 1440]) {
+        const v = await valueOf(tx, sql`select eduwave_effective_time_limit(${base}::integer, ${acc1.id}::uuid) as v`);
+        if (v !== effectiveTimeLimit(base, m)) mismatches.push(`${base}×${m}: sql ${v}, app ${effectiveTimeLimit(base, m)}`);
+      }
+    }
+  });
+  check("SQL eduwave_effective_time_limit equals the app's effectiveTimeLimit (81 cases)", loopError === null && mismatches.length === 0, loopError ?? mismatches.slice(0, 3).join("; "));
+  const noAcc = await valueOf(db, sql`select eduwave_effective_time_limit(20, ${acc2.id}::uuid) as v`);
+  check("without extra time the time limit is unchanged", noAcc === 20, String(noAcc));
+  // Auto-close uses it: 10-minute quiz, both students started 11 minutes ago; 1.25× = 13 minutes.
+  await db.insert(schema.enrollments).values([acc1, acc2].map((s) => ({ courseId: courseA.id, userId: s.id }))).onConflictDoNothing();
+  const [tq] = await db.insert(schema.quizzes).values({ courseId: courseA.id, title: "Timed", timeLimitMinutes: 10, deadline: new Date(Date.now() + 86_400_000) }).returning();
+  await db.insert(schema.questions).values({ quizId: tq.id, position: 0, prompt: "t", options: ["a", "b"], correctIndex: 0 });
+  const started = new Date(Date.now() - 11 * 60_000);
+  const [ta1, ta2] = await db
+    .insert(schema.attempts)
+    .values([acc1, acc2].map((s) => ({ quizId: tq.id, studentId: s.id, total: 1, startedAt: started })))
+    .returning();
+  const { finalizeExpiredAttempts } = await import("../src/lib/quiz-engine");
+  await finalizeExpiredAttempts({ quizId: tq.id });
+  const closed = new Map((await db.select().from(schema.attempts).where(inArray(schema.attempts.id, [ta1.id, ta2.id]))).map((a) => [a.id, a.submittedAt]));
+  check("auto-close: the student without extra time is closed after 10 minutes", closed.get(ta2.id) != null && Math.abs(closed.get(ta2.id)!.getTime() - (started.getTime() + 10 * 60_000)) < 1000, String(closed.get(ta2.id)));
+  check("auto-close: the student with 1.25× (13 minutes) is still open after 11", closed.get(ta1.id) == null, String(closed.get(ta1.id)));
+  // Removing: multiplier and note to NULL with a reason; the row stays and the history grows.
+  await db.update(schema.studentAccommodations).set({ timeMultiplier: null, note: null, reason: "Removed (test)" }).where(eq(schema.studentAccommodations.userId, acc1.id));
+  const ev2 = await accEvents();
+  check("removing extra time keeps the row and writes the history", ev2.length === 2 && ev2.some((e) => e.oldTimeMultiplier === 1.25 && e.newTimeMultiplier == null && e.noteChanged && e.reason === "Removed (test)"), JSON.stringify(ev2.map((e) => [e.oldTimeMultiplier, e.newTimeMultiplier])));
+  const afterRemove = await valueOf(db, sql`select eduwave_effective_time_limit(20, ${acc1.id}::uuid) as v`);
+  check("after removal the time limit is unchanged again", afterRemove === 20, String(afterRemove));
+
   // ---- history ---------------------------------------------------------------------
   const [ev] =await db.insert(schema.auditLog).values({ userId: student.id, action: "login" }).returning();
   await expectReject("audit log rows can't be edited", (tx) => tx.update(schema.auditLog).set({ action: "x" }).where(eq(schema.auditLog.id, ev.id)), /append-only/i);

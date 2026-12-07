@@ -41,6 +41,22 @@ async function callAction(page, name, args, path) {
   return { status: res.status(), text: await res.text() };
 }
 
+/**
+ * A form action (prevState, FormData). React encodes the FormData as multipart fields
+ * "_1_<name>" referenced by "$K1"; the fields must precede the root "0".
+ */
+async function callFormAction(page, name, fields, path) {
+  const fd = new FormData();
+  for (const [k, v] of fields) fd.append(`_1_${k}`, v);
+  fd.append("0", JSON.stringify([null, "$K1"]));
+  const res = await page.request.post(`${BASE}${path}`, {
+    headers: { "Next-Action": actionId(name), Accept: "text/x-component", Origin: BASE },
+    multipart: fd,
+    maxRedirects: 0,
+  });
+  return { status: res.status(), text: await res.text() };
+}
+
 const dir = mkdtempSync(join(tmpdir(), "eduwave-sec-"));
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? "msedge", headless: true });
 const run = Date.now().toString().slice(-5);
@@ -121,6 +137,76 @@ try {
   const dl = await ins.request.get(`${BASE}${fileHref}`);
   check("SEC-09 a student's PDF downloads (attachment), never opens inline", dl.status() === 200 && /^attachment/.test(dl.headers()["content-disposition"] ?? ""), dl.headers()["content-disposition"]);
   await ins.context().close();
+
+  /* ---------------- SEC-7a: university quiz extra time (4.10, SPEC-7 7a) ---------------- */
+  // Seed: 24CS1012 (Aditya Kapoor) has 1.25× with a staff note and a reason (scripts/seed.ts).
+  const NOTE = "Seat near the door if possible (sample)";
+  const REASON = "Disability office letter (sample)";
+  await admin.goto(`${BASE}/admin/users?q=24CS1012`);
+  const s12Id = (await hrefOf(admin, "/admin/users/", "Aditya Kapoor")).split("/").pop();
+  await admin.goto(`${BASE}/admin/users?q=24CS1011`);
+  const s11Id = (await hrefOf(admin, "/admin/users/", "Priya Nair")).split("/").pop();
+  // Crafted calls: a student (for themself), the HOD of CSE (no department role holds
+  // accommodation.manage by default) and the CS201 teaching assistant.
+  const refusals = [];
+  for (const [who, path] of [["24CS1011", "/student"], ["meera.iyer@eduwave.edu", "/instructor"], ["karan.mehra@eduwave.edu", "/instructor"]]) {
+    const p = await signIn(who);
+    const set = await callFormAction(p, "saveAccommodation", [["studentId", s11Id], ["timeMultiplier", "3"], ["reason", `crafted ${run}`]], path);
+    const rm = await callFormAction(p, "removeAccommodation", [["studentId", s12Id], ["reason", `crafted ${run}`]], path);
+    refusals.push(/Student not found/.test(set.text) && /Student not found/.test(rm.text) ? null : `${who}: ${set.status} ${set.text.slice(-80)} / ${rm.text.slice(-80)}`);
+    if (who.startsWith("karan")) {
+      // The TA sees the multiplier on a CS201 quiz's results page, never the note or the reason.
+      await p.goto(`${BASE}${cs201}`);
+      await p.goto(`${BASE}${await hrefOf(p, "/instructor/quizzes/", "Quiz")}`);
+      await seen(p.getByText(/University extra time/));
+      // Visible text for the badge (React separates "Extra time " and the value in the HTML);
+      // the page source and RSC payload for what must not be there.
+      const badge = await seen(p.getByText("Extra time 1.25×"));
+      const html = await p.content();
+      refusals.push(badge && !html.includes(NOTE) && !html.includes(REASON) ? null : `TA: multiplier shown ${badge}, note/reason in page ${html.includes(NOTE) || html.includes(REASON)}`);
+    }
+    if (who.startsWith("meera")) {
+      // An instructor (course.manage) sees the note on the overrides page, never the reason.
+      await p.goto(`${BASE}${cs201}/overrides`);
+      await seen(p.getByText("University extra time"));
+      const html = await p.content();
+      refusals.push(html.includes(NOTE) && !html.includes(REASON) ? null : "instructor: note missing or reason shown");
+    }
+    await p.context().close();
+  }
+  await admin.goto(`${BASE}/admin/users/${s11Id}`);
+  const s11Untouched = await seen(admin.getByText("No extra time: this student has each quiz's own time limit."));
+  await admin.goto(`${BASE}/admin/users/${s12Id}`);
+  const s12Kept = (await seen(admin.getByText("Extra time 1.25×"))) && (await admin.getByRole("cell", { name: REASON }).count()) === 1;
+  check(
+    "SEC-7a crafted extra-time calls by a student, the HOD and the TA are refused; the TA sees no note, staff never see the reason",
+    refusals.every((r) => r === null) && s11Untouched && s12Kept,
+    [...refusals.filter(Boolean), s11Untouched ? "" : "24CS1011 changed", s12Kept ? "" : "24CS1012 changed"].filter(Boolean).join("; "),
+  );
+  // The student sees only that extra time applies (page and RSC payload): no note, reason or multiplier.
+  const s12 = await signIn("24CS1012");
+  await s12.goto(`${BASE}${cs201.replace("/instructor/", "/student/")}`);
+  await s12.goto(`${BASE}${await hrefOf(s12, "/student/quizzes/", "Quiz")}`);
+  const sawExtra = await seen(s12.getByText(/extra time applies/i));
+  const s12Html = await s12.content();
+  check("SEC-7a the student is told extra time applies, never the note, the reason or the multiplier", sawExtra && !s12Html.includes(NOTE) && !s12Html.includes(REASON) && !/1\.25\s*[×x]/.test(s12Html));
+  await s12.context().close();
+  // The administrator sets and removes extra time through the page; both are in the history.
+  await admin.goto(`${BASE}/admin/users/${s11Id}`);
+  const setForm = admin.locator("form").filter({ has: admin.getByRole("button", { name: "Set extra time" }) });
+  await setForm.getByLabel("Time multiplier").fill("1.5");
+  await setForm.getByLabel("Note for staff (optional)").fill(`Rest break (test ${run})`);
+  await setForm.getByLabel("Reason").fill(`Letter ${run}`);
+  await setForm.getByRole("button", { name: "Set extra time" }).click();
+  const setOk = await seen(admin.getByText("Extra time 1.5×"));
+  await admin.reload();
+  const rmForm = admin.locator("form").filter({ has: admin.getByRole("button", { name: "Remove extra time" }) });
+  await rmForm.getByLabel("Reason for removing").fill(`Ended ${run}`);
+  await rmForm.getByRole("button", { name: "Remove extra time" }).click();
+  const removed = await seen(admin.getByText("No extra time: this student has each quiz's own time limit."));
+  await admin.reload();
+  const historyKept = (await seen(admin.getByRole("cell", { name: `Letter ${run}` }))) && (await seen(admin.getByRole("cell", { name: `Ended ${run}` })));
+  check("SEC-7a an administrator sets and removes extra time with reasons, and the history keeps both", setOk && removed && historyKept, `set ${setOk}, removed ${removed}, history ${historyKept}`);
 
   /* ---------------- SEC-07: temporary passwords can't be used past the account page ---------------- */
   await admin.goto(`${BASE}/admin/users`);

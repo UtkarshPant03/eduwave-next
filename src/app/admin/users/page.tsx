@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Search } from "lucide-react";
 import { UserActions, UserAdminToolbar } from "@/components/client/user-admin";
 import { Avatar, Badge, Card, Input, PageHeader, Pager, Select, Table, buttonClass, pageParam } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth/dal";
+import { timeMultipliersFor } from "@/lib/data/accommodations";
 import { listUsers } from "@/lib/data/admin";
 import { formatRelative, requestTime } from "@/lib/format";
+import { formatMultiplier } from "@/lib/overrides";
 
 export const metadata: Metadata = { title: "Users" };
 
@@ -16,6 +19,8 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
   const page = pageParam(sp.page);
   const { rows: users, total } = await listUsers({ q, role, page });
   const now = requestTime();
+  // 7a: university quiz extra time, shown to administrators (accommodation.manage) only.
+  const extra = await timeMultipliersFor(users.filter((u) => u.role === "student").map((u) => u.id));
 
   return (
     <>
@@ -44,7 +49,8 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
                 <span className="flex items-center gap-2">
                   <Avatar name={u.name} size="sm" />
                   <span>
-                    {u.name}
+                    <Link href={`/admin/users/${u.id}`} className="font-medium hover:underline">{u.name}</Link>
+                    {extra.has(u.id) && <> <Badge tone="accent">Extra time {formatMultiplier(extra.get(u.id)!)}</Badge></>}
                     <span className="block text-xs text-muted">{u.email}{u.studentId && ` · ${u.studentId}`}</span>
                   </span>
                 </span>

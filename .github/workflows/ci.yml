@@ -56,7 +56,7 @@ jobs:
       - run: npm run test:db
 
   browser:
-    name: Browser suites (e2e, stability, security, institution, attendance, qbank, qbank-attacks, assign-attacks, a11y, assign)
+    name: Browser suites (e2e, stability, security, institution, attendance, whiteboard, qbank, qbank-attacks, assign-attacks, a11y, assign)
     runs-on: ubuntu-latest
     env:
       EDUWAVE_ENV: local
@@ -65,15 +65,26 @@ jobs:
       SMTP_PORT: "2525"
       SMTP_USER: test
       SMTP_PASS: test
+      # 5.1: the whiteboard relay runs for the whole job (test:whiteboard needs it; the other suites
+      # then run with live collaboration on, as a real installation would). The URL must be set at
+      # build time: the CSP's connect-src gets the relay's origin then (next.config.ts).
+      WHITEBOARD_RELAY_URL: http://localhost:3010
+      RELAY_PORT: "3010"
+      RELAY_ALLOWED_ORIGINS: http://localhost:3100
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      # A random, test-only relay secret for this run (the app, the relay and test:whiteboard share it).
+      - name: Test-only whiteboard relay secret
+        run: echo "WHITEBOARD_RELAY_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - run: npm run build
       - run: npm run db:migrate && npm run db:seed
-      - name: Start server
+      - name: Start the whiteboard relay and the server
         run: |
+          npm run relay > relay.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null -H "Origin: http://localhost:3100" "http://localhost:3010/socket.io/?EIO=4&transport=polling" && break; sleep 1; done
           npm start -- -p 3100 > server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:3100/login > /dev/null && break; sleep 1; done
       - run: npm run test:e2e
@@ -81,6 +92,8 @@ jobs:
       - run: npm run test:security
       - run: npm run test:institution
       - run: npm run test:attendance
+      # 5.1 (SPEC-9 criterion 7): two browsers on one course board through the running relay.
+      - run: npm run test:whiteboard
       # Waits for one quiz deadline (~4 minutes) to check the answer key is revealed only after it.
       - run: npm run test:qbank
       # The adversarial suite needs the untouched seed (test:qbank adds to the CS201 bank), so
@@ -108,6 +121,8 @@ jobs:
           npm start -- -p 3100 >> server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:3100/login > /dev/null && break; sleep 1; done
       - run: npm run test:assign
-      - name: Server log (on failure)
+      - name: Server and relay logs (on failure)
         if: failure()
-        run: tail -n 200 server.log
+        run: |
+          tail -n 200 server.log
+          tail -n 50 relay.log || true

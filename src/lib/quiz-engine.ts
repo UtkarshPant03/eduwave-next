@@ -153,14 +153,20 @@ export async function finalizeExpiredAttempts(scope: { quizId: string } | { cour
     "quizId" in scope ? sql`a.quiz_id = ${scope.quizId}::uuid` : "courseId" in scope ? sql`q.course_id = ${scope.courseId}::uuid` : sql`a.student_id = ${scope.studentId}::uuid`;
   // 4.10: each student's own time limit and deadline (overrides, from the same SQL function
   // the attempt trigger uses). Without overrides these are the quiz's values, as before.
+  // 7a: the university extra time multiplies the (overridden) time limit, rounded up to whole
+  // minutes (eduwave_effective_time_limit, drizzle/0015; same rule as effectiveTimeLimit).
   const rows = await rowsOf<{ id: string; started_at: unknown; time_limit_minutes: unknown; deadline: unknown }>(sql`
-    select a.id, a.started_at, coalesce(o.time_limit_minutes, q.time_limit_minutes) as time_limit_minutes, coalesce(o.deadline, q.deadline) as deadline
-    from attempts a
-    join quizzes q on q.id = a.quiz_id
-    cross join lateral eduwave_quiz_override(a.quiz_id, a.student_id) o
-    where ${inScope} and a.submitted_at is null
-      and now() > least(a.started_at + coalesce(o.time_limit_minutes, q.time_limit_minutes) * interval '1 minute', coalesce(o.deadline, q.deadline))
-        + ${`${GRACE_MS} milliseconds`}::interval`);
+    select t.id, t.started_at, t.time_limit_minutes, t.deadline
+    from (
+      select a.id, a.started_at,
+        eduwave_effective_time_limit(coalesce(o.time_limit_minutes, q.time_limit_minutes), a.student_id) as time_limit_minutes,
+        coalesce(o.deadline, q.deadline) as deadline
+      from attempts a
+      join quizzes q on q.id = a.quiz_id
+      cross join lateral eduwave_quiz_override(a.quiz_id, a.student_id) o
+      where ${inScope} and a.submitted_at is null
+    ) t
+    where now() > least(t.started_at + t.time_limit_minutes * interval '1 minute', t.deadline) + ${`${GRACE_MS} milliseconds`}::interval`);
   const toDate = (v: unknown) => (v instanceof Date ? v : new Date(String(v)));
   for (const row of rows) {
     const timing = { startedAt: toDate(row.started_at) };

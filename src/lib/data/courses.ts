@@ -8,6 +8,7 @@ import { describeRestriction, isDefaultRule, ruleLabel } from "@/lib/completion"
 import { formatDateTime } from "@/lib/format";
 import { finalizeExpiredAttempts } from "@/lib/quiz-engine";
 import { accessRules, completionRules, studentCourseState } from "./availability";
+import { timeMultiplierFor } from "./accommodations";
 import { assignmentExtensionsFor, quizOverridesFor } from "./overrides";
 import { effectiveAssignment, effectiveQuiz } from "@/lib/overrides";
 import { countOf, outer, staffOf } from "./sql";
@@ -214,11 +215,16 @@ export async function courseOutline(courseId: string, studentId?: string): Promi
     ...live.map((l) => ({ kind: "live" as const, id: l.id, sectionId: l.sectionId, title: l.title, date: l.startsAt, meta: `${l.durationMinutes} min` })),
   ];
 
-  // 4.10: a student sees their own due dates and deadlines (extensions and overrides).
+  // 4.10: a student sees their own due dates and deadlines (extensions and overrides),
+  // and their own time limits with university extra time (7a).
   if (studentId) {
-    const [qo, ae] = await Promise.all([quizOverridesFor(studentId, qz.map((q) => q.id)), assignmentExtensionsFor(studentId, asg.map((a) => a.id))]);
-    if (qo.size || ae.size) {
-      const quizDate = new Map(qz.map((q) => [q.id, effectiveQuiz(q, qo.get(q.id))]));
+    const [qo, ae, multiplier] = await Promise.all([
+      quizOverridesFor(studentId, qz.map((q) => q.id)),
+      assignmentExtensionsFor(studentId, asg.map((a) => a.id)),
+      qz.length ? timeMultiplierFor(studentId) : null,
+    ]);
+    if (qo.size || ae.size || multiplier != null) {
+      const quizDate = new Map(qz.map((q) => [q.id, effectiveQuiz(q, qo.get(q.id), multiplier)]));
       const asgDate = new Map(asg.map((a) => [a.id, effectiveAssignment(a, ae.get(a.id))]));
       for (const i of all) {
         if (i.kind === "quiz") {

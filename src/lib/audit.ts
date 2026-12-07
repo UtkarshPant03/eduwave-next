@@ -55,6 +55,7 @@ export type AuditAction =
   | "marking_changed"
   | "quiz_review_changed"
   | "deadline_overridden"
+  | "accommodation_changed"
   | "report_exported";
 
 /**

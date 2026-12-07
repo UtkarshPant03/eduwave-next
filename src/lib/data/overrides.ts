@@ -23,6 +23,7 @@ import {
   type QuizOverride,
   type QuizTimingFields,
 } from "@/lib/overrides";
+import { timeMultiplierFor } from "./accommodations";
 import { rowsOf, uuidList } from "./sql";
 
 const { quizOverrides, assignmentExtensions, overrideEvents, users, courseGroups } = schema;
@@ -63,9 +64,14 @@ export async function assignmentExtensionsFor(userId: string, assignmentIds: rea
   return new Map(rows.map((r) => [r.item_id, toExtension(r)]));
 }
 
-/** A quiz with this student's override applied. */
+/**
+ * A quiz with this student's course override and university extra time (4.10, SPEC-7 7a)
+ * applied. Used for starting an attempt, the timer, saving answers (deadline + grace) and
+ * closing an expired attempt, so they all agree with the auto-close query.
+ */
 export async function quizForUser<Q extends QuizTimingFields & { id: string }>(quiz: Q, userId: string) {
-  return effectiveQuiz(quiz, (await quizOverridesFor(userId, [quiz.id])).get(quiz.id));
+  const [overrides, multiplier] = await Promise.all([quizOverridesFor(userId, [quiz.id]), timeMultiplierFor(userId)]);
+  return effectiveQuiz(quiz, overrides.get(quiz.id), multiplier);
 }
 
 /** An assignment with this student's extension applied. */

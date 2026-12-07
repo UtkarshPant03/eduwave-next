@@ -123,7 +123,10 @@ async function main() {
 
   await db.transaction(async (tx) => {
     const u = schema.users;
-    await tx.insert(u).values({ role: "admin", name: "Office of Academic IT", email: "admin@eduwave.edu", passwordHash: hash, department: "IT Services" });
+    const [admin] = await tx
+      .insert(u)
+      .values({ role: "admin", name: "Office of Academic IT", email: "admin@eduwave.edu", passwordHash: hash, department: "IT Services" })
+      .returning({ id: u.id });
     const [meera, rahul, sara] = await tx
       .insert(u)
       .values([
@@ -840,6 +843,16 @@ async function main() {
       dueAt: at(9),
       reason: "Medical certificate (sample)",
       setBy: meera.id,
+    });
+    // 4.10 (SPEC-7 7a): one student with university-wide quiz extra time, set by the
+    // administrator (sample note and reason; the database writes the history). 24CS1012 isn't
+    // used by the suites' timer checks (stability: 24CS1001/2; qbank: 24CS1006).
+    await tx.insert(schema.studentAccommodations).values({
+      userId: students[11].id,
+      timeMultiplier: 1.25,
+      note: "Seat near the door if possible (sample)",
+      reason: "Disability office letter (sample)",
+      setBy: admin.id,
     });
 
     // 4.10: course activity for the participation reports (students only; the last two never opened the course).

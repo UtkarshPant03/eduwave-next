@@ -4,6 +4,14 @@
  * their groups') is decided in SQL (eduwave_quiz_override / eduwave_assignment_extension,
  * drizzle/0011), so the database triggers and the app agree; this module only merges.
  *
+ * 4.10 (SPEC-7 7a): a university-wide accommodation (a time multiplier set per student by
+ * administrators, drizzle/0015) combines with the course override like this:
+ *   1. base = the course override's time limit if there is one, else the quiz's time limit;
+ *   2. effective time limit = ceil(base × multiplier) whole minutes (no accommodation = × 1);
+ *   3. the attempt still ends no later than the (overridden) deadline (attemptEndsAt).
+ * The multiplier never moves the opening or the deadline. The same rule is the SQL function
+ * eduwave_effective_time_limit (the auto-close query), so the timer and the server agree.
+ *
  * Pure module (no database access): unit-tested in tests/unit/resources.test.ts.
  */
 
@@ -20,22 +28,50 @@ export type AssignmentExtension = { dueAt: Date | null; lateDays: number | null 
 
 export type QuizTimingFields = { opensAt: Date | null; deadline: Date; timeLimitMinutes: number; maxAttempts: number };
 
-/** The quiz as this student sees it. `overridden` says whether anything differs. */
-export function effectiveQuiz<Q extends QuizTimingFields>(quiz: Q, o: QuizOverride | null | undefined): Q & { overridden: boolean } {
-  if (!o) return { ...quiz, overridden: false };
+/** Smallest and largest accommodation multipliers (the database CHECK says the same). */
+export const MIN_TIME_MULTIPLIER = 1.01;
+export const MAX_TIME_MULTIPLIER = 3;
+
+/**
+ * The time limit with an accommodation applied: ceil(minutes × multiplier). Computed in
+ * hundredths with integers (the multiplier has two decimals), so 20 × 1.1 is exactly 22,
+ * never 23 from a floating-point 22.000000000000004. No multiplier, or 1, changes nothing.
+ */
+export function effectiveTimeLimit(minutes: number, multiplier: number | null | undefined): number {
+  if (multiplier == null || !(multiplier > 1)) return minutes;
+  const hundredths = Math.round(multiplier * 100);
+  return Math.floor((minutes * hundredths + 99) / 100);
+}
+
+/** "1.25×" for staff pages. */
+export function formatMultiplier(multiplier: number): string {
+  return `${Number(multiplier.toFixed(2))}×`;
+}
+
+/**
+ * The quiz as this student sees it. `overridden` says whether a course override changes
+ * anything; `extraTime` whether a university accommodation lengthens the time limit (the
+ * only thing a student is told about it: never the multiplier's reason or the staff note).
+ */
+export function effectiveQuiz<Q extends QuizTimingFields>(
+  quiz: Q,
+  o: QuizOverride | null | undefined,
+  timeMultiplier?: number | null,
+): Q & { overridden: boolean; extraTime: boolean } {
   const out = {
     ...quiz,
-    opensAt: o.opensAt ?? quiz.opensAt,
-    deadline: o.deadline ?? quiz.deadline,
-    timeLimitMinutes: o.timeLimitMinutes ?? quiz.timeLimitMinutes,
-    maxAttempts: o.maxAttempts ?? quiz.maxAttempts,
+    opensAt: o?.opensAt ?? quiz.opensAt,
+    deadline: o?.deadline ?? quiz.deadline,
+    timeLimitMinutes: o?.timeLimitMinutes ?? quiz.timeLimitMinutes,
+    maxAttempts: o?.maxAttempts ?? quiz.maxAttempts,
   };
   const overridden =
     out.opensAt?.getTime() !== quiz.opensAt?.getTime() ||
     out.deadline.getTime() !== quiz.deadline.getTime() ||
     out.timeLimitMinutes !== quiz.timeLimitMinutes ||
     out.maxAttempts !== quiz.maxAttempts;
-  return { ...out, overridden };
+  const timeLimitMinutes = effectiveTimeLimit(out.timeLimitMinutes, timeMultiplier);
+  return { ...out, timeLimitMinutes, overridden, extraTime: timeLimitMinutes !== out.timeLimitMinutes };
 }
 
 /**

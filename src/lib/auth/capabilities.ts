@@ -56,3 +56,36 @@ export const STAFF_ROLE_LABEL: Record<CourseStaffRole, string> = {
   instructor: "Instructor",
   teaching_assistant: "Teaching assistant",
 };
+
+/* ======================= university-level capabilities (4.10, SPEC-7 7a) ======================= */
+
+/**
+ * Capabilities that aren't about one course. University administrators hold every one of
+ * them; a department role (role_assignments) holds only what is listed below, and only for
+ * the students of its own department (placed in a class section of one of its programmes).
+ */
+export type UniversityCapability =
+  | "accommodation.manage"; // set or remove a student's university-wide quiz extra time (and its staff note)
+
+export type DepartmentRole = "department_admin" | "hod" | "dean";
+
+/**
+ * Default (owner's brief): accommodations are set by administrators only, so no department
+ * role has `accommodation.manage`. To let heads of department or deans set them for their
+ * own department's students, add it here (e.g. `hod: new Set(["accommodation.manage"])`):
+ * the server actions already check the department; the admin pages are the only UI today.
+ */
+const DEPARTMENT_CAPABILITIES: Record<DepartmentRole, ReadonlySet<UniversityCapability>> = {
+  department_admin: new Set(),
+  hod: new Set(),
+  dean: new Set(),
+};
+
+export function departmentRoleCan(role: DepartmentRole | null | undefined, capability: UniversityCapability): boolean {
+  return role != null && DEPARTMENT_CAPABILITIES[role].has(capability);
+}
+
+/** Department roles holding a capability (none = only administrators). */
+export function departmentRolesWith(capability: UniversityCapability): DepartmentRole[] {
+  return (Object.keys(DEPARTMENT_CAPABILITIES) as DepartmentRole[]).filter((r) => DEPARTMENT_CAPABILITIES[r].has(capability));
+}

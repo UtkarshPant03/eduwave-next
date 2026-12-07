@@ -26,6 +26,7 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 | `0012_live_attendance.sql` | Live classes on a self-hosted Jitsi: received server events (deduplicated, append-only), participation intervals per live class and user, the minimum used to propose attendance from a live class (Phase 4a; plan below). |
 | `0013_course_boards.sql` | Course whiteboards: a board can belong to a course (view-only or collaborative for students), and a live class can link one of its course's boards (Phase 4b; plan below). |
 | `0014_doubt_chat.sql` | Course doubt chat: private conversations between a student and a course's staff, messages with attachments and course item links, read state, append-only history of deletions, resolving and locking (Phase 4c; plan below). |
+| `0015_accommodations.sql` | University-wide quiz extra time per student (a time multiplier with a staff note), append-only history; combined with course overrides (SPEC-7 7a, 4.10.0; plan below). |
 
 ```bash
 npm run db:migrate        # applies pending migrations; running it again is a no-op
@@ -45,6 +46,49 @@ Checked on `p3-dev1` after merging `p3-integration` `6f16f32` (Windows 11, Node 
 | The app starts on the upgraded database: sign-in, student dashboard, grades and course page, instructor dashboard, course page and gradebook setup (HTTP 200, no error page) | pass | pass |
 
 What this does and doesn't show: the new columns are additive and the back-fills change no value of an existing column (the md5 covers every original column of every pre-existing table). The upgrade was tested in one step from the 4.6 seed to 0014, not from the intermediate seeded states (for example a 4.9 database with rubric data upgraded by 0011). `test:db` has no checks yet for the rules added by 0008–0014; they were checked by Dev 1's scripted checks when each migration was written (CHANGELOG), and need `test:db` checks in QA.
+
+### Plan for `0015_accommodations` (SPEC-7 criterion 7a, 4.10.0, written before the change)
+
+**Status.** Implemented in 4.10.0 on 2026-12-07 (owner decision of 29 Nov 2026: quiz extra time comes from two levels; in QA). Verified on PGlite as a fresh install (migrate + seed; `drizzle-kit generate` reports no pending change) and by 17 `test:db` checks: a non-student, 1.00, 3.50, a note without a multiplier and a blank reason are refused; setting writes one history row (who, after, note changed, reason) without the note's text; changing the student, deleting the row, and editing or deleting the history are refused; `eduwave_effective_time_limit` equals the app's `effectiveTimeLimit` on 81 cases (9 multipliers × 9 time limits) and returns the base without an accommodation; the auto-close query closes a 10-minute attempt of a student without extra time after 10 minutes but not the 1.25× student's after 11; removing keeps the row and writes the history. **Not yet verified as an upgrade of a seeded 0014 database, and not on PostgreSQL** (QA).
+
+**Design choices.**
+- **University-wide extra time is a property of the student, not of a course.** `student_accommodations` holds at most one row per student: a time multiplier (for example 1.25) that applies to every timed quiz of every course the student takes, an optional note for staff (for example "Separate room if possible"), the reason, who set it and when. Removing it sets the multiplier and the note to NULL with a reason; the row stays (like `quiz_overrides`), so the history stays complete. The app never deletes it and the database refuses a DELETE.
+- **How the two levels combine (one rule, in one SQL function and one TypeScript function):**
+  1. base = the student's course override of the time limit if there is one (their own row, else the most generous of their groups', as in 4.10), otherwise the quiz's time limit;
+  2. effective time limit = `ceil(base × multiplier)` whole minutes (no accommodation = × 1.00, so nothing changes);
+  3. an attempt ends at `min(started + effective time limit, the student's (overridden) deadline)`, plus the 10-second network grace for the last save, as before.
+  The multiplier extends the **time limit only**: it never moves the opening or the deadline, and never changes attempts. A student who starts late still stops at the deadline (staff can extend the deadline with a course override, which the multiplier then doesn't touch). Example: a 20-minute quiz, a course override of 30 minutes and 1.25× give 38 minutes (37.5 rounded up). The multiplier is read when the deadline of an attempt is computed, so a change also applies to an attempt in progress (as course overrides already do).
+- **Range.** 1.01–3.00 (two decimals): an accommodation only ever adds time; anything larger is a course decision (a course override of the time limit, up to 1440 minutes).
+- **Who sets it.** University administrators, through the capability `accommodation.manage` (src/lib/auth/capabilities.ts). Department roles (department administrator, HOD, dean) don't have it by default; granting it to one of them is one line in that file and then covers only students placed in a class section of a programme of their department. Course staff can't set it; they keep their course overrides.
+- **Who sees what.** The student sees only that extra time applies (and the resulting minutes), never the multiplier's reason, the note or the history. Course staff of a course the student is enrolled in see the multiplier on the quiz results and overrides pages; the note only on the overrides page (needs `course.manage`, so not teaching assistants). The reason and the history are seen only by people with `accommodation.manage`.
+- **History** (`accommodation_events`, append-only, written by a trigger): the multiplier before and after, whether the note changed (not the note itself, so a note removed for privacy isn't kept forever), the reason, who and when.
+
+**Change.** Additive: two new tables, three functions, triggers. No existing row changes. Without any accommodation row, `eduwave_time_multiplier()` returns 1.00 and every time limit, timer and auto-close is computed exactly as before.
+
+| Object | Change |
+|---|---|
+| `student_accommodations` (new) | `user_id` PK (FK users, RESTRICT), `time_multiplier numeric(3,2)` (NULL = removed; CHECK 1.01–3.00), `note text` (1–500 characters; NULL when the multiplier is NULL), `reason text` (1–1000), `set_by` (FK users, RESTRICT), `updated_at` |
+| `accommodation_events` (new) | `user_id`, `old_time_multiplier`, `new_time_multiplier`, `note_changed boolean`, `reason`, `changed_by`, `created_at`; index `(user_id, created_at)`; append-only |
+| `eduwave_time_multiplier(user)` (new) | the student's multiplier, or 1.00 |
+| `eduwave_effective_time_limit(base, user)` (new) | `ceil(base × multiplier)`; used by the app's auto-close query |
+
+**Rules enforced by the database:**
+- An accommodation names a student (role `student`), never changes its student, is in range, has a reason, and has no note without a multiplier (CHECKs, trigger `student_accommodations_rules`); it can't be deleted (trigger).
+- Every insert and change is written to `accommodation_events` (trigger, append-only like every other history table).
+
+**Not enforced by the database (server):** who may set an accommodation (`accommodation.manage`); the time limit of an open attempt and saving answers before it (as before, the server computes the end of an attempt, now including the multiplier, in `quizForUser` and in the auto-close query); hiding the note and the reason from students and teaching assistants.
+
+**Rollback.** Discards every accommodation and its history (take a backup first); every timer is again the course value.
+
+```sql
+DROP TRIGGER student_accommodations_rules ON student_accommodations;
+DROP TRIGGER student_accommodations_history ON student_accommodations;
+DROP TRIGGER student_accommodations_no_delete ON student_accommodations;
+DROP TRIGGER accommodation_events_append_only ON accommodation_events;
+DROP FUNCTION eduwave_effective_time_limit(integer, uuid), eduwave_time_multiplier(uuid), eduwave_accommodation_rules(), eduwave_accommodation_history();
+DROP TABLE accommodation_events, student_accommodations;
+-- then remove 0015 from drizzle.__drizzle_migrations and drizzle/meta/_journal.json
+```
 
 ### Plan for `0014_doubt_chat` (Phase 4c, written before the change)
 

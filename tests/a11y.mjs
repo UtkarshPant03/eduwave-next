@@ -68,6 +68,9 @@ for (const theme of ["light", "dark"]) {
   await admin.goto(`${BASE}/admin/courses`);
   const adminCourse = await hrefOf(admin, "/admin/courses/", "CS201");
   for (const p of ["/admin", "/admin/users", "/admin/courses", adminCourse, "/admin/structure", "/admin/audit", "/admin/account"]) await scan(admin, p, theme);
+  // 4.10 (7a): a student's admin page with university extra time and its history (seed: 24CS1012).
+  await admin.goto(`${BASE}/admin/users?q=24CS1012`);
+  await scan(admin, await hrefOf(admin, "/admin/users/", "Aditya Kapoor"), theme);
   await admin.context().close();
 
   const ins = await (await context(theme)).newPage();
@@ -102,6 +105,8 @@ for (const theme of ["light", "dark"]) {
   await ins.goto(BASE + course);
   const quiz3 = await hrefOf(ins, "/instructor/quizzes/", "Quiz 3");
   for (const p of [`${course}/bank`, `${course}/bank?type=multiple`, `${course}/bank/shared/${otherCourse.split("/").pop()}`, quiz3, `${quiz3}/edit`]) await scan(ins, p, theme);
+  // 4.10: overrides and extensions, with the university extra time card (7a).
+  await scan(ins, `${course}/overrides`, theme);
   await ins.context().close();
 
   const stu = await (await context(theme)).newPage();
@@ -132,6 +137,23 @@ for (const theme of ["light", "dark"]) {
   await stu2.goto(BASE + sCourse);
   await scan(stu2, await hrefOf(stu2, "/student/assignments/", /Lab 4:/), theme);
   await stu2.context().close();
+  // 4.10 (7a): quiz pages of a student with university extra time ("extra time applies").
+  const stu12 = await (await context(theme)).newPage();
+  await signIn(stu12, "24CS1012");
+  await stu12.goto(BASE + sCourse);
+  await scan(stu12, await hrefOf(stu12, "/student/quizzes/", "Quiz 1"), theme);
+  // ...and the first quiz they haven't started, which shows the "Extra time applies to you" rule.
+  await stu12.goto(BASE + sCourse);
+  await stu12.locator('a[href^="/student/quizzes/"]').first().waitFor();
+  const quizLinks = [...new Set(await stu12.locator('a[href^="/student/quizzes/"]').evaluateAll((as) => as.map((a) => a.getAttribute("href"))))];
+  for (const q of quizLinks) {
+    await stu12.goto(BASE + q);
+    if (await stu12.getByText("Extra time applies to you").first().waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+      await scan(stu12, q, theme);
+      break;
+    }
+  }
+  await stu12.context().close();
 }
 await browser.close();
 

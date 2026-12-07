@@ -28,6 +28,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   primaryKey,
@@ -1487,6 +1488,56 @@ export const overrideEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index().on(t.courseId, t.createdAt), check("override_events_target_check", sql`num_nonnulls(${t.quizId}, ${t.assignmentId}) = 1`)],
+);
+
+/**
+ * University-wide quiz extra time per student (SPEC-7 7a, 0015), set by people with the
+ * `accommodation.manage` capability (administrators by default). The multiplier applies to
+ * the time limit of every quiz the student takes, after any course override of the time
+ * limit: effective = ceil((override ?? quiz limit) × multiplier), never past the deadline
+ * (src/lib/overrides.ts, SQL eduwave_effective_time_limit). One row per student; removing
+ * sets the multiplier (and note) to NULL with a reason. Never deleted (trigger).
+ * The note is for staff only; students never receive it, the reason or the history.
+ */
+export const studentAccommodations = pgTable(
+  "student_accommodations",
+  {
+    userId: uuid()
+      .primaryKey()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    timeMultiplier: numeric({ precision: 3, scale: 2, mode: "number" }),
+    note: text(),
+    reason: text().notNull(),
+    setBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [
+    check("student_accommodations_multiplier_check", sql`${t.timeMultiplier} is null or ${t.timeMultiplier} between 1.01 and 3.00`),
+    check("student_accommodations_note_check", sql`${t.note} is null or (${t.timeMultiplier} is not null and length(btrim(${t.note})) between 1 and 500)`),
+    check("student_accommodations_reason_check", sql`length(btrim(${t.reason})) between 1 and 1000`),
+  ],
+);
+
+/** Every accommodation insert and change (trigger, 0015), kept forever. Append-only. The note itself isn't copied. */
+export const accommodationEvents = pgTable(
+  "accommodation_events",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    oldTimeMultiplier: numeric({ precision: 3, scale: 2, mode: "number" }),
+    newTimeMultiplier: numeric({ precision: 3, scale: 2, mode: "number" }),
+    noteChanged: boolean().notNull(),
+    reason: text().notNull(),
+    changedBy: uuid()
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.userId, t.createdAt)],
 );
 
 export const activityEventKindEnum = pgEnum("activity_event_kind", [

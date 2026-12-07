@@ -29,7 +29,7 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
     breadcrumbs: [{ label: "My courses", href: "/student/courses" }, { label: course.code, href: `/student/courses/${course.id}` }, { label: quiz.title }],
     eyebrow: "Quiz",
     title: quiz.title,
-    subtitle: `${questionCount} questions · ${quiz.timeLimitMinutes} min · ${quiz.opensAt && notOpenYet ? `opens ${formatDateTime(quiz.opensAt)} · ` : ""}due ${formatDateTime(quiz.deadline)}${quiz.overridden ? " (your own dates and limits)" : ""}`,
+    subtitle: `${questionCount} questions · ${quiz.timeLimitMinutes} min · ${quiz.opensAt && notOpenYet ? `opens ${formatDateTime(quiz.opensAt)} · ` : ""}due ${formatDateTime(quiz.deadline)}${quiz.overridden ? " (your own dates and limits)" : ""}${quiz.extraTime ? " · extra time applies" : ""}`,
   };
   // 5.2: a private doubt about this quiz (offered before and after an attempt, not during one).
   const ask = (
@@ -41,6 +41,8 @@ export default async function StudentQuizPage({ params, searchParams }: PageProp
   const rules = (
     <ul className="space-y-3 text-sm">
       <li className="flex gap-3"><Clock className="size-4 shrink-0 text-accent" /> You have {Math.min(quiz.timeLimitMinutes, minutesToDeadline)} minutes. The timer starts when you press Start and keeps running if you leave.</li>
+      {/* 7a: only the fact that extra time applies; never the multiplier's reason or the staff note. */}
+      {quiz.extraTime && <li className="flex gap-3"><Info className="size-4 shrink-0 text-accent" /> Extra time applies to you: it is already included in your time limit. The quiz still closes at its deadline.</li>}
       <li className="flex gap-3"><CheckCircle2 className="size-4 shrink-0 text-accent" /> Each answer is saved as you give it. When time runs out, saved answers are submitted.</li>
       <li className="flex gap-3">
         <Lock className="size-4 shrink-0 text-accent" />

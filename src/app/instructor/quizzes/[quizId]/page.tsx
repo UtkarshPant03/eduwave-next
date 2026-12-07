@@ -1,13 +1,15 @@
 import Link from "next/link";
-import { CheckCircle2, Clock, Download, Pencil, Shuffle, Target, Users } from "lucide-react";
+import { CheckCircle2, Clock, Download, Hourglass, Pencil, Shuffle, Target, Users } from "lucide-react";
 import { ScoreDistribution } from "@/components/client/charts";
 import { QuizReviewCard } from "@/components/course/quiz-review-card";
 import { courseStaffRole } from "@/lib/access";
 import { staffCan } from "@/lib/auth/capabilities";
 import { Badge, buttonClass, Card, Empty, PageHeader, StatTile, Table } from "@/components/ui";
 import { requireInstructor } from "@/lib/auth/dal";
+import { courseAccommodations } from "@/lib/data/accommodations";
 import { getQuizAnalytics } from "@/lib/data/assessments";
 import { formatDateTime, formatPercent } from "@/lib/format";
+import { formatMultiplier } from "@/lib/overrides";
 import { GRADING_METHOD_LABEL, QUESTION_TYPE_LABEL } from "@/lib/questions";
 import { routeIds } from "@/lib/route-ids";
 
@@ -29,6 +31,10 @@ export default async function QuizAnalyticsPage({ params }: PageProps<"/instruct
   const hardest = [...questionStats].filter((q) => q.answered > 0).sort((a, b) => a.correct / a.answered - b.correct / b.answered)[0];
   const multi = quiz.maxAttempts > 1;
   const canManage = user.role === "admin" || staffCan(await courseStaffRole(user.id, course.id), "course.manage");
+  // 7a: university extra time of this course's students (multiplier only; the staff note is
+  // on the overrides page for course.manage, the reason only for accommodation.manage).
+  const extra = await courseAccommodations(course.id, { withNote: false });
+  const extraBy = new Map(extra.map((a) => [a.userId, a.timeMultiplier]));
 
   return (
     <>
@@ -68,6 +74,17 @@ export default async function QuizAnalyticsPage({ params }: PageProps<"/instruct
         </p>
       )}
 
+      {extra.length > 0 && (
+        <p className="mb-6 flex items-start gap-2 rounded-xl bg-surface-2 p-3 text-sm text-muted">
+          <Hourglass className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            University extra time (set by administrators) lengthens the time limit of {extra.length === 1 ? "1 student" : `${extra.length} students`} in this course:{" "}
+            {extra.map((a) => `${a.name}${a.universityId ? ` (${a.universityId})` : ""} ${formatMultiplier(a.timeMultiplier)}`).join(", ")}.
+            The multiplier applies to the quiz&apos;s time limit, or to a course override of it (rounded up to whole minutes); the deadline never moves.
+          </span>
+        </p>
+      )}
+
       <QuizReviewCard quiz={quiz} courseId={course.id} canManage={canManage} />
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -81,7 +98,10 @@ export default async function QuizAnalyticsPage({ params }: PageProps<"/instruct
             <Table head={multi ? ["Student", "Score", "Attempts", "Time"] : ["Student", "Score", "Time"]}>
               {results.map((r) => (
                 <tr key={r.studentId ?? r.name}>
-                  <td className="px-2 py-2"><span className="font-mono text-xs text-muted">{r.studentId}</span> {r.name}</td>
+                  <td className="px-2 py-2">
+                    <span className="font-mono text-xs text-muted">{r.studentId}</span> {r.name}
+                    {extraBy.has(r.attempts[0].studentUserId) && <> <Badge tone="accent">Extra time {formatMultiplier(extraBy.get(r.attempts[0].studentUserId)!)}</Badge></>}
+                  </td>
                   <td className="px-2 py-2 tabular-nums">
                     {r.score != null ? `${r.score} / ${r.total}` : <Badge tone="accent">In progress</Badge>}
                     {r.score != null && r.inProgress && <> <Badge tone="accent">Retaking</Badge></>}

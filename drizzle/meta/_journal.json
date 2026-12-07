@@ -106,6 +106,13 @@
       "when": 1796044652350,
       "tag": "0014_doubt_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796317273016,
+      "tag": "0015_accommodations",
+      "breakpoints": true
     }
   ]
 }
