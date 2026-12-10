@@ -201,7 +201,8 @@ try {
   );
   const overrideMarks = meera.locator("tbody span").filter({ visible: true }).filter({ hasText: /^override$/ });
   check("seed: exactly one overridden value is marked in the gradebook (Diya, Quiz 1)", (await overrideMarks.count()) === 1 && /24CS1003/.test(await overrideMarks.first().locator("xpath=ancestor::tr").innerText()));
-  check("seed: the override marker names the calculated value", /^Calculated value: /.test((await overrideMarks.first().getAttribute("title")) ?? ""));
+  const diyaMarkTitle = (await overrideMarks.first().getAttribute("title")) ?? "";
+  check("seed: the override marker names the calculated value", /^Calculated value: /.test(diyaMarkTitle));
 
   // The weighted total, recomputed from what the table shows: Σ(weight × category %) re-normalised.
   const itemCols = head.map((h, i) => ({ h, i })).filter(({ h }) => /\/\d+/.test(h));
@@ -589,6 +590,17 @@ try {
   // so staff don't need the gradebook hover title to see what the student had.
   const aishaActive = await meera.locator("table").filter({ visible: true }).filter({ hasText: "Reason for removing" }).first().locator("tr").filter({ hasText: "24CS1009" }).filter({ hasText: "SQL worksheet 3" }).first().innerText().catch(() => "");
   check("active overrides: the calculated value is shown beside the override (out of 30)", /Calculated: (\d+(\.\d+)?|–) \/ 30/.test(aishaActive), aishaActive.replace(/\s+/g, " ").slice(0, 200));
+  // Round 3: Aisha has no graded work there ('–'), so also check a real number. The seeded Diya
+  // override on CS201 Quiz 1 must show the same calculated value as the gradebook marker's title.
+  await meera.goto(`${BASE}/instructor/courses/${cs201}/gradebook/overrides`);
+  await meera.waitForLoadState("networkidle");
+  const diyaActive = (await meera.locator("table").filter({ visible: true }).filter({ hasText: "Reason for removing" }).first().locator("tr").filter({ hasText: "24CS1003" }).filter({ hasText: "Quiz 1" }).first().innerText().catch(() => "")).replace(/\s+/g, " ");
+  const diyaCalc = diyaMarkTitle.match(/Calculated value: (\d+(\.\d+)?)/)?.[1];
+  check(
+    "active overrides: a real calculated value matches the gradebook marker (Diya, Quiz 1, out of 5)",
+    diyaCalc != null && diyaActive.includes(`Calculated: ${diyaCalc} / 5`),
+    `marker '${diyaMarkTitle}'; row ${diyaActive.slice(0, 200)}`,
+  );
   // TA: item override allowed (grade.edit); no course-total card; no setup link.
   await ta.goto(`${BASE}/instructor/courses/${cs201}/gradebook/overrides`);
   const taText = await textOf(ta);
@@ -878,6 +890,31 @@ try {
   const delMsg = del.text.match(/"error":"([^"]*)"/)?.[1] ?? "";
   check("deleting a quiz with no attempts but a gradebook override is refused, and the message names the override", stillThere && /override/i.test(delMsg), `${del.status} ${delMsg}; still listed: ${stillThere}`);
   } else check("a quiz's maximum can't be lowered below an override already given", false, "not testable: the quiz override could not be saved");
+
+  // Round 3 (T1-gradebook-7, assignment path): an assignment nobody submitted, whose only
+  // override was set and then removed, is refused with the override reason, not "students have work".
+  await meera.goto(`${BASE}/instructor/courses/${cs204}`);
+  await meera.waitForLoadState("networkidle");
+  const craftedId = (await hrefOf(meera, "/instructor/assignments/", `Crafted ok ${run}`))?.split("/").pop();
+  await meera.goto(`${BASE}/instructor/courses/${cs204}/gradebook/overrides`);
+  await meera.waitForLoadState("networkidle");
+  const aishaUid = await meera.locator("select[name=studentId] option").filter({ hasText: "24CS1009" }).first().getAttribute("value");
+  const setA = await callFormAction(meera, "setItemOverride", [["courseId", cs204], ["studentId", aishaUid], ["item", `assignment:${craftedId}`], ["points", "5"], ["reason", `Delete probe ${run}`]]);
+  await meera.goto(`${BASE}/instructor/courses/${cs204}/gradebook/overrides`);
+  await meera.waitForLoadState("networkidle");
+  const rowA = meera.locator("table").filter({ visible: true }).filter({ hasText: "Reason for removing" }).first().locator("tr").filter({ hasText: `Crafted ok ${run}` }).first();
+  const ovA = await rowA.locator('input[name="overrideId"]').getAttribute("value").catch(() => null);
+  const rmA = ovA ? await callFormAction(meera, "removeOverride", [["overrideId", ovA], ["reason", `Delete probe removed ${run}`]]) : { text: "no override row" };
+  const delA = await callAction(meera, "deleteActivity", [cs204, "assignment", craftedId]);
+  await meera.goto(`${BASE}/instructor/courses/${cs204}`);
+  await meera.waitForLoadState("networkidle");
+  const aStill = (await meera.locator(`a[href^="/instructor/assignments/${craftedId}"]`).count()) > 0;
+  const delAMsg = delA.text.match(/"error":"([^"]*)"/)?.[1] ?? "";
+  check(
+    "deleting an unsubmitted assignment whose override was removed is refused, naming the override (not student work)",
+    /Override saved/.test(setA.text) && /"success":"Override removed/.test(rmA.text) && aStill && /override/i.test(delAMsg) && !/Students have work/i.test(delAMsg),
+    `${delA.status} ${delAMsg}; still listed: ${aStill}; remove: ${rmA.text.match(/"(success|error)":"([^"]*)"/)?.[2] ?? rmA.text.slice(0, 120)}`,
+  );
 
 } catch (err) {
   check("unexpected error", false, String(err.message).split("\n")[0]);
