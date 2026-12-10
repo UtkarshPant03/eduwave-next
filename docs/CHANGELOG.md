@@ -319,6 +319,9 @@ Nothing changes for existing courses until their staff change something: every a
 
 Grading policy (decision D4) is still open, so nothing here assumes Graphic Era's scheme: every course keeps exactly the old gradebook until its staff change it.
 
+**Dependency security (2026-12-10)**
+- `cross-spawn` 7.0.6 → 7.1.2 (lockfile only; it comes in through `@excalidraw/excalidraw` → `cross-env`). Fixes the Windows command and argument injection advisories GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f, which made the CI production audit fail. Same maintainer, repository and dependencies as 7.0.6. The production audit (`npm audit --omit=dev`) now reports 0 vulnerabilities. The dev-only `drizzle-kit`/`esbuild` (moderate) and `minimatch` (low) advisories remain; they are not installed in production.
+
 **Database (migration `0007_gradebook`, additive)**
 - `courses.grade_total_method` (`points` default = the old calculation, or `weighted`). New tables `grade_categories` (name, weight 0–100), `grade_bands` (the course's scale: letter, label, minimum %, grade points), `grade_overrides` and `grade_override_events`. `assignments` and `quizzes` get `grade_category_id` (composite FK keeps it in the same course) and `grades_released` (default true).
 - **Back-fill:** every existing course gets today's 10-point scale as data; new courses get it from a trigger. Existing courses stay in points mode with every item released, so every number, letter and GPA is unchanged.
