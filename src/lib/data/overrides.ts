@@ -13,7 +13,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, schema } from "@/db";
+import { db, schema, type Db } from "@/db";
 import {
   effectiveAssignment,
   effectiveQuiz,
@@ -82,33 +82,40 @@ export async function assignmentForUser<A extends { id: string; dueAt: Date; lat
 /**
  * Overrides for many students at once (gradebook, reports), keyed `${itemId}:${userId}`.
  * Only items of `courseId` that have override rows are evaluated.
+ * `exec`: run on a transaction instead of the pool (the gradebook override actions compute
+ * the calculated value inside their transaction); the queries then run one after the other,
+ * because a transaction is ONE connection.
  */
-export async function courseTimingOverrides(courseId: string, userIds: readonly string[]) {
+export async function courseTimingOverrides(courseId: string, userIds: readonly string[], exec: Db = db) {
   const quiz = new Map<string, QuizOverride>();
   const asg = new Map<string, AssignmentExtension>();
   if (userIds.length === 0) return { quiz, asg };
-  const [anyQuiz, anyAsg] = await Promise.all([
-    db.select({ id: quizOverrides.id }).from(quizOverrides).where(eq(quizOverrides.courseId, courseId)).limit(1),
-    db.select({ id: assignmentExtensions.id }).from(assignmentExtensions).where(eq(assignmentExtensions.courseId, courseId)).limit(1),
-  ]);
-  const [qRows, aRows] = await Promise.all([
-    anyQuiz.length
-      ? rowsOf<QuizRow>(sql`
+  const both = async <A, B>(a: () => Promise<A>, b: () => Promise<B>): Promise<[A, B]> =>
+    exec === db ? Promise.all([a(), b()]) : [await a(), await b()];
+  const [anyQuiz, anyAsg] = await both(
+    () => exec.select({ id: quizOverrides.id }).from(quizOverrides).where(eq(quizOverrides.courseId, courseId)).limit(1),
+    () => exec.select({ id: assignmentExtensions.id }).from(assignmentExtensions).where(eq(assignmentExtensions.courseId, courseId)).limit(1),
+  );
+  const [qRows, aRows] = await both(
+    async () =>
+      anyQuiz.length
+        ? rowsOf<QuizRow>(sql`
           select x.quiz_id as item_id, u.uid as user_id, o.opens_at, o.deadline, o.time_limit_minutes, o.max_attempts
           from (select distinct quiz_id from quiz_overrides where course_id = ${courseId}::uuid) x
           cross join (select unnest(array[${uuidList(userIds)}]) as uid) u
           cross join lateral eduwave_quiz_override(x.quiz_id, u.uid) o
-          where num_nonnulls(o.opens_at, o.deadline, o.time_limit_minutes, o.max_attempts) > 0`)
-      : [],
-    anyAsg.length
-      ? rowsOf<ExtRow>(sql`
+          where num_nonnulls(o.opens_at, o.deadline, o.time_limit_minutes, o.max_attempts) > 0`, exec)
+        : [],
+    async () =>
+      anyAsg.length
+        ? rowsOf<ExtRow>(sql`
           select x.assignment_id as item_id, u.uid as user_id, o.due_at, o.late_days
           from (select distinct assignment_id from assignment_extensions where course_id = ${courseId}::uuid) x
           cross join (select unnest(array[${uuidList(userIds)}]) as uid) u
           cross join lateral eduwave_assignment_extension(x.assignment_id, u.uid) o
-          where num_nonnulls(o.due_at, o.late_days) > 0`)
-      : [],
-  ]);
+          where num_nonnulls(o.due_at, o.late_days) > 0`, exec)
+        : [],
+  );
   for (const r of qRows) quiz.set(`${r.item_id}:${r.user_id}`, toQuizOverride(r));
   for (const r of aRows) asg.set(`${r.item_id}:${r.user_id}`, toExtension(r));
   return { quiz, asg };

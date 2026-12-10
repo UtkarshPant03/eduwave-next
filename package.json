@@ -25,10 +25,12 @@
     "test:security": "node tests/security.mjs",
     "test:institution": "node tests/institution.mjs",
     "test:attendance": "node tests/attendance.mjs",
+    "test:gradebook": "node tests/gradebook.mjs",
     "test:qbank": "node tests/qbank.mjs",
     "test:qbank-attacks": "node tests/qbank-attacks.mjs",
     "test:assign": "node tests/assign.mjs",
     "test:assign-attacks": "node tests/assign-attacks.mjs",
+    "test:gradebook-attacks": "node tests/gradebook-attacks.mjs",
     "test:a11y": "node tests/a11y.mjs",
     "test:whiteboard": "node tests/whiteboard.mjs",
     "create-admin": "tsx scripts/create-admin.ts"

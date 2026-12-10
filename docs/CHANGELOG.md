@@ -339,6 +339,27 @@ Grading policy (decision D4) is still open, so nothing here assumes Graphic Era'
 **Seed**
 - CS201 uses weighted categories **"Labs (sample)" 60% and "Quizzes (sample)" 40%** (sample data, not a policy); Lab 4's grades are not released; Diya Negi's (24CS1003) Quiz 1 is overridden to 5/5 with a sample reason.
 
+**QA round 1 fixes (2026-12-07)**
+- **Quiz overrides no longer lock up the server.** On PGlite (the local and CI default) saving an override on a quiz deadlocked the single database connection, so every later request hung until a restart. The quiz's possible points are now read inside the override's transaction.
+- The database refuses a quiz override above the quiz's possible points, and a quiz's questions or random slots can't be changed to be worth less than an override already given (`updateQuiz` explains why; deferred triggers in `0007` check it at commit). A database that applied an earlier draft of 0007 must be recreated.
+- A blank "Points that count" is refused instead of saving an override of 0.
+- No "feedback file added" notification is sent while the assignment's grades are unreleased (it revealed that the item was marked).
+- A user's own "Recent activity" shows only sign-in and account events; staff actions about a student (such as `grade_overridden`, with the staff request's IP) stay in the administrators' audit log.
+- Confirmations after saving item categories and release and after removing an override are shown again (the toast is now raised when the action returns, so it survives the page re-rendering the form).
+- The gradebook table is a named, keyboard-focusable scroll region (axe `scrollable-region-focusable`).
+- The override history explains that "–" means no override was in force (the calculated grade counted).
+- Tests: suites that create items in CS201 by crafted calls send the category the builder pre-selects (CS201 is weighted from 4.6), so the existing suites pass on the seeded data again (criterion 8).
+
+**QA round 2 fixes (2026-12-07)**
+- A crafted override item id that is not a real UUID (for example `quiz:` and 36 `f`s) is refused with "Choose an assignment or quiz." instead of raising a database error.
+- Deleting a quiz or assignment that has a gradebook override, active or removed, is still refused (the override and its history are kept as grade records), but the message now says so instead of "Students have work in this activity".
+- The active overrides list shows the calculated value each override replaces.
+- Still open (needs a schema change, deferred): the history does not store the calculated grade at the time of the first override; its "old" value is the previous override. (Done in QA round 3, below.)
+
+**QA round 3 fixes (2026-12-10)**
+- **Migration `0016_override_calculated` (additive).** `grade_override_events` gets two nullable columns, `calculated_points` (item rows) and `calculated_percent` (course-total rows): the value the gradebook used without any override at the moment of the change. `setItemOverride`, `setCourseOverride` and `removeOverride` compute it inside their transaction with the gradebook's own code and pass it to the history trigger through a transaction-local setting (`eduwave.override_calculated`); the trigger is replaced (`CREATE OR REPLACE`) to store it. The columns are append-only like the rest of the history. Existing history rows keep NULL (not guessed). The History table now reads "calculated 18 → 27" for a first override, and a change or removal shows "Calculated then: 18" under it; "–" stays when nothing counted yet. Numbered after Dev 1's unreleased `0008`–`0015`; see the plan in `DATABASE.md` for why its journal time sits just after `0007`. (T1-gradebook-6)
+- `deleteActivity` refuses a crafted activity kind (`toString`, `__proto__`, `constructor`: inherited object members passed the old lookup) with "Unknown activity type." and a malformed id with "This activity no longer exists.", instead of an unhandled server error. A malformed course id in any course-management action is now "not found" (as for a course the user doesn't teach) instead of a server error. Nothing was ever deleted by these calls. (T2-gradebook-18)
+
 **Limitations**
 - Not yet verified as an upgrade of a seeded 0006 database, nor on PostgreSQL (QA).
 - The "before/after" proof is a unit-level equivalence test of the calculation (old code copied as reference, 2,000 random gradebooks); comparing real seeded gradebooks before and after the migration is left to QA.
@@ -350,6 +371,10 @@ Grading policy (decision D4) is still open, so nothing here assumes Graphic Era'
 - New `tests/unit/gradebook.test.ts` (15 checks: default path equals the pre-4.6 calculation, weighted totals and re-normalisation, scales as data and their validation, course overrides). `test:unit` goes to 68. No new browser suite (QA to follow).
 
 ## 4.5.0: Phase 3, assignments: several files, versions, feedback files, bulk download (2026-11-28, built, in QA)
+
+**QA round 3 fixes (2026-12-10, no database change)**
+- A named empty (0-byte) file is refused with "The file is empty." and nothing is saved, instead of being skipped in silence. Before, choosing an empty file as the replacement on a one-file assignment saved a new version **without** the attached file, a submission of text plus an empty file was saved without it, and feedback uploads attached only the other files. Only the blank entry of an unused file input still means "no file" (no bytes and no real name; the Server Action parser delivers it as an empty file named "undefined"; a unit check covers it). The submission form and the feedback file picker also refuse a 0-byte pick at once, so the attached file stays ticked "Keep". A named empty course material gets the same message. (T2-assign-14)
+- Stored and ZIP file names no longer keep invisible characters that Unicode classes as letters or marks (Hangul fillers U+3164/U+115F/U+1160/U+FFA0, variation selectors, the combining grapheme joiner U+034F, Mongolian free variation selectors: every `Default_Ignorable_Code_Point`). They are replaced with "_" like zero-width and bidi characters, so two files can't look identical (`report.pdf` / `report<U+FE0F>.pdf` → `report_.pdf`) and no name looks blank. Existing stored names are unchanged. (T1-assign-18, T2-assign-15)
 
 **QA round 2 fixes (2026-11-30, no database change)**
 - "Download all" no longer answers 500 for an assignment titled in styled letters (outside the Basic Multilingual Plane, as pasted from "bold text" tools): every name cut now ends on a character boundary, never inside a surrogate pair, and the `Content-Disposition` header is built by one helper that cannot throw. The download audit row is written only once the response is built. (T1-assign-14)

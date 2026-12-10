@@ -91,26 +91,50 @@ export async function checkUpload(file: File): Promise<CheckedFile | { error: st
 export const MAX_STORED_NAME = 120;
 
 /**
- * The name a file is stored and shown under. Letters, combining marks and digits of every
- * script stay (a Hindi or Tamil name remains readable, and two such files stay
- * distinguishable); separators, control and format characters (bidi overrides), markup and
- * other punctuation become "_". Downloads send it percent-encoded (filename*=UTF-8''), so it
+ * Characters a stored or archived file name may NOT keep: anything outside letters, combining
+ * marks, digits and a few separators, plus every invisible (Default_Ignorable_Code_Point)
+ * character even when Unicode classes it as a letter or mark (Hangul fillers U+3164/U+115F/
+ * U+1160/U+FFA0, variation selectors, the combining grapheme joiner U+034F, Mongolian free
+ * variation selectors). Kept, those would let "report<U+FE0F>.pdf" look exactly like
+ * "report.pdf", or "<U+3164>.pdf" look nameless (T1-assign-18, T2-assign-15).
+ */
+export const UNSAFE_NAME_CHARS = /(?:[^\p{L}\p{M}\p{N}_.\- ]|\p{Default_Ignorable_Code_Point})+/gu;
+
+/**
+ * The name a file is stored and shown under. Visible letters, combining marks and digits of
+ * every script stay (a Hindi or Tamil name remains readable, and two such files stay
+ * distinguishable); separators, control, format and other invisible characters (bidi
+ * overrides, zero-width and filler characters, variation selectors), markup and other
+ * punctuation become "_". Downloads send it percent-encoded (filename*=UTF-8''), so it
  * never reaches a header raw. A long name is cut in the stem, so the extension that the type
  * check used is kept, and never inside a character.
  */
 export function storedName(original: string, ext: string) {
-  const cleaned = original.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}_.\- ]+/gu, "_");
+  const cleaned = original.normalize("NFC").replace(UNSAFE_NAME_CHARS, "_");
   const fitted = fitName(cleaned, MAX_STORED_NAME);
   const stem = fitted.toLowerCase().endsWith(`.${ext}`) ? fitted.slice(0, -(ext.length + 1)) : fitted;
   return stem.replace(EDGE_DOTS, "") ? fitted : `file.${ext}`;
 }
 
 /**
+ * The blank entry a file input sends when nothing was chosen: no bytes and no real name. The
+ * browser sends it with `filename=""`; the multipart parser behind Server Actions (busboy)
+ * drops an empty filename, so it arrives as a File literally named "undefined" (other parsers
+ * use "" or "blob"). Only that is "no file". A file the user named and chose is checked even
+ * when it is empty, so a 0-byte pick is refused with "The file is empty." instead of being
+ * skipped in silence (which saved a version without the attached file: T2-assign-14). A real
+ * file can't be confused with it: every allowed type needs an extension.
+ */
+const BLANK_ENTRY_NAMES = new Set(["", "undefined", "blob"]);
+export const isBlankFileEntry = (f: File) => f.size === 0 && BLANK_ENTRY_NAMES.has(f.name);
+
+/**
  * Several files from one request: each passes checkUpload, at most `max` of them, and
- * together they stay within MAX_REQUEST_UPLOAD_BYTES. Empty file inputs are ignored.
+ * together they stay within MAX_REQUEST_UPLOAD_BYTES. Blank (unused) file inputs are ignored;
+ * a named empty file is refused.
  */
 export async function checkUploads(entries: FormDataEntryValue[], max: number): Promise<CheckedFile[] | { error: string }> {
-  const list = entries.filter((f): f is File => f instanceof File && f.size > 0);
+  const list = entries.filter((f): f is File => f instanceof File && !isBlankFileEntry(f));
   if (list.length > max) return { error: `You can attach at most ${max} file${max === 1 ? "" : "s"}.` };
   const total = list.reduce((s, f) => s + f.size, 0);
   if (list.length > 1 && total > MAX_REQUEST_UPLOAD_BYTES) return { error: "Files sent together must be 8 MB or smaller in total." };

@@ -3,7 +3,7 @@
  */
 import "server-only";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { db, schema } from "@/db";
+import { db, schema, type Db } from "@/db";
 import { describeRestriction, isDefaultRule, ruleLabel } from "@/lib/completion";
 import { formatDateTime } from "@/lib/format";
 import { finalizeExpiredAttempts } from "@/lib/quiz-engine";
@@ -113,8 +113,8 @@ export function courseCatalog(userId: string) {
 }
 
 /** Enrolled users of a course; pass `onlyUserId` to fetch one (filtered in SQL). */
-export function courseParticipants(courseId: string, onlyUserId?: string) {
-  return db
+export function courseParticipants(courseId: string, onlyUserId?: string, exec: Db = db) {
+  return exec
     .select({
       id: users.id,
       name: users.name,

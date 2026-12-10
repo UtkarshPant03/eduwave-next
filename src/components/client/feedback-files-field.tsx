@@ -33,8 +33,10 @@ export function FeedbackFilesField({ accept, maxBytes, remaining, maxFiles }: { 
           onChange={(e) => {
             const list = [...(e.target.files ?? [])];
             const total = list.reduce((s, f) => s + f.size, 0);
-            const issue =
-              list.length > remaining
+            const empty = list.find((f) => f.size === 0);
+            const issue = empty
+              ? `"${empty.name}" is empty. Choose a file with content.`
+              : list.length > remaining
                 ? `You can add ${remaining} more file${remaining === 1 ? "" : "s"} (the limit is ${maxFiles} per submission).`
                 : total > maxBytes
                   ? `Files sent together must be ${limit} or smaller in total (these are ${formatBytes(total)}).`

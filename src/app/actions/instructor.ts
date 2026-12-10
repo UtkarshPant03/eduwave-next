@@ -1,7 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -17,9 +17,10 @@ import { firstIssue, type FormState } from "@/lib/form";
 import { formatDateTime } from "@/lib/format";
 import { audit } from "@/lib/audit";
 import { notifyCourse, notifyUser, notifyUsers } from "@/lib/notify";
-import { checkUpload, checkUploads, MAX_FEEDBACK_FILES, MAX_FILES_LIMIT } from "@/lib/uploads";
+import { checkUpload, checkUploads, isBlankFileEntry, MAX_FEEDBACK_FILES, MAX_FILES_LIMIT } from "@/lib/uploads";
 import { isForeignKeyViolation } from "@/lib/db-errors";
 import { checkQuestion, GRADING_METHODS, MAX_ATTEMPTS, questionFields, toQuestionColumns } from "@/lib/questions";
+import { quizPossible } from "@/lib/quiz-engine";
 
 const uuid = z.uuid();
 const isoDate = (msg: string) => z.iso.datetime({ message: msg }).transform((s) => new Date(s));
@@ -40,7 +41,10 @@ async function lockCourse(tx: Pick<typeof db, "select">, courseId: string) {
 /** Authorise: signed-in course staff with the capability (default: manage the course). */
 async function ownCourse(courseId: unknown, capability: CourseCapability = "course.manage") {
   const user = await requireInstructor();
-  const course = await courseForInstructor(user, uuid.parse(courseId), capability);
+  // A malformed course id is "not found", like a course the user doesn't teach (never a crash).
+  const id = uuid.safeParse(courseId);
+  if (!id.success) notFound();
+  const course = await courseForInstructor(user, id.data, capability);
   return { user, course };
 }
 
@@ -256,7 +260,8 @@ export async function addResource(_: FormState, formData: FormData): Promise<For
     resourceId = r.id;
   } else {
     const file = formData.get("file");
-    if (!(file instanceof File) || file.size === 0) return { error: "Choose a file to upload." };
+    // Only the blank entry of an unused input means "no file"; a named empty file gets checkUpload's "The file is empty.".
+    if (!(file instanceof File) || isBlankFileEntry(file)) return { error: "Choose a file to upload." };
     const checked = await checkUpload(file);
     if ("error" in checked) return { error: checked.error };
     resourceId = await db.transaction(async (tx) => {
@@ -291,9 +296,14 @@ const DELETABLE = {
  */
 export async function deleteActivity(courseId: string, kind: keyof typeof DELETABLE, id: string): Promise<{ error?: string }> {
   const { user, course } = await ownCourse(courseId);
+  // A crafted call can send any kind and id. Only the table's OWN keys count: a plain lookup
+  // would also find inherited members ("toString", "__proto__", "constructor"), which are
+  // truthy and crashed the query (T2-gradebook-18). A malformed id is refused, not thrown.
+  if (typeof kind !== "string" || !Object.hasOwn(DELETABLE, kind)) return { error: "Unknown activity type." };
   const table = DELETABLE[kind];
-  if (!table) return { error: "Unknown activity type." };
-  const activityId = uuid.parse(id);
+  const parsedId = uuid.safeParse(id);
+  if (!parsedId.success) return { error: "This activity no longer exists." };
+  const activityId = parsedId.data;
 
   try {
     const error = await db.transaction(async (tx) => {
@@ -325,6 +335,19 @@ export async function deleteActivity(courseId: string, kind: keyof typeof DELETA
       if (dependents > 0)
         return `Other activities or sections are restricted until this one is completed or graded (${dependents} condition${dependents === 1 ? "" : "s"}). Remove those conditions on the "Completion and access" page first.`;
 
+      // 4. Gradebook overrides (4.6) are grade records with an append-only history, and the
+      //    database refuses (ON DELETE RESTRICT) to delete an item that has one, even after
+      //    the override was removed (the row stays so its history stays complete). Name that
+      //    reason instead of letting the foreign key surface as "students have work".
+      //    setItemOverride locks the item row FOR SHARE, so none can appear after this count.
+      if (kind === "assignment" || kind === "quiz") {
+        const o = schema.gradeOverrides;
+        const overrides = await tx.$count(o, kind === "assignment" ? eq(o.assignmentId, activityId) : eq(o.quizId, activityId));
+        if (overrides > 0) {
+          return `A gradebook override was recorded for this ${kind} (${overrides} student${overrides === 1 ? "" : "s"}). Overrides and their history are kept as grade records, even after an override is removed, so it can't be deleted. You can still edit it.`;
+        }
+      }
+
       const [row] = await tx.delete(table).where(eq(table.id, activityId)).returning();
       // Completion ticks have no foreign key (they can point at resources or live classes).
       await tx.delete(schema.completions).where(eq(schema.completions.itemId, activityId));
@@ -333,8 +356,9 @@ export async function deleteActivity(courseId: string, kind: keyof typeof DELETA
     });
     if (error) return { error };
   } catch (err) {
-    // Backstop: the database itself refuses (ON DELETE RESTRICT) to delete graded work.
-    if (isForeignKeyViolation(err)) return { error: "Students have work in this activity, so it can't be deleted." };
+    // Backstop: the database itself refuses (ON DELETE RESTRICT) to delete graded work or
+    // grade records. The checks above name the usual reasons; this message must not guess one.
+    if (isForeignKeyViolation(err)) return { error: "Grade records (student work or gradebook overrides) refer to this activity, so it can't be deleted." };
     throw err;
   }
   await audit(user.id, "activity_deleted", `${course.code} ${course.term}: ${kind} ${activityId}`);
@@ -588,9 +612,17 @@ export async function addFeedbackFiles(_: FormState, formData: FormData): Promis
   });
   if (error) return { error };
 
-  // Before grading (or release: 4.6 item release, 4.9 workflow) the student can't see feedback
-  // yet; they hear about it with the grade.
-  if (row.s.grade != null && row.a.gradesReleased && (!row.a.markingWorkflow || row.s.markingState === "released")) {
+  // Before grading the student can't see feedback yet; they hear about it with the grade.
+  // Nor while the assignment's grades are unreleased (spec 3.5): even the title of this
+  // notification would tell them the item is marked. They hear about it on release. Nor,
+  // under the 4.9 marking workflow, before their submission is released. Both are re-read
+  // now, not taken from the row read before the upload.
+  const [current] = await db
+    .select({ released: schema.assignments.gradesReleased, workflow: schema.assignments.markingWorkflow, state: schema.submissions.markingState, grade: schema.submissions.grade })
+    .from(schema.assignments)
+    .innerJoin(schema.submissions, eq(schema.submissions.id, row.s.id))
+    .where(eq(schema.assignments.id, row.a.id));
+  if (current?.grade != null && current.released && (!current.workflow || current.state === "released")) {
     await notifyUser(row.s.studentId, {
       title: `${course.code}: feedback file added`,
       body: row.a.title,
@@ -876,6 +908,16 @@ export async function updateQuiz(draft: z.input<typeof quizUpdate>): Promise<For
         await tx.delete(schema.quizSlots).where(eq(schema.quizSlots.quizId, existing.id));
         const error = await writeQuizContent(tx, course.id, existing.id, q.questions ?? [], q.slots ?? []);
         if (error) throw new QuizContentError(error);
+        // As for assignments: the new maximum can't be below a gradebook override already given
+        // (the database refuses it too, at commit). setItemOverride locks this quiz FOR SHARE,
+        // so no override can appear between this check and the commit. Through `tx`, not `db`.
+        const possible = (await quizPossible([existing.id], tx)).get(existing.id) ?? 0;
+        const [{ topOverride }] = await tx
+          .select({ topOverride: sql<number | null>`max(${schema.gradeOverrides.points})`.mapWith((v) => (v == null ? null : Number(v))) })
+          .from(schema.gradeOverrides)
+          .where(eq(schema.gradeOverrides.quizId, existing.id));
+        if (topOverride != null && possible < topOverride)
+          throw new QuizContentError(`A gradebook override gives a student ${topOverride} points, so the quiz can't be worth less than that (these questions are worth ${possible}).`);
       }
       return null;
     });

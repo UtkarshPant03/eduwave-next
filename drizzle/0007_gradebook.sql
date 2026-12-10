@@ -112,8 +112,14 @@ BEGIN
   RETURN NEW;
 END $$;--> statement-breakpoint
 CREATE TRIGGER courses_default_grade_scale AFTER INSERT ON courses FOR EACH ROW EXECUTE FUNCTION eduwave_default_grade_scale();--> statement-breakpoint
+-- A quiz's possible points, as src/lib/quiz-engine.ts quizPossible computes them: fixed
+-- questions' points + each random slot's picks × points (pool questions are not counted).
+CREATE FUNCTION eduwave_quiz_possible(quiz uuid) RETURNS double precision LANGUAGE sql STABLE AS $$
+  SELECT COALESCE((SELECT sum(points) FROM questions WHERE quiz_id = quiz AND slot_id IS NULL), 0)::double precision
+       + COALESCE((SELECT sum(pick_count * points) FROM quiz_slots WHERE quiz_id = quiz), 0)::double precision
+$$;--> statement-breakpoint
 -- Overrides: the target never changes after creation, the student is enrolled, and an
--- assignment override stays within the assignment's maximum points.
+-- item override stays within the assignment's maximum or the quiz's possible points.
 CREATE FUNCTION eduwave_grade_override_rules() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'UPDATE' AND (NEW.course_id, NEW.student_id, NEW.assignment_id, NEW.quiz_id)
@@ -125,6 +131,9 @@ BEGIN
   END IF;
   IF NEW.assignment_id IS NOT NULL AND NEW.points > (SELECT max_points FROM assignments WHERE id = NEW.assignment_id) THEN
     RAISE EXCEPTION 'override points % are above the assignment''s maximum', NEW.points USING ERRCODE = 'P0001';
+  END IF;
+  IF NEW.quiz_id IS NOT NULL AND NEW.points > eduwave_quiz_possible(NEW.quiz_id) THEN
+    RAISE EXCEPTION 'override points % are above the quiz''s possible points', NEW.points USING ERRCODE = 'P0001';
   END IF;
   NEW.updated_at := now();
   RETURN NEW;
@@ -159,4 +168,29 @@ BEGIN
     RAISE EXCEPTION 'max points % is below a grade already awarded', NEW.max_points USING ERRCODE = 'P0001';
   END IF;
   RETURN NEW;
-END $$;
+END $$;--> statement-breakpoint
+-- The same for quizzes: changing a quiz's questions or random slots can't leave it worth less
+-- than an override already given. Checked at COMMIT (deferred), because an edit replaces the
+-- content by deleting and re-inserting it inside one transaction.
+CREATE FUNCTION eduwave_quiz_possible_above_overrides() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  affected uuid;
+  top double precision;
+BEGIN
+  IF TG_OP = 'DELETE' THEN affected := OLD.quiz_id; ELSE affected := NEW.quiz_id; END IF;
+  SELECT max(points) INTO top FROM grade_overrides WHERE quiz_id = affected;
+  IF top IS NOT NULL AND top > eduwave_quiz_possible(affected) THEN
+    RAISE EXCEPTION 'the quiz would be worth less than an override already given (% points)', top USING ERRCODE = 'P0001';
+  END IF;
+  IF TG_OP = 'UPDATE' AND OLD.quiz_id IS DISTINCT FROM NEW.quiz_id THEN
+    SELECT max(points) INTO top FROM grade_overrides WHERE quiz_id = OLD.quiz_id;
+    IF top IS NOT NULL AND top > eduwave_quiz_possible(OLD.quiz_id) THEN
+      RAISE EXCEPTION 'the quiz would be worth less than an override already given (% points)', top USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  RETURN NULL;
+END $$;--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER questions_possible_above_overrides AFTER INSERT OR UPDATE OR DELETE ON questions
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION eduwave_quiz_possible_above_overrides();--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER quiz_slots_possible_above_overrides AFTER INSERT OR UPDATE OR DELETE ON quiz_slots
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION eduwave_quiz_possible_above_overrides();

@@ -27,10 +27,43 @@ eduWave uses PostgreSQL through Drizzle ORM. The schema is in `src/db/schema.ts`
 | `0013_course_boards.sql` | Course whiteboards: a board can belong to a course (view-only or collaborative for students), and a live class can link one of its course's boards (Phase 4b; plan below). |
 | `0014_doubt_chat.sql` | Course doubt chat: private conversations between a student and a course's staff, messages with attachments and course item links, read state, append-only history of deletions, resolving and locking (Phase 4c; plan below). |
 | `0015_accommodations.sql` | University-wide quiz extra time per student (a time multiplier with a staff note), append-only history; combined with course overrides (SPEC-7 7a, 4.10.0; plan below). |
+| `0016_override_calculated.sql` | Override history keeps the calculated value the gradebook used at the moment of each change (4.6 QA fix; plan below). |
 
 ```bash
 npm run db:migrate        # applies pending migrations; running it again is a no-op
 ```
+
+### Plan for `0016_override_calculated` (4.6 QA fix T1-gradebook-6, written before the change)
+
+**Why.** The override history recorded only the previous *override* value, so a first override read "– → 27": staff could not see what the student had before the change. Spec 3 keeps who, old, new, reason and when; for a first override the natural "old" is the grade the gradebook was using.
+
+**Change.** Additive only: two nullable columns on `grade_override_events` and a new version of the history trigger function. No table, row or constraint is removed.
+
+| Object | Change |
+|---|---|
+| `grade_override_events.calculated_points` | New, `double precision NULL`. Item rows: the value the gradebook used for that item **without any override** at the moment of the change (submission grade, or the quiz attempts through the quiz's grading method; 0 for missing work after the item closed; NULL when nothing counts yet, e.g. not submitted, not graded, still open) |
+| `grade_override_events.calculated_percent` | New, `double precision NULL`. Course-total rows: the calculated course percentage (item overrides included, the course-total override not) at the moment of the change; NULL when nothing counts yet |
+| `eduwave_grade_override_history()` | `CREATE OR REPLACE`: also writes the new columns, from the transaction-local setting `eduwave.override_calculated` |
+
+**How the value gets there.** `setItemOverride`, `setCourseOverride` and `removeOverride` compute the calculated value inside their own transaction, with the same code the gradebook uses (`gradebook(courseId, { audience: "staff", studentId, exec: tx })`), and pass it to the trigger with `select set_config('eduwave.override_calculated', $1, true)` (transaction-local: it ends with the transaction, so it can't leak into a later one). The trigger reads `NULLIF(current_setting('eduwave.override_calculated', true), '')::double precision`; the `NULLIF` matters because PostgreSQL returns `''`, not NULL, for a custom setting that was set earlier in the same session. A change written without the setting (seed, `psql`, old code) stores NULL, exactly as before. Item rows fill `calculated_points`, course-total rows `calculated_percent`; the other stays NULL.
+
+**Rules enforced by the database.** The new columns are covered by the existing append-only trigger (`grade_override_events_append_only` → `eduwave_append_only()`), so they can't be edited or deleted afterwards. The calculated value is informational (shown in the History table); it does not change any total, and no rule depends on it, so a NULL is always valid.
+
+**Existing data.** Existing history rows keep NULL in both columns (the calculated value at that time is not known and is not guessed). The History table shows "calculated x → 27" for a first override when the value is known, and "– → 27" as before when it is NULL.
+
+**Numbering.** Numbered `0016` so it comes after Dev 1's unreleased `0008`–`0015` (on `p3-dev1`). Its journal `when` is deliberately set just after `0007`'s (`1795879256878`), below Dev 1's `0008` (`1795881139460`). Drizzle's migrator applies only migrations whose `when` is later than the newest one already applied, so with this value a database that gets `0016` from `p3-integration`/`master` first still applies Dev 1's `0008`–`0015` after the merge. (A throwaway database already migrated to Dev 1's `0015` before the merge would skip `0016`; recreate it, or apply this file by hand: it is idempotent: `ADD COLUMN IF NOT EXISTS`, `CREATE OR REPLACE FUNCTION`.) Dev 1 keeps it as `0016` and its journal entry last when merging.
+
+**Merged into `p3-dev1` (2026-12-10).** The SQL file is unchanged. Its journal entry is the last one (`idx` 16, after `0015_accommodations`) with the `when` above unchanged, so the order of application differs by history but the result is the same: a fresh database applies `0000`–`0015` then `0016`; a database that already has `0016` from `p3-integration`/`master` applies `0008`–`0015` afterwards (no `0008`–`0015` object depends on `0016` or redefines `eduwave_grade_override_history()`). The snapshot chain is linear by file name: `0016_snapshot.json` now follows `0015` (`prevId` = `0015`'s id) and holds the full schema, so `npm run db:generate` reports no pending changes. **Caveat (as above):** a database migrated to `p3-dev1`'s `0015` *before* this merge (for example an old `wt-dev1/.pglite` or a tester's throwaway copy) skips `0016` because its newest applied `when` is later; recreate it or apply `0016` by hand (idempotent).
+
+**Rollback.**
+
+```sql
+-- restore the 0007 version of eduwave_grade_override_history() (without the two columns), then:
+ALTER TABLE grade_override_events DROP COLUMN calculated_points, DROP COLUMN calculated_percent;
+-- then remove 0016 from drizzle.__drizzle_migrations and drizzle/meta/_journal.json
+```
+
+Rollback discards only the recorded calculated values; overrides and the rest of their history are unchanged.
 
 ### Upgrade and PostgreSQL checks of 0008–0014 (pre-QA hardening, 2026-12-03)
 
@@ -477,8 +510,9 @@ DROP TYPE access_condition_kind, access_display, access_combine, access_target_k
 - A category's weight is 0–100; an item's category belongs to the item's course (composite FK).
 - Each new course gets the default scale (trigger `AFTER INSERT ON courses`), so every course has its scale as data. Band letters are unique per course, minimums 0–100, points ≥ 0. Strictly descending minimums and a band starting at 0 are checked by the server when the scale is saved (a whole-scale rule, saved in one transaction).
 - An override targets at most one item; item overrides carry points (≥ 0, and ≤ the assignment's maximum), course overrides a percent (0–100) and/or a letter; the reason is non-empty. The item belongs to the override's course (composite FKs) and the student is enrolled (trigger). A course override's letter must exist in the course's scale (composite FK to `grade_bands`), so a letter in use can't be removed from the scale.
-- An override's course, student and target can't be changed after creation (trigger); overrides with history can't be deleted (`ON DELETE RESTRICT` from the history).
-- Every insert or change of an override writes a `grade_override_events` row (trigger), which is append-only (`eduwave_append_only()`).
+- An override's course, student and target can't be changed after creation (trigger); overrides with history can't be deleted (`ON DELETE RESTRICT` from the history). So an assignment or quiz that ever had an override (even one later removed) can't be deleted either; `deleteActivity` checks for this and says so.
+- Every insert or change of an override writes a `grade_override_events` row (trigger), which is append-only (`eduwave_append_only()`). Its "old" value is the previous override value; NULL means no override was in force (the calculated grade counted). Since `0016` the row also keeps that calculated grade (`calculated_points` / `calculated_percent`, see the `0016` plan).
+- A quiz override is ≤ the quiz's possible points (`eduwave_quiz_possible(quiz)`: fixed questions' points + each random slot's picks × points, as `quizPossible` computes them), and a quiz's questions or random slots can't be changed so that it is worth less than an override already given: deferred constraint triggers on `questions` and `quiz_slots`, checked at COMMIT because an edit replaces the content by delete + insert inside one transaction (added in QA round 1, 4.6.0). An assignment's `max_points` can't drop below an override (`eduwave_max_points_above_grades()`).
 
 **Rollback.** Discards categories, custom scales, overrides and their history, and the release flags (take a backup first).
 
@@ -486,7 +520,9 @@ DROP TYPE access_condition_kind, access_display, access_combine, access_target_k
 DROP TRIGGER courses_default_grade_scale ON courses;
 DROP TRIGGER grade_overrides_rules ON grade_overrides;  DROP TRIGGER grade_overrides_history ON grade_overrides;
 DROP TRIGGER grade_override_events_append_only ON grade_override_events;
-DROP FUNCTION eduwave_default_grade_scale(), eduwave_grade_override_rules(), eduwave_grade_override_history();
+DROP TRIGGER questions_possible_above_overrides ON questions;  DROP TRIGGER quiz_slots_possible_above_overrides ON quiz_slots;
+DROP FUNCTION eduwave_default_grade_scale(), eduwave_grade_override_rules(), eduwave_grade_override_history(),
+  eduwave_quiz_possible_above_overrides(), eduwave_quiz_possible(uuid);
 DROP TABLE grade_override_events, grade_overrides, grade_bands;
 ALTER TABLE assignments DROP CONSTRAINT assignments_grade_category_same_course_fk, DROP CONSTRAINT assignments_id_course_unique,
   DROP COLUMN grade_category_id, DROP COLUMN grades_released;

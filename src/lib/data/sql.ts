@@ -1,10 +1,13 @@
 import "server-only";
 import { type SQL, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, type Db } from "@/db";
 
-/** Rows of a raw query (node-postgres and PGlite return them in different wrappers). */
-export async function rowsOf<T extends Record<string, unknown>>(query: SQL): Promise<T[]> {
-  const result = (await db.execute(query)) as unknown;
+/**
+ * Rows of a raw query (node-postgres and PGlite return them in different wrappers).
+ * `exec`: run on a transaction instead of the pool.
+ */
+export async function rowsOf<T extends Record<string, unknown>>(query: SQL, exec: Db = db): Promise<T[]> {
+  const result = (await exec.execute(query)) as unknown;
   return (Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? [])) as T[];
 }
 

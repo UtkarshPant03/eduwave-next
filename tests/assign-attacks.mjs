@@ -29,6 +29,22 @@ const actionId = (name) => {
   return id;
 };
 /** A Server Action called with JSON-encodable arguments. */
+/**
+ * The gradebook category the item builder pre-selects for a new assignment or quiz in a
+ * course (undefined when the course has no categories). CS201 uses weighted categories
+ * (gradebook spec 3, seed), so a crafted create there must send one, exactly as the
+ * builder does; otherwise it is refused for the missing category, not for what is tested.
+ */
+async function builderCategory(page, courseId) {
+  const tab = await page.context().newPage();
+  try {
+    await tab.goto(`${BASE}/instructor/courses/${courseId}/assignments/new`);
+    const sel = tab.locator("select[name=gradeCategoryId]").first();
+    return (await sel.waitFor({ timeout: 10000 }).then(() => true, () => false)) ? await sel.inputValue() : undefined;
+  } finally {
+    await tab.close();
+  }
+}
 async function callAction(page, name, args, path = "/instructor") {
   const res = await page.request.post(`${BASE}${path}`, {
     headers: { "Next-Action": actionId(name), "Content-Type": "text/plain;charset=UTF-8", Accept: "text/x-component", Origin: BASE },
@@ -189,7 +205,10 @@ try {
 
   const due = new Date(Date.now() + 3 * 86_400_000).toISOString();
   const base = { sectionId: "", instructions: "Attack target.", dueAt: due, maxPoints: 10, lateDays: 0 };
-  const mk = await callAction(meera, "createAssignment", [{ courseId: cs201, title: `Attack lab ${run}`, ...base, maxFiles: 3 }]);
+  // CS201 uses weighted categories (4.6): creates there send the category the builder pre-selects,
+  // so a refusal below is for the reason under test, not for a missing category.
+  const in201 = { gradeCategoryId: await builderCategory(meera, cs201) };
+  const mk = await callAction(meera, "createAssignment", [{ courseId: cs201, title: `Attack lab ${run}`, ...base, ...in201, maxFiles: 3 }]);
   const atk = mk.location.match(/assignments\/([0-9a-f-]{36})/)?.[1];
   const mkMa = await callAction(rahul, "createAssignment", [{ courseId: ma202, title: `MA attack ${run}`, ...base, maxFiles: 2 }]);
   const atkMa = mkMa.location.match(/assignments\/([0-9a-f-]{36})/)?.[1];
@@ -214,13 +233,13 @@ try {
 
   /* ------------------- createAssignment / updateAssignment ------------------- */
   for (const bad of [0, 21, -1, 1.5, "abc", 1e9, null]) {
-    const r = await callAction(meera, "createAssignment", [{ courseId: cs201, title: `Bad max ${run} ${bad}`, ...base, maxFiles: bad }]);
+    const r = await callAction(meera, "createAssignment", [{ courseId: cs201, title: `Bad max ${run} ${bad}`, ...base, ...in201, maxFiles: bad }]);
     check(`createAssignment refuses maxFiles=${JSON.stringify(bad)}`, !r.location && r.status < 500 && Boolean(errorOf(r)), `${r.status} ${errorOf(r) ?? r.text.slice(0, 120)}`);
   }
-  const ok20 = await callAction(meera, "createAssignment", [{ courseId: cs201, title: `Max20 ${run}`, ...base, maxFiles: 20 }]);
+  const ok20 = await callAction(meera, "createAssignment", [{ courseId: cs201, title: `Max20 ${run}`, ...base, ...in201, maxFiles: 20 }]);
   check("createAssignment accepts maxFiles=20 (the upper bound)", Boolean(ok20.location));
   for (const [who, page, course] of [["student", s2, cs201], ["TA", ta, cs201], ["other-dept instructor", rahul, cs201], ["HOD of another department", meera, ma202], ["signed out", anon, cs201]]) {
-    const r = await callAction(page, "createAssignment", [{ courseId: course, title: `Evil ${run} ${who}`, ...base, maxFiles: 5 }]);
+    const r = await callAction(page, "createAssignment", [{ courseId: course, title: `Evil ${run} ${who}`, ...base, ...(course === cs201 ? in201 : {}), maxFiles: 5 }]);
     check(`createAssignment as ${who} is refused`, !/assignments\//.test(r.location), `${r.status} ${r.location}`);
   }
   for (const [who, page, id] of [["student", s2, atk], ["TA", ta, atk], ["other-dept instructor", rahul, atk], ["HOD of another department", meera, atkMa], ["signed out", anon, atk]]) {

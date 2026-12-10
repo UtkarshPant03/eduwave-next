@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, type ReactNode } from "react";
+import { startTransition, useActionState, useCallback, useEffect, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { FormState } from "@/lib/form";
 import { Button, FormMessage } from "./ui";
@@ -30,15 +30,24 @@ export function ActionForm({
   persistentSuccess?: boolean;
   fullWidthSubmit?: boolean;
 }) {
-  const [state, formAction, pending] = useActionState(action, undefined);
+  const toastIt = toastOnSuccess && !persistentSuccess;
+  // The toast is raised when the action returns, not from an effect: an action that calls
+  // refresh() can bring data that re-keys (remounts) the part of the page holding this form,
+  // and an effect of the unmounted form would never run, so the confirmation was lost.
+  const run = useCallback(
+    async (prev: FormState, formData: FormData) => {
+      const result = await action(prev, formData);
+      if (result?.success && toastIt) toast.success(result.success);
+      return result;
+    },
+    [action, toastIt],
+  );
+  const [state, formAction, pending] = useActionState(run, undefined);
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
-    if (state?.success) {
-      formRef.current?.reset();
-      if (toastOnSuccess && !persistentSuccess) toast.success(state.success);
-    }
-  }, [state, toastOnSuccess, persistentSuccess]);
+    if (state?.success) formRef.current?.reset();
+  }, [state]);
 
   const shown = state?.error || persistentSuccess || !toastOnSuccess ? state : undefined;
 

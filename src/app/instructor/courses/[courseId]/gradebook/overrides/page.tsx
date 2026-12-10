@@ -7,12 +7,14 @@ import { courseForInstructor, courseStaffRole } from "@/lib/access";
 import { staffCan } from "@/lib/auth/capabilities";
 import { requireInstructor } from "@/lib/auth/dal";
 import { activeOverrides, gradebook, overrideHistory } from "@/lib/data/gradebook";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatPercent } from "@/lib/format";
 import { routeIds } from "@/lib/route-ids";
 
 export const metadata: Metadata = { title: "Grade overrides" };
 
 const num = (n: number | null) => (n == null ? "–" : String(n));
+/** A calculated value as recorded in the history (quiz averages can have long decimals). */
+const calc = (n: number) => String(Math.round(n * 100) / 100);
 
 /**
  * Overrides (staff with grade.edit; the course total needs course.manage). An override
@@ -27,6 +29,18 @@ export default async function GradeOverridesPage({ params }: PageProps<"/instruc
   const canManage = user.role === "admin" || staffCan(role, "course.manage");
   const [book, active, history] = await Promise.all([gradebook(course.id, { audience: "staff" }), activeOverrides(course.id), overrideHistory(course.id)]);
   const students = book.rows.map((r) => r.student);
+  // The value the gradebook would use without the override (staff only; T1-gradebook-6).
+  const rowOf = new Map(book.rows.map((r) => [r.student.id, r]));
+  const calculatedOf = (o: { studentId: string; assignmentId: string | null; quizId: string | null }) => {
+    const row = rowOf.get(o.studentId);
+    if (!row) return null;
+    const itemId = o.assignmentId ?? o.quizId;
+    if (itemId) {
+      const cell = row.cells[itemId];
+      return cell ? `${num(cell.calculated ?? null)} / ${cell.possible}` : null;
+    }
+    return `${formatPercent(row.total.calculatedPercent)}${row.total.calculatedLetter ? ` (${row.total.calculatedLetter.letter})` : ""}`;
+  };
   const target = (o: { assignmentId: string | null; quizId: string | null; itemTitle?: string | null; quizTitle?: string | null; assignmentTitle?: string | null }) =>
     o.assignmentId ? (o.itemTitle ?? o.assignmentTitle ?? "Assignment") : o.quizId ? (o.quizTitle ?? "Quiz") : "Course total";
 
@@ -107,11 +121,15 @@ export default async function GradeOverridesPage({ params }: PageProps<"/instruc
           <Table head={["Student", "What", "Value", "Reason", "Set by", "Remove"]}>
             {active.map((o) => {
               const isCourse = !o.assignmentId && !o.quizId;
+              const calculated = calculatedOf(o);
               return (
                 <tr key={o.id}>
                   <td className="px-2 py-2">{o.studentName}<span className="block font-mono text-xs text-muted">{o.universityId}</span></td>
                   <td className="px-2 py-2">{target(o)}</td>
-                  <td className="px-2 py-2 tabular-nums">{isCourse ? [o.percent != null ? `${o.percent}%` : null, o.letter].filter(Boolean).join(" · ") : num(o.points)}</td>
+                  <td className="px-2 py-2 tabular-nums">
+                    {isCourse ? [o.percent != null ? `${o.percent}%` : null, o.letter].filter(Boolean).join(" · ") : num(o.points)}
+                    {calculated != null && <span className="block text-xs text-muted">Calculated: {calculated}</span>}
+                  </td>
                   <td className="max-w-64 px-2 py-2 text-muted">{o.reason}</td>
                   <td className="px-2 py-2 text-muted">{o.setBy}<span className="block text-xs">{formatDateTime(o.updatedAt)}</span></td>
                   <td className="px-2 py-2">
@@ -131,21 +149,28 @@ export default async function GradeOverridesPage({ params }: PageProps<"/instruc
         )}
       </Card>
 
-      <Card className="mt-6" title="History" icon={<History />} description="Every override and removal, newest first. This history can't be edited or deleted.">
+      <Card className="mt-6" title="History" icon={<History />} description="Every override and removal, newest first. This history can't be edited or deleted. A change shows the overridden value before and after. A first override shows the calculated grade it replaced (calculated 18 → 27); – means nothing counted yet, or the change was made before calculated grades were recorded.">
         {history.length === 0 ? (
           <Empty>Nothing yet.</Empty>
         ) : (
           <Table head={["When", "Student", "What", "Change", "Reason", "By"]}>
             {history.map((h) => {
               const isCourse = !h.assignmentId && !h.quizId;
-              const before = isCourse ? [h.oldPercent != null ? `${h.oldPercent}%` : null, h.oldLetter].filter(Boolean).join(" ") || "–" : num(h.oldPoints);
+              // The calculated value the gradebook used at that moment (0016; NULL in older rows).
+              const calculated = isCourse ? (h.calculatedPercent != null ? formatPercent(h.calculatedPercent) : null) : h.calculatedPoints != null ? calc(h.calculatedPoints) : null;
+              const oldOverride = isCourse ? [h.oldPercent != null ? `${h.oldPercent}%` : null, h.oldLetter].filter(Boolean).join(" ") : h.oldPoints != null ? String(h.oldPoints) : "";
+              // No override was in force before: the calculated grade was what counted.
+              const before = oldOverride || (calculated != null ? `calculated ${calculated}` : "–");
               const after = isCourse ? [h.newPercent != null ? `${h.newPercent}%` : null, h.newLetter].filter(Boolean).join(" ") || "removed" : h.newPoints == null ? "removed" : String(h.newPoints);
               return (
                 <tr key={h.id}>
                   <td className="whitespace-nowrap px-2 py-2 text-muted">{formatDateTime(h.createdAt)}</td>
                   <td className="px-2 py-2">{h.studentName}<span className="block font-mono text-xs text-muted">{h.universityId}</span></td>
                   <td className="px-2 py-2">{target(h)}</td>
-                  <td className="whitespace-nowrap px-2 py-2 tabular-nums">{before} → {after}</td>
+                  <td className="whitespace-nowrap px-2 py-2 tabular-nums">
+                    {before} → {after}
+                    {oldOverride && calculated != null && <span className="block text-xs text-muted">Calculated then: {calculated}</span>}
+                  </td>
                   <td className="max-w-64 px-2 py-2 text-muted">{h.reason}</td>
                   <td className="px-2 py-2 text-muted">{h.changedBy}</td>
                 </tr>

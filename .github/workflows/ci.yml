@@ -56,7 +56,7 @@ jobs:
       - run: npm run test:db
 
   browser:
-    name: Browser suites (e2e, stability, security, institution, attendance, whiteboard, qbank, qbank-attacks, assign-attacks, a11y, assign)
+    name: Browser suites (e2e, stability, security, institution, attendance, whiteboard, qbank, qbank-attacks, assign-attacks, a11y, assign, gradebook, gradebook-attacks)
     runs-on: ubuntu-latest
     env:
       EDUWAVE_ENV: local
@@ -121,6 +121,28 @@ jobs:
           npm start -- -p 3100 >> server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:3100/login > /dev/null && break; sleep 1; done
       - run: npm run test:assign
+      # Gradebook (4.6) acceptance: needs the untouched seed (CS201's sample categories, the overridden
+      # grade, the unreleased Lab 4) and changes grades, so it gets its own fresh database too.
+      - name: Fresh database for the gradebook suite
+        run: |
+          pkill -f "next start" || true
+          pkill -f "next-server" || true
+          for i in $(seq 1 30); do curl -sf http://localhost:3100/login > /dev/null || break; sleep 1; done
+          rm -rf .pglite && npm run db:migrate && npm run db:seed
+          npm start -- -p 3100 >> server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3100/login > /dev/null && break; sleep 1; done
+      - run: npm run test:gradebook
+      # Gradebook attacks (4.6): crafted calls, unreleased-grade leaks, edges, parallel overrides.
+      # Needs the untouched seed (Lab 4 unreleased, the sample override), so it gets its own fresh database.
+      - name: Fresh database for the gradebook attack suite
+        run: |
+          pkill -f "next start" || true
+          pkill -f "next-server" || true
+          for i in $(seq 1 30); do curl -sf http://localhost:3100/login > /dev/null || break; sleep 1; done
+          rm -rf .pglite && npm run db:migrate && npm run db:seed
+          npm start -- -p 3100 >> server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3100/login > /dev/null && break; sleep 1; done
+      - run: npm run test:gradebook-attacks
       - name: Server and relay logs (on failure)
         if: failure()
         run: |

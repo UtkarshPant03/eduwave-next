@@ -25,7 +25,14 @@ export function GradebookTable({ book }: { book: Gradebook }) {
   const weighted = book.method === "weighted";
   const lowest = book.scale.at(-1)?.letter;
   return (
-    <div className="overflow-x-auto rounded-xl border border-border">
+    // A named, focusable scroll region: keyboard users can reach and scroll the later columns
+    // (WCAG 2.1.1; axe scrollable-region-focusable). The table cells have nothing focusable.
+    <div
+      role="region"
+      aria-label="Gradebook (scrolls sideways)"
+      tabIndex={0}
+      className="overflow-x-auto rounded-xl border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+    >
       <table className="w-full text-left text-sm">
         <thead className="bg-surface-2 text-[11px] uppercase tracking-wider text-muted">
           <tr>

@@ -111,8 +111,12 @@ export function SubmissionForm({
           onChange={(e) => {
             const list = [...(e.target.files ?? [])];
             const total = list.reduce((s, f) => s + f.size, 0);
-            const issue =
-              list.length > pickable
+            // A 0-byte file is refused here as the server refuses it ("The file is empty."), so an
+            // empty pick never unticks the attached file (T2-assign-14).
+            const empty = list.find((f) => f.size === 0);
+            const issue = empty
+              ? `"${empty.name}" is empty. Choose a file with content.`
+              : list.length > pickable
                 ? `You can add ${pickable} more file${pickable === 1 ? "" : "s"} (the limit is ${maxFiles}).`
                 : total > maxBytes
                   ? `Files chosen together must be ${formatBytes(maxBytes)} or smaller (these are ${formatBytes(total)}).`
