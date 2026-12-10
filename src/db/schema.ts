@@ -890,6 +890,14 @@ export const gradeOverrideEvents = pgTable(
     newPercent: doublePrecision(),
     oldLetter: text(),
     newLetter: text(),
+    /**
+     * 0016: the value the gradebook used WITHOUT any override at the moment of this change
+     * (item rows: points; course-total rows: percent). Filled by the history trigger from the
+     * transaction-local setting `eduwave.override_calculated`; NULL when nothing counted yet or
+     * for rows written before 0016.
+     */
+    calculatedPoints: doublePrecision(),
+    calculatedPercent: doublePrecision(),
     reason: text().notNull(),
     changedBy: uuid()
       .notNull()

@@ -15,6 +15,7 @@ import { courseForInstructor } from "@/lib/access";
 import { audit } from "@/lib/audit";
 import type { CourseCapability } from "@/lib/auth/capabilities";
 import { requireInstructor } from "@/lib/auth/dal";
+import { gradebook } from "@/lib/data/gradebook";
 import { firstIssue, type FormState } from "@/lib/form";
 import { scaleProblem } from "@/lib/grading";
 import { notifyCourse } from "@/lib/notify";
@@ -286,6 +287,27 @@ async function upsertOverride(
   else await tx.insert(o).values({ ...target, ...values });
 }
 
+/**
+ * Hands the history trigger (0016) the value the gradebook uses for this target WITHOUT any
+ * override (item: points; course total: the calculated percent, item overrides included),
+ * computed inside the caller's transaction with the gradebook's own code, so the history can
+ * show "calculated 18 → 27" for a first override. Transaction-local (`set_config(..., true)`):
+ * it ends with the transaction. An empty value means nothing counted yet (stored as NULL).
+ */
+async function recordCalculated(tx: Tx, courseId: string, studentId: string, itemId: string | null) {
+  const book = await gradebook(courseId, { audience: "staff", studentId, exec: tx });
+  const row = book.rows.find((r) => r.student.id === studentId);
+  let value: number | null = null;
+  if (row && itemId) {
+    const cell = row.cells[itemId];
+    value = cell ? (cell.overridden ? (cell.calculated ?? null) : cell.earned) : null;
+  } else if (row) {
+    value = row.total.calculatedPercent;
+  }
+  const setting = value != null && Number.isFinite(value) ? String(value) : "";
+  await tx.execute(sql`select set_config('eduwave.override_calculated', ${setting}, true)`);
+}
+
 async function isEnrolled(tx: Tx, courseId: string, studentId: string) {
   const [row] = await tx
     .select({ id: schema.enrollments.userId })
@@ -322,6 +344,7 @@ export async function setItemOverride(_: FormState, formData: FormData): Promise
         possible = (await quizPossible([itemId], tx)).get(itemId) ?? 0;
       }
       if (points > possible) throw new Refused(`At most ${possible} points (the item's maximum).`);
+      await recordCalculated(tx, course.id, studentId, itemId);
       await upsertOverride(
         tx,
         { courseId: course.id, studentId, assignmentId: kind === "assignment" ? itemId : null, quizId: kind === "quiz" ? itemId : null },
@@ -368,6 +391,7 @@ export async function setCourseOverride(_: FormState, formData: FormData): Promi
         const [band] = await tx.select({ letter: schema.gradeBands.letter }).from(schema.gradeBands).where(and(eq(schema.gradeBands.courseId, course.id), eq(schema.gradeBands.letter, letter)));
         if (!band) throw new Refused(`"${letter}" isn't a letter of this course's grade scale.`);
       }
+      await recordCalculated(tx, course.id, studentId, null);
       await upsertOverride(tx, { courseId: course.id, studentId, assignmentId: null, quizId: null }, { points: null, percent, letter, reason, setBy: user.id });
     });
   } catch (err) {
@@ -402,6 +426,8 @@ export async function removeOverride(_: FormState, formData: FormData): Promise<
       .where(eq(schema.gradeOverrides.id, existing.id))
       .for("update");
     if (!row || (row.points == null && row.percent == null && row.letter == null)) return false;
+    // The value that counts again after the removal, kept with the removal in the history.
+    await recordCalculated(tx, course.id, existing.studentId, existing.assignmentId ?? existing.quizId);
     await tx
       .update(schema.gradeOverrides)
       .set({ points: null, percent: null, letter: null, reason: parsed.data.reason, setBy: user.id })

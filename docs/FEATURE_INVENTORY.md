@@ -98,7 +98,7 @@ Roles: **A** admin · **I** instructor · **S** student. "Tests" names the suite
 | Student grades page with GPA | S | `/student/grades` | — | e2e | **Verified** | "GPA" is provisional, grade points from each course's scale (4.6). Credit-weighted? Policy to confirm (D4) |
 | CSV export with formula escaping | I | export route | — | e2e, sec | **Verified** | 4.6 adds category, release, category %, weighted total and "Overridden" columns (built, in QA) |
 | Grade history (assignments) | I | grade_events | — | db | **Verified** | — |
-| Overrides with history | I | `/gradebook/overrides`, `setItemOverride`, `setCourseOverride`, `removeOverride` | grade_overrides, grade_override_events (trigger, append-only) | — | **Built, in QA** (4.6) | Item: `grade.edit`; course total/letter: `course.manage`; reason mandatory (also for removal). No browser or db test yet. Overrides don't notify students |
+| Overrides with history | I | `/gradebook/overrides`, `setItemOverride`, `setCourseOverride`, `removeOverride` | grade_overrides, grade_override_events (trigger, append-only; 0016: calculated value at each change) | — | **Built, in QA** (4.6) | Item: `grade.edit`; course total/letter: `course.manage`; reason mandatory (also for removal). Covered by `test:gradebook`, `test:gradebook-attacks` and `test:db`. Overrides don't notify students |
 | Hidden grades and release | I, S | setup page, `gradebook(…, audience)`, `getAssignmentForStudent`, `getStudentQuiz`, `getFileForUser` | assignments/quizzes.grades_released | — | **Built, in QA** (4.6) | Per item, default released. Release needs `course.manage`. A graded-but-unreleased submission shows the student it can't be changed (status only). No browser test yet |
 
 ## Attendance

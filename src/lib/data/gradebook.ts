@@ -9,7 +9,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, schema } from "@/db";
+import { db, schema, type Db } from "@/db";
 import {
   applyCourseOverride,
   categoryResults,
@@ -48,9 +48,24 @@ export type BookCell = GradeCell & { categoryId: string | null; calculated?: num
 
 const DAY = 86_400_000;
 
+/**
+ * Runs the loaders together on the shared pool, or one after the other inside a transaction
+ * (a transaction is ONE connection, which can't run two queries at once).
+ */
+async function loadAll<T extends readonly (() => unknown)[] | []>(
+  exec: Db,
+  loaders: T,
+): Promise<{ -readonly [K in keyof T]: T[K] extends () => infer R ? Awaited<R> : never }> {
+  type Out = { -readonly [K in keyof T]: T[K] extends () => infer R ? Awaited<R> : never };
+  if (exec === db) return (await Promise.all(loaders.map((load) => load()))) as Out;
+  const out: unknown[] = [];
+  for (const load of loaders) out.push(await load());
+  return out as Out;
+}
+
 /** The course's grade scale (highest band first); the default scale if none is stored. */
-export async function courseScale(courseId: string): Promise<GradeBand[]> {
-  const rows = await db
+export async function courseScale(courseId: string, exec: Db = db): Promise<GradeBand[]> {
+  const rows = await exec
     .select({ letter: schema.gradeBands.letter, label: schema.gradeBands.label, min: schema.gradeBands.minPercent, points: schema.gradeBands.points })
     .from(schema.gradeBands)
     .where(eq(schema.gradeBands.courseId, courseId));
@@ -58,8 +73,8 @@ export async function courseScale(courseId: string): Promise<GradeBand[]> {
 }
 
 /** The course's categories in display order. */
-export function courseCategories(courseId: string): Promise<GradeCategory[]> {
-  return db
+export function courseCategories(courseId: string, exec: Db = db): Promise<GradeCategory[]> {
+  return exec
     .select({ id: schema.gradeCategories.id, name: schema.gradeCategories.name, weight: schema.gradeCategories.weight })
     .from(schema.gradeCategories)
     .where(eq(schema.gradeCategories.courseId, courseId))
@@ -72,18 +87,23 @@ export function courseCategories(courseId: string): Promise<GradeCategory[]> {
  * - `audience: "student"`: for one student's own view (`studentId` required). Items whose
  *   grades aren't released become "unreleased" cells with no value, don't count towards the
  *   total or any category, and their overrides are left out.
+ * - `exec`: run on a transaction instead of the pool (the override actions compute the
+ *   calculated value for the history inside their own transaction). Expired quiz attempts
+ *   are then NOT finalised first (that writes through the pool); an attempt that ran out of
+ *   time but was never finalised doesn't count yet, as before the next gradebook view.
  */
-export async function gradebook(courseId: string, opts: { audience: "staff" | "student"; studentId?: string }) {
+export async function gradebook(courseId: string, opts: { audience: "staff" | "student"; studentId?: string; exec?: Db }) {
   const forStudent = opts.audience === "student";
   if (forStudent && !opts.studentId) throw new Error("gradebook: a student view needs the student's id");
   const onlyStudentId = opts.studentId;
+  const exec = opts.exec ?? db;
   // Abandoned quiz attempts must count with the score they earned, not as "missing".
-  await finalizeExpiredAttempts(onlyStudentId ? { studentId: onlyStudentId } : { courseId });
+  if (exec === db) await finalizeExpiredAttempts(onlyStudentId ? { studentId: onlyStudentId } : { courseId });
   const now = Date.now();
-  const [course, asg, qz, students, scale, categories] = await Promise.all([
-    db.query.courses.findFirst({ where: (c, { eq }) => eq(c.id, courseId), columns: { gradeTotalMethod: true } }),
+  const [course, asg, qz, students, scale, categories] = await loadAll(exec, [
+    () => exec.query.courses.findFirst({ where: (c, { eq }) => eq(c.id, courseId), columns: { gradeTotalMethod: true } }),
     // Only the columns needed (instructions can be 20 KB each).
-    db
+    () => exec
       .select({
         id: assignments.id,
         title: assignments.title,
@@ -96,17 +116,17 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
       .from(assignments)
       .where(eq(assignments.courseId, courseId))
       .orderBy(asc(assignments.dueAt)),
-    db
+    () => exec
       .select({ id: quizzes.id, title: quizzes.title, deadline: quizzes.deadline, gradingMethod: quizzes.gradingMethod, categoryId: quizzes.gradeCategoryId, released: quizzes.gradesReleased })
       .from(quizzes)
       .where(eq(quizzes.courseId, courseId)),
-    courseParticipants(courseId, onlyStudentId),
-    courseScale(courseId),
-    courseCategories(courseId),
+    () => courseParticipants(courseId, onlyStudentId, exec),
+    () => courseScale(courseId, exec),
+    () => courseCategories(courseId, exec),
   ]);
   const method: TotalMethod = course?.gradeTotalMethod ?? "points";
   // Points possible per quiz: fixed questions' points + random slots' picks × points.
-  const questionCount = await quizPossible(qz.map((q) => q.id));
+  const questionCount = await quizPossible(qz.map((q) => q.id), exec);
   const methodOf = new Map(qz.map((q) => [q.id, q.gradingMethod]));
 
   const items: GradeItem[] = [
@@ -133,21 +153,21 @@ export async function gradebook(courseId: string, opts: { audience: "staff" | "s
   ].sort((a, b) => a.due.getTime() - b.due.getTime());
 
   const ids = students.map((s) => s.id);
-  const [subs, atts, overrides] = await Promise.all([
-    asg.length && ids.length
-      ? db
+  const [subs, atts, overrides] = await loadAll(exec, [
+    () => asg.length && ids.length
+      ? exec
           .select({ assignmentId: submissions.assignmentId, studentId: submissions.studentId, grade: submissions.grade })
           .from(submissions)
           .where(and(inArray(submissions.assignmentId, asg.map((a) => a.id)), inArray(submissions.studentId, ids)))
       : [],
-    qz.length && ids.length
-      ? db
+    () => qz.length && ids.length
+      ? exec
           .select({ quizId: attempts.quizId, studentId: attempts.studentId, attemptNumber: attempts.attemptNumber, score: attempts.score, total: attempts.total })
           .from(attempts)
           .where(and(inArray(attempts.quizId, qz.map((q) => q.id)), inArray(attempts.studentId, ids), isNotNull(attempts.submittedAt)))
       : [],
-    ids.length
-      ? db
+    () => ids.length
+      ? exec
           .select({
             studentId: gradeOverrides.studentId,
             assignmentId: gradeOverrides.assignmentId,
@@ -314,6 +334,8 @@ export async function overrideHistory(courseId: string, limit = 100) {
       newPercent: gradeOverrideEvents.newPercent,
       oldLetter: gradeOverrideEvents.oldLetter,
       newLetter: gradeOverrideEvents.newLetter,
+      calculatedPoints: gradeOverrideEvents.calculatedPoints,
+      calculatedPercent: gradeOverrideEvents.calculatedPercent,
       reason: gradeOverrideEvents.reason,
       changedBy: users.name,
       createdAt: gradeOverrideEvents.createdAt,

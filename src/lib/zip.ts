@@ -56,7 +56,8 @@ export const MAX_SEGMENT = 100;
 export function safeZipSegment(name: string, fallback = "file") {
   let s = name
     .normalize("NFC")
-    .replace(/[^\p{L}\p{M}\p{N}._\- ()]+/gu, "_")
+    // Like storedName: invisible (default-ignorable) letters and marks are replaced too.
+    .replace(/(?:[^\p{L}\p{M}\p{N}._\- ()]|\p{Default_Ignorable_Code_Point})+/gu, "_")
     .replace(/_+/g, "_")
     .replace(EDGE_DOTS, "");
   // Cutting can expose a dot or space at either end again, so strip once more afterwards.

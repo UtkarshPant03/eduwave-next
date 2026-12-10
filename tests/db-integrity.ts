@@ -698,6 +698,42 @@ async function main() {
     await db.insert(schema.gradeOverrides).values(ov({ assignmentId: asgNoWork.id, points: 4 }));
     const delErr = await rejected((tx) => tx.delete(schema.assignments).where(eq(schema.assignments.id, asgNoWork.id)));
     check("an assignment with override history can't be deleted (RESTRICT keeps the history)", delErr !== null, delErr ?? "deleted");
+
+    // 0016 (T1-gradebook-6): the history keeps the calculated value the actions pass through the
+    // transaction-local setting eduwave.override_calculated; without it the value is NULL, as before.
+    const ovEvents = (overrideId: string) => db.select().from(schema.gradeOverrideEvents).where(eq(schema.gradeOverrideEvents.overrideId, overrideId)).orderBy(schema.gradeOverrideEvents.createdAt);
+    const [noWorkOv] = await db.select().from(schema.gradeOverrides).where(eq(schema.gradeOverrides.assignmentId, asgNoWork.id));
+    const withCalculated = (value: string, fn: (tx: typeof db) => Promise<unknown>) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('eduwave.override_calculated', ${value}, true)`);
+        await fn(tx);
+      });
+    await withCalculated("6.5", (tx) => tx.update(schema.gradeOverrides).set({ points: 5, reason: "calc test" }).where(eq(schema.gradeOverrides.id, noWorkOv.id)));
+    // The setting ended with that transaction: PostgreSQL now reads it back as '' (not NULL) in
+    // this session, which the trigger must store as NULL instead of failing on ''::double precision.
+    const staleErr = await rejected(async (tx) => {
+      await tx.update(schema.gradeOverrides).set({ points: 3, reason: "no setting" }).where(eq(schema.gradeOverrides.id, noWorkOv.id));
+      throw new Error("rollback");
+    });
+    await db.update(schema.gradeOverrides).set({ points: 3, reason: "no setting" }).where(eq(schema.gradeOverrides.id, noWorkOv.id));
+    const calcEvs = await ovEvents(noWorkOv.id);
+    check(
+      "override history (0016): an item row keeps the calculated points passed in its transaction; none passed = NULL (also after an earlier transaction set it)",
+      calcEvs.length === 3 &&
+        calcEvs[0].calculatedPoints === null &&
+        calcEvs[1].calculatedPoints === 6.5 && calcEvs[1].calculatedPercent === null && calcEvs[1].oldPoints === 4 && calcEvs[1].newPoints === 5 &&
+        calcEvs[2].calculatedPoints === null &&
+        staleErr === "rollback",
+      `${JSON.stringify(calcEvs.map((e) => [e.oldPoints, e.newPoints, e.calculatedPoints, e.calculatedPercent]))}; stale setting: ${staleErr}`,
+    );
+    await withCalculated("72.25", (tx) => tx.update(schema.gradeOverrides).set({ percent: 82, reason: "course calc test" }).where(eq(schema.gradeOverrides.id, oc.id)));
+    const courseCalc = (await ovEvents(oc.id)).find((e) => e.reason === "course calc test");
+    check("override history (0016): a course-total row keeps the calculated percent (not as points)", courseCalc?.calculatedPercent === 72.25 && courseCalc?.calculatedPoints === null, JSON.stringify(courseCalc && [courseCalc.calculatedPoints, courseCalc.calculatedPercent]));
+    await expectReject("override history (0016): the recorded calculated value can't be edited", (tx) => tx.update(schema.gradeOverrideEvents).set({ calculatedPoints: 10 }).where(eq(schema.gradeOverrideEvents.id, calcEvs[1].id)), /append-only/i);
+    await expectReject("override history (0016): a calculated value that isn't a number is refused (the change is rolled back)", async (tx) => {
+      await tx.execute(sql`select set_config('eduwave.override_calculated', ${"not a number"}, true)`);
+      await tx.update(schema.gradeOverrides).set({ points: 2, reason: "bad calc" }).where(eq(schema.gradeOverrides.id, noWorkOv.id));
+    }, /invalid input syntax|double precision/i);
     void catA;
   }
 

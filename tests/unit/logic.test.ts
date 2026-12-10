@@ -419,6 +419,22 @@ describe("multi-file uploads: count and request budget (spec 2, criterion 1)", (
     const r = await checkUploads(["x", txt("a.txt", 3)], 1);
     assert.ok(Array.isArray(r) && r.length === 1 && r[0].name === "a.txt");
   });
+  // T2-assign-14: only the blank entry of an unused input (no name, no bytes) is "no file". A
+  // named empty file the user chose is refused, never skipped in silence (which saved a
+  // version without the attached file).
+  it("the blank entry of an unused file input is ignored, as the Server Action parser delivers it", async () => {
+    // busboy drops filename="" and the File is created with the name "undefined".
+    const blank = new File([], "undefined", { type: "application/octet-stream" });
+    assert.deepEqual(await checkUploads([blank], 1), []);
+    const r = await checkUploads([blank, txt("a.txt", 3)], 1);
+    assert.ok(Array.isArray(r) && r.length === 1 && r[0].name === "a.txt");
+  });
+  it("a named empty file is refused, alone or next to a real one", async () => {
+    const alone = await checkUploads([new File([], "empty.txt", { type: "text/plain" })], 1);
+    assert.ok(!Array.isArray(alone) && alone.error === "The file is empty.", JSON.stringify(alone));
+    const mixed = await checkUploads([new File([], "blank.txt"), txt("real.txt", 4)], 3);
+    assert.ok(!Array.isArray(mixed) && /blank\.txt: The file is empty\./.test(mixed.error), JSON.stringify(mixed));
+  });
   it("a single file is checked on its own limits (8 MB) and its stored name is made safe", async () => {
     const r = await checkUploads([txt("my report?.txt", 10)], 1);
     assert.ok(Array.isArray(r) && r[0].name === "my report_.txt");

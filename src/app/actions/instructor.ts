@@ -1,7 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -16,7 +16,7 @@ import { firstIssue, type FormState } from "@/lib/form";
 import { formatDateTime } from "@/lib/format";
 import { audit } from "@/lib/audit";
 import { notifyCourse, notifyUser, notifyUsers } from "@/lib/notify";
-import { checkUpload, checkUploads, MAX_FEEDBACK_FILES, MAX_FILES_LIMIT } from "@/lib/uploads";
+import { checkUpload, checkUploads, isBlankFileEntry, MAX_FEEDBACK_FILES, MAX_FILES_LIMIT } from "@/lib/uploads";
 import { isForeignKeyViolation } from "@/lib/db-errors";
 import { checkQuestion, GRADING_METHODS, MAX_ATTEMPTS, questionFields, toQuestionColumns } from "@/lib/questions";
 import { quizPossible } from "@/lib/quiz-engine";
@@ -40,7 +40,10 @@ async function lockCourse(tx: Pick<typeof db, "select">, courseId: string) {
 /** Authorise: signed-in course staff with the capability (default: manage the course). */
 async function ownCourse(courseId: unknown, capability: CourseCapability = "course.manage") {
   const user = await requireInstructor();
-  const course = await courseForInstructor(user, uuid.parse(courseId), capability);
+  // A malformed course id is "not found", like a course the user doesn't teach (never a crash).
+  const id = uuid.safeParse(courseId);
+  if (!id.success) notFound();
+  const course = await courseForInstructor(user, id.data, capability);
   return { user, course };
 }
 
@@ -243,7 +246,8 @@ export async function addResource(_: FormState, formData: FormData): Promise<For
     await db.insert(schema.resources).values({ courseId: course.id, sectionId, title, description: description || null, url: url.data });
   } else {
     const file = formData.get("file");
-    if (!(file instanceof File) || file.size === 0) return { error: "Choose a file to upload." };
+    // Only the blank entry of an unused input means "no file"; a named empty file gets checkUpload's "The file is empty.".
+    if (!(file instanceof File) || isBlankFileEntry(file)) return { error: "Choose a file to upload." };
     const checked = await checkUpload(file);
     if ("error" in checked) return { error: checked.error };
     await db.transaction(async (tx) => {
@@ -277,9 +281,14 @@ const DELETABLE = {
  */
 export async function deleteActivity(courseId: string, kind: keyof typeof DELETABLE, id: string): Promise<{ error?: string }> {
   const { user, course } = await ownCourse(courseId);
+  // A crafted call can send any kind and id. Only the table's OWN keys count: a plain lookup
+  // would also find inherited members ("toString", "__proto__", "constructor"), which are
+  // truthy and crashed the query (T2-gradebook-18). A malformed id is refused, not thrown.
+  if (typeof kind !== "string" || !Object.hasOwn(DELETABLE, kind)) return { error: "Unknown activity type." };
   const table = DELETABLE[kind];
-  if (!table) return { error: "Unknown activity type." };
-  const activityId = uuid.parse(id);
+  const parsedId = uuid.safeParse(id);
+  if (!parsedId.success) return { error: "This activity no longer exists." };
+  const activityId = parsedId.data;
 
   try {
     const error = await db.transaction(async (tx) => {

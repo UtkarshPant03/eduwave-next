@@ -916,6 +916,41 @@ try {
     `${delA.status} ${delAMsg}; still listed: ${aStill}; remove: ${rmA.text.match(/"(success|error)":"([^"]*)"/)?.[2] ?? rmA.text.slice(0, 120)}`,
   );
 
+  // T1-gradebook-6 (dev 2, migration 0016): the history keeps the calculated value the gradebook
+  // used at the moment of the change, so a first override reads "calculated x → 3" instead of
+  // "– → 3", and a removal keeps the value that counts again. Ananya's graded CS201 Quiz 1 is used
+  // (a real number); the override is removed again at the end, so later suites see the seed.
+  await openGradebookTab(meera, cs201);
+  const b201 = await readBook(meera);
+  const q1Col = b201.headers.findIndex((h) => /Quiz 1/.test(h));
+  const ananyaQ1 = b201.rows["24CS1001"]?.[q1Col] ?? "";
+  await meera.goto(`${BASE}/instructor/courses/${cs201}/gradebook/overrides`);
+  await meera.waitForLoadState("networkidle");
+  const q1Item = await meera.locator("select[name=item] option").filter({ hasText: /^Quiz 1/ }).first().getAttribute("value");
+  const ananyaUid = await meera.locator("select[name=studentId] option").filter({ hasText: "24CS1001" }).first().getAttribute("value");
+  const calcFields = (points, reason) => [["courseId", cs201], ["studentId", ananyaUid], ["item", q1Item], ["points", points], ["reason", reason]];
+  const firstCalc = await callFormAction(meera, "setItemOverride", calcFields("3", `Calculated probe ${run}`));
+  await meera.goto(`${BASE}/instructor/courses/${cs201}/gradebook/overrides`);
+  await meera.waitForLoadState("networkidle");
+  const calcRow = meera.locator("table").filter({ visible: true }).filter({ hasText: "Reason for removing" }).first().locator("tr").filter({ hasText: `Calculated probe ${run}` }).first();
+  const calcOv = await calcRow.locator('input[name="overrideId"]').getAttribute("value").catch(() => null);
+  const rmCalc = calcOv ? await callFormAction(meera, "removeOverride", [["overrideId", calcOv], ["reason", `Calculated probe removed ${run}`]]) : { text: "no override row" };
+  await meera.goto(`${BASE}/instructor/courses/${cs201}/gradebook/overrides`);
+  await meera.waitForLoadState("networkidle");
+  const histCard = meera.locator("table").filter({ visible: true }).filter({ hasText: "Change" }).first();
+  const firstRow = (await histCard.locator("tr").filter({ hasText: `Calculated probe ${run}` }).first().innerText().catch(() => "")).replace(/\s+/g, " ");
+  const removeRow = (await histCard.locator("tr").filter({ hasText: `Calculated probe removed ${run}` }).first().innerText().catch(() => "")).replace(/\s+/g, " ");
+  check(
+    "history: a first override shows the calculated value it replaced (calculated x → 3), the same as the gradebook showed",
+    /^\d+(\.\d+)?$/.test(ananyaQ1) && /Override saved/.test(firstCalc.text) && firstRow.includes(`calculated ${ananyaQ1} → 3`),
+    `gradebook '${ananyaQ1}'; row: ${firstRow.slice(0, 200)}`,
+  );
+  check(
+    "history: a removal keeps the calculated value that counts again (3 → removed, calculated then x)",
+    /"success":"Override removed/.test(rmCalc.text) && removeRow.includes("3 → removed") && removeRow.includes(`Calculated then: ${ananyaQ1}`),
+    `row: ${removeRow.slice(0, 200)}`,
+  );
+
 } catch (err) {
   check("unexpected error", false, String(err.message).split("\n")[0]);
   if (page) console.log("URL at failure:", page.url());
