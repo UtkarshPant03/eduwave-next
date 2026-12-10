@@ -474,6 +474,53 @@ try {
     r.status > 0 && r.status < 500 && !/Students have work/i.test(delMsg),
     `${r.status} ${delMsg || "deleted"}`,
   );
+
+  /* ---------------- round 3: attacks on the round 2 fixes ---------------- */
+  // An unhandled server exception comes back as an RSC error row with a numeric digest.
+  const crashed = (x) => /:E\{"digest":"\d+"/.test(x.text);
+  // Item ids are parsed as real UUIDs: near-misses are refused with a message, never a crash;
+  // an upper-case UUID of a real item is the same item (no second override row).
+  const lab2Id = lab2.split(":")[1];
+  for (const bad of [`assignment:${lab2Id}\n`, `assignment: ${lab2Id}`, `assignment:${lab2Id}:x`, `assignment:{${lab2Id}}`, `Assignment:${lab2Id}`, `assignment:${"a".repeat(50_000)}`]) {
+    r = await callFormAction(meera, "setItemOverride", [["courseId", cs201], ["studentId", st("24CS1011")], ["item", bad], ["points", "1"], ["reason", "valid reason"]]);
+    check(`setItemOverride refuses the near-UUID item ${JSON.stringify(bad.slice(0, 20))}... with a message`, !successOf(r) && !crashed(r) && /Choose an assignment or quiz/.test(errorOf(r) ?? ""), `${r.status} ${errorOf(r) ?? r.text.slice(0, 80)}`);
+  }
+  r = await callFormAction(meera, "setItemOverride", [["courseId", cs201], ["studentId", st("24CS1011")], ["item", "assignment:00000000-0000-0000-0000-000000000000"], ["points", "1"], ["reason", "valid reason"]]);
+  check("setItemOverride with the nil UUID is refused as not in this course (no crash)", !successOf(r) && !crashed(r) && /isn't in this course/.test(errorOf(r) ?? ""), `${r.status} ${errorOf(r) ?? ""}`);
+  r = await callFormAction(meera, "setItemOverride", [["courseId", cs201], ["studentId", st("24CS1011")], ["item", `assignment:${lab2Id}`], ["points", "2"], ["reason", `Lower ${run}`]]);
+  const r2u = await callFormAction(meera, "setItemOverride", [["courseId", cs201], ["studentId", st("24CS1011")], ["item", `assignment:${lab2Id.toUpperCase()}`], ["points", "3"], ["reason", `Upper ${run}`]]);
+  o201 = await overridesPage(meera, cs201);
+  const lab2s11 = o201.active.filter((a) => /24CS1011/.test(a.text) && /Lab 2/.test(a.text));
+  check("an upper-case UUID of Lab 2 updates the same override row (one active row, value 3)", Boolean(successOf(r) && successOf(r2u)) && lab2s11.length === 1 && /\D3\s*Calculated/.test(lab2s11[0]?.text ?? ""), JSON.stringify(lab2s11.map((a) => a.text.slice(0, 90))));
+  // deleteActivity on an ASSIGNMENT nobody submitted: an override (active or removed) is named in the refusal.
+  const lab2Cat = (await setupPage(meera, cs201)).items.find((i) => i.value === lab2)?.category ?? "";
+  r = await callAction(meera, "createAssignment", [{ courseId: cs201, title: `R3 probe ${run}`, instructions: "Probe", dueAt: due, maxPoints: 10, lateDays: 0, maxFiles: 1, gradeCategoryId: lab2Cat }]);
+  const probeId = r.location.match(/assignments\/([0-9a-f-]{36})/)?.[1];
+  check("setup: a fresh CS201 assignment is created", Boolean(probeId), `${r.status} ${r.location} ${errorOf(r) ?? ""}`);
+  if (probeId) {
+    r = await callFormAction(meera, "setItemOverride", [["courseId", cs201], ["studentId", st("24CS1011")], ["item", `assignment:${probeId}`], ["points", "7"], ["reason", `R3 ${run}`]]);
+    o201 = await overridesPage(meera, cs201);
+    const probeRow = o201.active.find((a) => a.text.includes(`R3 probe ${run}`));
+    check("the override of an unsubmitted assignment shows its calculated value as none (– / 10)", Boolean(successOf(r)) && /Calculated:\s*–\s*\/\s*10/.test(probeRow?.text ?? ""), probeRow?.text?.slice(0, 120) ?? "no row");
+    r = await callAction(meera, "deleteActivity", [cs201, "assignment", probeId]);
+    check("deleting an unsubmitted assignment with an ACTIVE override is refused and names the override", /gradebook override was recorded for this assignment \(1 student\)/.test(errorOf(r) ?? ""), `${r.status} ${errorOf(r) ?? ""}`);
+    r = await callFormAction(meera, "removeOverride", [["overrideId", probeRow?.id ?? ""], ["reason", `R3 remove ${run}`]]);
+    const del = await callAction(meera, "deleteActivity", [cs201, "assignment", probeId]);
+    check("after removing it, the refusal still names the override (not 'students have work')", Boolean(successOf(r)) && /gradebook override was recorded/.test(errorOf(del) ?? "") && !/Students have work/i.test(errorOf(del) ?? ""), `${del.status} ${errorOf(del) ?? ""}`);
+  }
+  // deleteActivity with a crafted kind or id: a clean refusal, never an unhandled server error.
+  for (const [kind, id, label] of [
+    ["toString", lab2Id, "kind 'toString'"],
+    ["__proto__", lab2Id, "kind '__proto__'"],
+    ["constructor", lab2Id, "kind 'constructor'"],
+    ["quiz", "not-a-uuid", "a malformed id"],
+  ]) {
+    r = await callAction(meera, "deleteActivity", [cs201, kind, id]);
+    check(`deleteActivity with ${label} is refused cleanly (no server error)`, r.status > 0 && r.status < 500 && !crashed(r) && Boolean(errorOf(r)), `${r.status} ${errorOf(r) ?? r.text.slice(0, 120).replace(/\n/g, " ")}`);
+  }
+  o201 = await overridesPage(meera, cs201);
+  check("crafted deleteActivity calls deleted nothing (Lab 2 still listed)", Boolean(itemValue(o201, "Lab 2")));
+
   const taAcct = await html(ta, "/instructor/account");
   check("the TA's own Recent activity still lists their sign-ins (audit filter regression)", /Signed in/.test((await ta.locator("main").filter({ visible: true }).first().innerText()).split("Recent activity")[1] ?? "") && !/grade_overridden/.test(taAcct));
 } catch (err) {
